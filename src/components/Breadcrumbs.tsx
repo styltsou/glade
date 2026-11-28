@@ -261,6 +261,11 @@ function CollapsingCrumbs({
 
   const collapsed = items.slice(1, 1 + hidden);
   const visible = [items[0], ...items.slice(1 + hidden)];
+  const separator = (
+    <BreadcrumbSeparator className="shrink-0">
+      <span className="relative flex size-3.5 items-center justify-center before:absolute before:h-3 before:w-px before:[transform:rotate(20deg)] before:bg-current" />
+    </BreadcrumbSeparator>
+  );
 
   // The root folder is a folder icon, not its name: the name is already in the
   // window and the tab, and the icon keeps the trail short.
@@ -298,7 +303,7 @@ function CollapsingCrumbs({
           <BreadcrumbItem>{renderItem(visible[0])}</BreadcrumbItem>
           {hidden > 0 && (
             <>
-              <BreadcrumbSeparator />
+              {separator}
               <BreadcrumbItem>
                 <HoverCard.Root openDelay={60} closeDelay={140}>
                   <HoverCard.Trigger asChild>
@@ -336,7 +341,7 @@ function CollapsingCrumbs({
           )}
           {visible.slice(1).map((item) => (
             <React.Fragment key={item.key}>
-              <BreadcrumbSeparator />
+              {separator}
               <BreadcrumbItem>{renderItem(item)}</BreadcrumbItem>
             </React.Fragment>
           ))}
