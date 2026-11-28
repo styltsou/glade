@@ -46,8 +46,15 @@
   background-clip: padding-box, border-box;
 }
 
+.panel-drawer {
+  --panel-inset: 6px;
+  padding: var(--panel-inset);
+}
+
 .panel-card {
   --edge: hsl(var(--sidebar-border) / 0.7);
+  --panel-radius: 3px;
+  border-radius: var(--panel-radius);
   border-color: var(--edge);
 }
 
@@ -57,7 +64,7 @@
   border-color: transparent;
   background-image:
     linear-gradient(hsl(var(--sidebar)), hsl(var(--sidebar))),
-    linear-gradient(to right, hsl(var(--primary)), var(--edge) var(--radius-xl));
+    linear-gradient(to right, hsl(var(--primary)), var(--edge) var(--panel-radius));
   background-origin: padding-box, border-box;
   background-clip: padding-box, border-box;
 }

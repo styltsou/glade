@@ -1,0 +1,62 @@
+// Development-only component preview. This is not part of the production build.
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { createRoot } from "react-dom/client";
+import "./index.css";
+
+mockWindows("main");
+mockIPC((command) => {
+  if (command === "assistant_status") return { agent: "codex", supported: true, available: true, executable: "/preview/codex-acp", reason: null };
+  if (command === "assistant_agents") return [
+    { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
+    { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: null, installable: true, source: null, update: null },
+    { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
+    { id: "gemini", name: "Gemini CLI", login: "gemini", installed: true, version: "0.71.1", auth: "login-required", account: null, supported: true, runtime: "/preview/gemini", installable: false, source: "glade", update: null },
+  ];
+  if (command === "assistant_auth_methods") return [
+    { id: "oauth-personal", name: "Google account", description: "Sign in with Google in your browser", kind: "browser" },
+    { id: "gemini-api-key", name: "API key", description: "Use a Gemini API key", kind: "api-key" },
+  ];
+  if (command === "assistant_sign_in" || command === "assistant_refresh_registry") return new Promise((resolve) => setTimeout(() => resolve(null), 1500));
+  if (command === "assistant_warm") return true;
+  if (command === "assistant_forget") return null;
+  if (command === "assistant_install_agent") return new Promise((resolve) => setTimeout(() => resolve(null), 4000));
+  if (command === "assistant_get_config") return { agent: "codex", executable: "", model: "" };
+  if (command === "assistant_pick_files") return [{ name: "research.txt", content: "A development preview attachment." }];
+  if (command === "assistant_check" || command === "assistant_save_config") return null;
+  return null;
+});
+
+const { AssistantDock } = await import("./components/assistant/AssistantDock");
+const { SettingsDialog } = await import("./components/SettingsDialog");
+const { TooltipProvider } = await import("./components/ui/tooltip");
+const { useStore } = await import("./store");
+const { useAssistant } = await import("./store/assistant");
+const { SidebarToggleIcon } = await import("./components/SidebarToggleIcon");
+
+const scope = "folder:/component-preview";
+const note = { id: "preview", path: "bug-fixes-polish-ideas.md", title: "bug-fixes-polish-ideas", body: "# Product ideas\n\nA quiet place to shape the next version.", created: null, updated: null, preview: "", tags: [] };
+useStore.setState({ target: { kind: "folder", path: "/component-preview" }, activeNote: note, noteCache: { [note.path]: note }, idToPath: { preview: note.path, research: "research.md", roadmap: "roadmap.md", notes: "meeting-notes.md" } });
+useAssistant.setState({ open: true, width: 350 });
+// `?seed` opens with a conversation, to look at message styling.
+if (new URLSearchParams(location.search).has("seed")) useAssistant.setState({ chats: { [scope]: { id: "seed", messages: [
+  { id: "u1", role: "user", text: "Summarize this note, then tell me which ideas are worth building first.", context: ["bug-fixes-polish-ideas", "research/"] },
+  { id: "a1", role: "assistant", state: "complete", text: "The note is a running list of polish ideas for the editor.\n\n- **Quick wins:** hover states and spacing\n- **Bigger:** a reworked table of contents\n\nStart with `tableOfContents`, since two other ideas depend on it." },
+  { id: "u2", role: "user", text: "Delete the checked items in the grocery list", context: ["Groceries"] },
+  { id: "a2", role: "assistant", state: "complete", text: 'Removed the two checked items.\n\n<glade-edit note="Groceries">\n<<<<<<< SEARCH\n- [x] Milk\n=======\n>>>>>>> REPLACE\n</glade-edit>', edits: [{ path: "groceries.md", title: "Groceries", changes: 2, status: "applied", before: "a", after: "b" }] },
+  { id: "u3", role: "user", text: "And tidy the meeting notes" },
+  { id: "a3", role: "assistant", state: "complete", text: 'I tightened the summary.\n\n<glade-edit note="Meeting notes">\n<<<<<<< SEARCH\nold\n=======\nnew\n>>>>>>> REPLACE\n</glade-edit>', edits: [{ path: "meeting-notes.md", title: "Meeting notes", changes: 1, status: "failed", error: "the text to change was not found in the note" }] },
+] } } });
+const { applyToDOM } = await import("./store/slices/themeSlice");
+applyToDOM("claude", "dark");
+
+function Preview() {
+  const open = useAssistant((s) => s.open);
+  return <TooltipProvider><div className="app-frame flex h-screen flex-col bg-sidebar text-foreground">
+    <header className="flex h-10 shrink-0 items-center justify-between px-3 text-xs text-muted-foreground"><span>Glade · Component preview</span><button aria-label="Toggle assistant" className="assistant-icon" onClick={() => useAssistant.getState().toggle()}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={open} /></span></button></header>
+    <div className="relative flex min-h-0 flex-1"><div className="document-area sidebar-motion mx-1.5 mb-1.5 flex min-w-0 flex-1" style={{ marginRight: open ? 0 : 6 }}><div className="pane-area flex min-w-0 flex-1"><div className="relative flex min-w-0 flex-1"><main className="surface-page flex-1 p-10"><h1 className="text-2xl font-medium">Product ideas</h1><p className="mt-4 text-sm text-muted-foreground">A quiet place to shape the next version.</p></main></div></div></div><AssistantDock scope={scope} /></div>
+  </div><SettingsDialog /></TooltipProvider>;
+}
+const { Onboarding } = await import("./components/Onboarding");
+// `?onboarding` shows the first-run screen instead.
+const onboarding = new URLSearchParams(location.search).has("onboarding");
+createRoot(document.getElementById("root")!).render(onboarding ? <TooltipProvider><div className="flex h-screen flex-col bg-background text-foreground"><Onboarding /></div></TooltipProvider> : <Preview />);

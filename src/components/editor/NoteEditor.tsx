@@ -36,6 +36,7 @@ import {
 	Code,
 	Type,
 	Underline,
+	Sparkles,
 } from "lucide-react";
 import {
 	Popover,
@@ -59,6 +60,7 @@ import { useSuggestionCallbacks } from "@/hooks/useSuggestionCallbacks";
 import { useSlashCommandCallbacks } from "@/hooks/useSlashCommandCallbacks";
 import { cn } from "@/lib/utils";
 import { formatRelativeDate } from "@/lib/dates";
+import { askAI } from "@/lib/assistant";
 
 interface NoteEditorProps {
 	activeNote: {
@@ -309,6 +311,7 @@ export function NoteEditor({
 	useEffect(() => {
 		const handleClickOutside = (e: MouseEvent) => {
 			const target = e.target as HTMLElement;
+			if (target.closest("[data-assistant]")) return;
 
 			// If click is inside any of our menus (or the trigger), keep it open
 			const isInsideMenu = target.closest('[data-suggestion-menu="true"]');
@@ -601,6 +604,7 @@ export function NoteEditor({
 							>
 								<Link2 className="h-4 w-4" />
 							</BubbleButton>
+							<BubbleButton label="Ask AI (Ctrl/⌘+J)" onClick={() => askAI(editor)}><Sparkles className="size-4" /></BubbleButton>
 
 							<div className="w-px h-5 bg-foreground/10 mx-0.5" />
 

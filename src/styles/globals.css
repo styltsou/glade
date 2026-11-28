@@ -369,7 +369,7 @@ kbd {
    start all move together: same duration and curve. While the sidebar is being resized they
    follow the pointer instead. */
 .sidebar-motion {
-  transition-property: width, margin-left, padding-left;
+  transition-property: width, margin-left, margin-right, padding-left, padding-right;
   transition-duration: var(--dur-sidebar);
   transition-timing-function: var(--ease-ui);
 }
@@ -518,3 +518,8 @@ kbd {
   from { opacity: 1; }
   to { opacity: 0; }
 }
+
+/* Settings tabs sit on the header's bottom border; the active underline replaces that border under its label. */
+.settings-tabs { margin: 8px 0 -1px; height: 36px; padding: 0; gap: 20px; }
+.settings-tabs [data-slot="tabs-trigger"] { flex: none; height: 100%; padding: 0; border: 0; border-radius: 0; font-size: 13px; font-weight: 500; }
+.settings-tabs [data-slot="tabs-trigger"]::after { bottom: 0; height: 2px; border-radius: 2px 2px 0 0; }

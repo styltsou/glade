@@ -18,6 +18,7 @@ export type GlobalCommand =
   | "open-settings"
   | "open-mode-picker"
   | "toggle-sidebar"
+  | "toggle-assistant"
   | "toggle-toc"
   | "toggle-edit-mode"
   | "toggle-raw-mode"
@@ -62,6 +63,7 @@ export const KEYBINDINGS: Keybinding[] = [
   // First entry is the one shown in hints.
   { command: "toggle-sidebar", code: "Slash", mod: true },
   { command: "toggle-sidebar", code: "KeyB", mod: true },
+  { command: "toggle-assistant", code: "KeyJ", mod: true, shiftKey: true },
   { command: "toggle-toc", code: "KeyL", mod: true, shiftKey: true },
   { command: "toggle-edit-mode", code: "KeyE", mod: true },
   { command: "toggle-raw-mode", code: "KeyR", mod: true, shiftKey: true },

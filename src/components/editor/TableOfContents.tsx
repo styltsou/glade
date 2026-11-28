@@ -7,7 +7,7 @@ import { MarqueeText } from "@/components/ui/marquee-text";
 import { usePanelResize } from "@/hooks/usePanelResize";
 import { PanelResizeHandle, PANEL_CARD } from "./PanelResizeHandle";
 
-/** Space around the floating card (1 left for the resize handle, 2 top/bottom/right); the drawer is this much wider than its card. */
+/** Six pixels on each side of the drawer card. */
 export const TOC_GUTTER = 12;
 
 /** The nearest ancestor that actually scrolls (the editor, or a wrapper around it). */
@@ -170,11 +170,11 @@ export function TableOfContents({ editor, isOpen, onClose, headings }: TableOfCo
   return (
     <div
       ref={panelRef}
-      className="relative h-full shrink-0 py-2 pr-2 pl-1 select-none"
+      className="panel-drawer relative h-full shrink-0 select-none"
       style={{ width: tocWidth + TOC_GUTTER }}
     >
       <PanelResizeHandle dragging={isResizing} onPointerDown={onPointerDown} />
-      <div className={cn("flex h-full flex-col overflow-hidden rounded-xl border bg-sidebar shadow-sm", PANEL_CARD)}>
+      <div className={cn("flex h-full flex-col overflow-hidden border bg-sidebar shadow-sm", PANEL_CARD)}>
         <div className="flex items-center justify-between h-9 pl-4 pr-2 shrink-0">
           <span className="text-[13px] font-medium tracking-[-0.005em] text-muted-foreground truncate">On this page</span>
           <button

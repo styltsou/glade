@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Monitor, Moon, Sun } from "lucide-react";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/button";
 import { applyToDOM, resolveMode } from "@/store/slices/themeSlice";
 import { effectiveMode, themes, type ThemeId, type ThemeMode } from "@/themes";
 import { cn } from "@/lib/utils";
+import { AgentList } from "@/components/assistant/AgentList";
+import { selectAgent, type AgentId } from "@/lib/assistantAgents";
+import type { AssistantStatus } from "@/lib/assistant";
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -52,6 +56,13 @@ export function Onboarding() {
     return Math.max(0, PAGES.findIndex((p) => p.some((t) => t.id === current)));
   });
   const go = (next: number) => setPage(Math.min(Math.max(next, 0), PAGES.length - 1));
+  // The writing assistant section shows only where its sandbox is available.
+  const [assistant, setAssistant] = useState<AssistantStatus | null>(null);
+  useEffect(() => { void invoke<AssistantStatus>("assistant_status").then(setAssistant).catch(() => {}); }, []);
+  const chooseAgent = (id: AgentId) => {
+    setAssistant((current) => current && { ...current, agent: id });
+    void selectAgent(id).catch(() => {});
+  };
 
   const card = (t: (typeof themes)[number]) => {
     const active = t.id === theme;
@@ -180,6 +191,16 @@ export function Onboarding() {
             </div>
           </div>
         </section>
+
+        {assistant?.supported && (
+          <section className="mb-8">
+            <h2 className="text-xs font-medium text-muted-foreground">Writing assistant <span className="font-normal text-muted-foreground/70">· optional</span></h2>
+            <p className="mt-1 mb-2.5 text-[13px] leading-relaxed text-muted-foreground">
+              Ask about your notes and draft with a coding agent you already use. Agents run sandboxed, away from your files. You can set this up later in Settings → AI.
+            </p>
+            <AgentList selected={assistant.agent} onSelect={chooseAgent} />
+          </section>
+        )}
 
         <div className="flex items-center gap-2">
           <Button

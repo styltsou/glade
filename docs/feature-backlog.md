@@ -24,5 +24,6 @@
 
 ## Later / exploratory
 
-- [ ] AI (bring your own key): inline writing help, title suggestions, summaries
+- [x] AI through ACP: initial Codex/Linux side chat, inline writing with Keep/Discard, attachments and AI settings — [implementation status and follow-ups](./specs/ai-assistance-acp.md)
+- [ ] Additional ACP providers and platforms; title suggestions and summaries
 - [ ] Dictation via local speech-to-text

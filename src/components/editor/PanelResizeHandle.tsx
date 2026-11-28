@@ -15,8 +15,8 @@ export function PanelResizeHandle({
       role="separator"
       aria-orientation="vertical"
       data-dragging={dragging}
-      // Reaches 6px over the card's edge; the card has no controls that close to it.
-      className={cn("panel-resize-handle absolute bottom-2 left-0 top-2 z-10 w-2.5 cursor-col-resize touch-none", className)}
+      // Reaches 4px over the card's edge; the card has no controls that close to it.
+      className={cn("panel-resize-handle absolute bottom-(--panel-inset) left-0 top-(--panel-inset) z-10 w-2.5 cursor-col-resize touch-none", className)}
       {...props}
     />
   );

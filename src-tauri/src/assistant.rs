@@ -1,0 +1,1099 @@
+//! A private ACP connection per turn. Glade supplies the transcript and owns edits.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use agent_client_protocol::{
+    schema::ProtocolVersion, v1::schema::*, ByteStreams, Client, UntypedMessage,
+};
+use serde::{Deserialize, Serialize};
+use tauri::{ipc::Channel, Manager};
+use tokio::{
+    io::{AsyncRead, ReadBuf},
+    sync::watch,
+};
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+use crate::{
+    assistant_agents, assistant_auth,
+    assistant_host::{self, AgentHosts},
+    assistant_launch::{self, Launch, Provider},
+    assistant_registry,
+    assistant_sandbox, config,
+    workspace::Workspaces,
+};
+
+const MAX_INPUT: usize = 320_000;
+pub(crate) const MAX_OUTPUT: usize = 256_000;
+const MAX_FRAME: usize = 2 * 1024 * 1024;
+
+type RunKey = (String, String);
+type RunMap = Arc<Mutex<HashMap<RunKey, watch::Sender<bool>>>>;
+
+#[derive(Default)]
+pub struct AssistantRuns(RunMap);
+
+impl AssistantRuns {
+    pub fn stop_window(&self, label: &str) {
+        if let Ok(runs) = self.0.lock() {
+            for ((window, _), stop) in runs.iter() {
+                if window == label {
+                    let _ = stop.send(true);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct AssistantEvent {
+    pub(crate) kind: &'static str,
+    pub(crate) text: String,
+}
+
+impl AssistantEvent {
+    pub(crate) fn activity(text: String) -> Self {
+        Self { kind: "activity", text }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantResult {
+    pub(crate) stop_reason: String,
+}
+
+#[derive(Serialize)]
+pub struct AssistantStatus {
+    /// The agent the assistant is set to use.
+    agent: Provider,
+    /// This platform has the sandbox the assistant needs.
+    supported: bool,
+    available: bool,
+    executable: Option<String>,
+    reason: Option<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AssistantConfig {
+    /// Which agent the assistant uses.
+    pub agent: Provider,
+    /// Overrides where the selected agent's ACP entry is found.
+    pub executable: String,
+    /// The selected agent's model; empty uses its default.
+    pub model: String,
+}
+
+#[tauri::command]
+pub fn assistant_get_config() -> Result<AssistantConfig, String> {
+    let path = config::get_config_dir()
+        .map_err(|_| "Could not locate settings")?
+        .join("assistant.json");
+    if !path.exists() {
+        return Ok(AssistantConfig::default());
+    }
+    serde_json::from_slice(&std::fs::read(path).map_err(|_| "Could not read AI settings")?)
+        .map_err(|_| "AI settings could not be parsed".into())
+}
+
+#[tauri::command]
+pub fn assistant_save_config(config: AssistantConfig) -> Result<(), String> {
+    if config.model.len() > 160 || config.executable.len() > 4096 {
+        return Err("This setting is too long".into());
+    }
+    if !config.executable.trim().is_empty() && !Path::new(config.executable.trim()).is_file() {
+        return Err("Choose an existing ACP executable or JavaScript entry file".into());
+    }
+    let value = AssistantConfig {
+        agent: config.agent,
+        executable: config.executable.trim().to_owned(),
+        model: config.model.trim().to_owned(),
+    };
+    let path = config::get_config_dir()
+        .map_err(|_| "Could not locate settings")?
+        .join("assistant.json");
+    std::fs::write(
+        path,
+        serde_json::to_vec_pretty(&value).map_err(|_| "Could not encode AI settings")?,
+    )
+    .map_err(|_| "Could not save AI settings".into())
+}
+
+/// The configured agent and the entry Glade would start for it.
+fn selected(root: Option<&Path>) -> (AssistantConfig, Option<PathBuf>) {
+    let settings = assistant_get_config().unwrap_or_default();
+    let path = assistant_launch::locate(settings.agent, root, Some(&settings.executable));
+    (settings, path)
+}
+
+/// Async so the first lookup, which may wait on the login shell's PATH, stays off the main thread.
+#[tauri::command]
+pub async fn assistant_status(window: tauri::Window) -> Result<AssistantStatus, String> {
+    let root = window.state::<Workspaces>().root(window.label());
+    tauri::async_runtime::spawn_blocking(move || status_for(root.as_deref()))
+        .await
+        .map_err(|_| "Could not check the assistant".to_owned())
+}
+
+fn status_for(root: Option<&Path>) -> AssistantStatus {
+    let (settings, path) = selected(root);
+    let sandbox = assistant_sandbox::available();
+    let reason = if !sandbox {
+        Some("AI assistance currently requires Linux with Landlock ABI 3 or newer. This platform is not enabled yet.".into())
+    } else if path.is_none() {
+        Some(format!("{} is not set up yet. Open Settings → AI.", settings.agent.name()))
+    } else {
+        None
+    };
+    AssistantStatus {
+        agent: settings.agent,
+        supported: sandbox,
+        available: reason.is_none(),
+        executable: path.map(|p| p.to_string_lossy().into_owned()),
+        reason,
+    }
+}
+
+/// Installed coding-agent CLIs, their sign-in state and whether Glade can run them.
+#[tauri::command]
+pub async fn assistant_agents(window: tauri::Window) -> Result<Vec<assistant_agents::AgentInfo>, String> {
+    let root = window.state::<Workspaces>().root(window.label());
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = assistant_get_config().unwrap_or_default();
+        assistant_agents::detect(&|provider| {
+            let override_path = (provider == settings.agent).then_some(settings.executable.as_str());
+            assistant_launch::locate(provider, root.as_deref(), override_path)
+        })
+    })
+    .await
+    .map_err(|_| "Could not look for installed agents".to_owned())
+}
+
+#[tauri::command]
+pub async fn assistant_check(window: tauri::Window) -> Result<(), String> {
+    let root = window.state::<Workspaces>().root(window.label());
+    let status = status_for(root.as_deref());
+    if let Some(reason) = status.reason {
+        return Err(reason);
+    }
+    let (settings, path) = selected(root.as_deref());
+    let path = path.ok_or("The assistant's agent was not found")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| "Could not start the assistant runtime")?;
+        let (_sender, receiver) = watch::channel(false);
+        runtime.block_on(tokio::task::LocalSet::new().run_until(async {
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                run_agent(settings.agent, path, &settings.model, String::new(), receiver, |_| Ok(())),
+            )
+            .await
+            .map_err(|_| "Connection check timed out".to_owned())??;
+            Ok(())
+        }))
+    })
+    .await
+    .map_err(|_| "Connection check stopped unexpectedly".to_owned())?
+}
+
+#[derive(Serialize)]
+pub struct AssistantAttachment {
+    name: String,
+    content: String,
+}
+
+#[tauri::command]
+pub async fn assistant_pick_files(
+    app: tauri::AppHandle,
+) -> Result<Vec<AssistantAttachment>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let files = app
+            .dialog()
+            .file()
+            .set_title("Attach text files")
+            .add_filter(
+                "Text and source files",
+                &[
+                    "md", "txt", "json", "csv", "ts", "tsx", "js", "py", "rs", "toml", "yaml",
+                    "yml",
+                ],
+            )
+            .blocking_pick_files()
+            .unwrap_or_default();
+        if files.len() > 8 {
+            return Err("Attach at most eight files at a time".into());
+        }
+        files
+            .into_iter()
+            .map(|file| {
+                let path = file
+                    .into_path()
+                    .map_err(|_| "This file path is not supported")?;
+                if std::fs::metadata(&path)
+                    .map_err(|_| "Could not read the selected file")?
+                    .len()
+                    > 128_000
+                {
+                    return Err("Attachments must be smaller than 128 KB".into());
+                }
+                let content =
+                    std::fs::read_to_string(&path).map_err(|_| "Choose a UTF-8 text file")?;
+                if content.contains('\0') {
+                    return Err("Binary files cannot be attached yet".into());
+                }
+                Ok(AssistantAttachment {
+                    name: path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    content,
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| "The file picker stopped unexpectedly".to_owned())?
+}
+
+#[tauri::command]
+pub fn assistant_stop(
+    window: tauri::Window,
+    runs: tauri::State<'_, AssistantRuns>,
+    id: String,
+) -> Result<(), String> {
+    let map = runs
+        .0
+        .lock()
+        .map_err(|_| "Assistant state is unavailable")?;
+    if let Some(stop) = map.get(&(window.label().to_owned(), id)) {
+        let _ = stop.send(true);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn assistant_prompt(
+    window: tauri::Window,
+    runs: tauri::State<'_, AssistantRuns>,
+    hosts: tauri::State<'_, AgentHosts>,
+    id: String,
+    conversation: String,
+    prompt: String,
+    next: String,
+    on_event: Channel<AssistantEvent>,
+) -> Result<AssistantResult, String> {
+    if uuid::Uuid::parse_str(&id).is_err() || prompt.trim().is_empty() || prompt.len() > MAX_INPUT || next.len() > MAX_INPUT || conversation.len() > 64 {
+        return Err("The assistant request is empty or too large. Start a new chat or remove an attachment.".into());
+    }
+    if window
+        .state::<Workspaces>()
+        .target(window.label())
+        .is_none()
+    {
+        return Err("Open a note or folder before using the assistant.".into());
+    }
+    let root = window.state::<Workspaces>().root(window.label());
+    let status = status_for(root.as_deref());
+    if let Some(reason) = status.reason {
+        return Err(reason);
+    }
+    let (settings, path) = selected(root.as_deref());
+    let path = path.ok_or("The assistant's agent was not found")?;
+    let key = (window.label().to_owned(), id);
+    let (stop, receiver) = watch::channel(false);
+    {
+        let mut map = runs
+            .0
+            .lock()
+            .map_err(|_| "Assistant state is unavailable")?;
+        if map.contains_key(&key)
+            || map
+                .keys()
+                .filter(|(label, _)| label == window.label())
+                .count()
+                >= 2
+        {
+            return Err(
+                "An assistant request is already running. Stop it before starting another.".into(),
+            );
+        }
+        map.insert(key.clone(), stop);
+    }
+    let _guard = RunGuard {
+        runs: runs.0.clone(),
+        key,
+    };
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let emit: assistant_host::Emit = Arc::new(move |event| on_event.send(event).map_err(|_| "Assistant view closed".to_owned()));
+    let next = if next.trim().is_empty() { prompt.clone() } else { next };
+    hosts.send(
+        window.label(),
+        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model },
+        assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply },
+    )?;
+    answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
+}
+
+/// Starts the window's agent ahead of the first message, so it is ready when one is sent.
+#[tauri::command]
+pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Result<bool, String> {
+    let root = window.state::<Workspaces>().root(window.label());
+    let (settings, path) = tauri::async_runtime::spawn_blocking(move || selected(root.as_deref()))
+        .await
+        .map_err(|_| "Could not check the assistant".to_owned())?;
+    if !assistant_sandbox::available() {
+        return Ok(false);
+    }
+    let Some(path) = path else { return Ok(false) };
+    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model })
+}
+
+/// A conversation was cleared; its agent session is no longer needed.
+#[tauri::command]
+pub fn assistant_forget(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, conversation: String) {
+    hosts.forget(window.label(), conversation);
+}
+
+struct RunGuard {
+    runs: RunMap,
+    key: RunKey,
+}
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.remove(&self.key);
+        }
+    }
+}
+
+pub(crate) struct RunDirectory(pub(crate) PathBuf);
+impl Drop for RunDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub(crate) fn prepare_directory() -> Result<RunDirectory, String> {
+    let root = config::get_config_dir()
+        .map_err(|_| "Could not locate Glade's app data")?
+        .join("assistant-runtime")
+        .join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&root)
+        .map_err(|_| "Could not create the private assistant directory")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
+            .map_err(|_| "Could not protect the assistant directory")?;
+    }
+    let directory = RunDirectory(root);
+    std::fs::create_dir(directory.0.join("workspace"))
+        .map_err(|_| "Could not create the assistant workspace")?;
+    Ok(directory)
+}
+
+pub(crate) struct ProcessGroup(pub(crate) Option<u32>);
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(id) = self.0 {
+            // SAFETY: the child was put in its own process group at spawn.
+            // Signal the group so adapter-owned app-server children cannot survive Stop.
+            unsafe {
+                libc::kill(-(id as i32), libc::SIGKILL);
+            }
+        }
+    }
+}
+
+async fn run_agent(
+    provider: Provider,
+    entry: PathBuf,
+    model: &str,
+    prompt: String,
+    stop: watch::Receiver<bool>,
+    emit: impl Fn(AssistantEvent) -> Result<(), String> + Clone + Send + Sync + 'static,
+) -> Result<AssistantResult, String> {
+    let directory = prepare_directory()?;
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), model)?;
+    run_agent_in(launch, prompt, stop, emit, directory).await
+}
+
+/// Environment variables that only make sense inside the sandbox's private home.
+const SANDBOX_ONLY_ENV: [&str; 1] = ["CODEX_HOME"];
+
+/// The agent's process. Chat runs are sandboxed with a private home; sign-in runs with the
+/// person's own environment so the agent stores credentials where it always does.
+pub(crate) fn agent_command(launch: &Launch, home: &Path, sandboxed: bool) -> Result<std::process::Command, String> {
+    let mut command = std::process::Command::new(&launch.program);
+    command
+        .args(&launch.args)
+        .current_dir(home.join("workspace"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    if !sandboxed {
+        command.envs(launch.env.iter().filter(|(key, _)| !SANDBOX_ONLY_ENV.contains(key)).cloned());
+        return Ok(command);
+    }
+    command
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("TMPDIR", home)
+        .env("NO_BROWSER", "1")
+        .envs(launch.env.iter().cloned());
+    let mut reads = assistant_sandbox::platform_reads();
+    reads.extend(launch.reads.iter().cloned());
+    assistant_sandbox::restrict(&mut command, home, &reads)
+        .map_err(|_| "Could not enforce the assistant's filesystem sandbox. No agent was started.")?;
+    Ok(command)
+}
+
+async fn run_agent_in(
+    launch: Launch,
+    prompt: String,
+    mut stop: watch::Receiver<bool>,
+    emit: impl Fn(AssistantEvent) -> Result<(), String> + Clone + Send + Sync + 'static,
+    directory: RunDirectory,
+) -> Result<AssistantResult, String> {
+    let command = agent_command(&launch, &directory.0, true)?;
+    let Launch { provider, mode, .. } = launch;
+    let workspace = directory.0.join("workspace");
+    let mut child = tokio::process::Command::from(command).kill_on_drop(true).spawn().map_err(|_| format!("Could not start {} inside the filesystem sandbox. Check its installation.", provider.name()))?;
+    let group = ProcessGroup(child.id());
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or("The agent's input pipe is unavailable")?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("The agent's output pipe is unavailable")?;
+    let transport = ByteStreams::new(
+        stdin.compat_write(),
+        BoundedReader {
+            reader: stdout,
+            line_bytes: 0,
+        }
+        .compat(),
+    );
+    let size = AtomicUsize::new(0);
+    let updates = emit.clone();
+    let permission_events = emit.clone();
+    let phase_events = emit.clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let did_cancel = cancelled.clone();
+    let started = Arc::new(AtomicBool::new(false));
+    let prompt_started = started.clone();
+    let stop_reason = Arc::new(Mutex::new("end_turn".to_owned()));
+    let completed_reason = stop_reason.clone();
+    let mut early_stop = stop.clone();
+    let active_session = Arc::new(Mutex::new(None::<SessionId>));
+    let update_session = active_session.clone();
+    let connection = Client.v1()
+        .name("glade")
+        .on_receive_notification(async move |notification: UntypedMessage, _| {
+            if notification.method() != "session/update" { return Ok(()); }
+            let params = notification.params();
+            let expected = update_session.lock().map_err(|_| agent_client_protocol::Error::internal_error())?;
+            if !expected.as_ref().is_some_and(|id| params["sessionId"].as_str() == Some(id.0.as_ref())) { return Ok(()); }
+            drop(expected);
+            if let Some(event) = normalize_update(&params["update"]) {
+                if event.kind == "text" {
+                    if size.fetch_add(event.text.len(), Ordering::Relaxed) + event.text.len() > MAX_OUTPUT { return Err(agent_client_protocol::Error::internal_error()); }
+                }
+                updates(event).map_err(|_| agent_client_protocol::Error::internal_error())?;
+            }
+            Ok(())
+        }, agent_client_protocol::on_receive_notification!())
+        .on_receive_request(async move |_request: RequestPermissionRequest, responder, _| {
+            // The writing surface never authorizes native tools or scope expansion.
+            let _ = permission_events(AssistantEvent { kind: "activity", text: "An agent tool request was blocked by the writing policy".into() });
+            responder.respond(RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled))
+        }, agent_client_protocol::on_receive_request!())
+        .connect_with(transport, async move |cx| {
+            let hello = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)
+                .client_info(Implementation::new("glade", env!("CARGO_PKG_VERSION"))))
+                .block_task().await?;
+            if hello.protocol_version != ProtocolVersion::V1 { return Err(agent_client_protocol::Error::internal_error()); }
+            let _ = phase_events(AssistantEvent { kind: "activity", text: "Opening a session…".into() });
+            let session = cx.send_request(NewSessionRequest::new(workspace)).block_task().await?;
+            if let Some(mode) = mode {
+                let offered = session.modes.as_ref().is_some_and(|modes| modes.available_modes.iter().any(|m| m.id.0.as_ref() == mode));
+                if !offered { return Err(agent_client_protocol::Error::internal_error()); }
+                cx.send_request(SetSessionModeRequest::new(session.session_id.clone(), mode)).block_task().await?;
+            }
+            if prompt.is_empty() { return Ok(()); }
+            *active_session.lock().map_err(|_| agent_client_protocol::Error::internal_error())? = Some(session.session_id.clone());
+            prompt_started.store(true, Ordering::Relaxed);
+            let _ = phase_events(AssistantEvent { kind: "activity", text: "Thinking…".into() });
+            let response = cx.send_request(PromptRequest::new(session.session_id.clone(), vec![prompt.into()])).block_task();
+            tokio::pin!(response);
+            tokio::select! {
+                result = &mut response => {
+                    let response = result?;
+                    let reason = serde_json::to_value(response.stop_reason).map_err(agent_client_protocol::Error::into_internal_error)?;
+                    *completed_reason.lock().map_err(|_| agent_client_protocol::Error::internal_error())? = reason.as_str().unwrap_or("unknown").to_owned();
+                }
+                _ = wait_for_stop(&mut stop) => {
+                    did_cancel.store(true, Ordering::Relaxed);
+                    cx.send_notification(CancelNotification::new(session.session_id))?;
+                    // ACP may deliver final partial chunks before confirming cancellation.
+                    let _ = tokio::time::timeout(Duration::from_secs(2), &mut response).await;
+                }
+            }
+            Ok(())
+        });
+    emit(AssistantEvent {
+        kind: "activity",
+        text: format!("Connecting to {}…", provider.name()),
+    })?;
+    let result = tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(300), connection) => result,
+        _ = async {
+            wait_for_stop(&mut early_stop).await;
+            if started.load(Ordering::Relaxed) { std::future::pending::<()>().await; }
+        } => {
+            cancelled.store(true, Ordering::Relaxed);
+            Ok(Ok(()))
+        }
+    };
+    drop(group);
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+    match result {
+        Ok(Ok(())) => Ok(AssistantResult {
+            stop_reason: if cancelled.load(Ordering::Relaxed) {
+                "cancelled".into()
+            } else {
+                stop_reason
+                    .lock()
+                    .map_err(|_| "Assistant state is unavailable")?
+                    .clone()
+            },
+        }),
+        Ok(Err(error)) => {
+            let description = error.to_string();
+            if description.to_lowercase().contains("auth") {
+                Err(format!("{} needs sign-in. Run {} in a terminal, then retry.", provider.name(), provider.login()))
+            } else {
+                Err(format!("{} disconnected or rejected the request. Check its sign-in and installation, then retry.", provider.name()))
+            }
+        }
+        Err(_) => Err("The assistant timed out. Its process was stopped; you can retry.".into()),
+    }
+}
+
+pub(crate) async fn wait_for_stop(stop: &mut watch::Receiver<bool>) {
+    while !*stop.borrow_and_update() {
+        if stop.changed().await.is_err() {
+            break;
+        }
+    }
+}
+
+pub(crate) fn normalize_update(update: &serde_json::Value) -> Option<AssistantEvent> {
+    match update["sessionUpdate"].as_str()? {
+        "agent_message_chunk" if update["content"]["type"] == "text" => Some(AssistantEvent {
+            kind: "text",
+            text: update["content"]["text"].as_str()?.into(),
+        }),
+        "tool_call" | "tool_call_update" => Some(AssistantEvent {
+            kind: "activity",
+            text: "Working…".into(),
+        }),
+        _ => None,
+    }
+}
+
+/// Bound individual protocol lines before the SDK allocates a whole frame.
+pub(crate) struct BoundedReader<R> {
+    pub(crate) reader: R,
+    pub(crate) line_bytes: usize,
+}
+impl<R: AsyncRead + Unpin> AsyncRead for BoundedReader<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buffer.filled().len();
+        match std::pin::Pin::new(&mut self.reader).poll_read(cx, buffer) {
+            std::task::Poll::Ready(Ok(())) => {
+                for byte in &buffer.filled()[before..] {
+                    self.line_bytes = if *byte == b'\n' {
+                        0
+                    } else {
+                        self.line_bytes + 1
+                    };
+                    if self.line_bytes > MAX_FRAME {
+                        return std::task::Poll::Ready(Err(std::io::Error::other(
+                            "ACP frame exceeded the limit",
+                        )));
+                    }
+                }
+                std::task::Poll::Ready(Ok(()))
+            }
+            result => result,
+        }
+    }
+}
+
+// ---- Installing and signing in ---------------------------------------------------------
+
+/// Installs that are running, so they can be cancelled.
+#[derive(Default)]
+pub struct AgentInstalls(Mutex<HashMap<String, watch::Sender<bool>>>);
+
+/// Installs an agent from the ACP Registry into Glade's app data, reporting progress.
+#[tauri::command]
+pub async fn assistant_install_agent(
+    installs: tauri::State<'_, AgentInstalls>,
+    agent: String,
+    on_progress: Channel<assistant_registry::Progress>,
+) -> Result<(), String> {
+    let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
+    let (cancel, receiver) = watch::channel(false);
+    {
+        let mut running = installs.0.lock().map_err(|_| "Install state is unavailable")?;
+        if running.contains_key(&agent) {
+            return Err("This agent is already being installed".into());
+        }
+        running.insert(agent.clone(), cancel);
+    }
+    let result = assistant_registry::install(provider, |progress| { let _ = on_progress.send(progress); }, receiver).await;
+    if let Ok(mut running) = installs.0.lock() {
+        running.remove(&agent);
+    }
+    result.map(|_| ())
+}
+
+#[tauri::command]
+pub fn assistant_cancel_install(installs: tauri::State<'_, AgentInstalls>, agent: String) {
+    if let Some(cancel) = installs.0.lock().ok().and_then(|running| running.get(&agent).cloned()) {
+        let _ = cancel.send(true);
+    }
+}
+
+/// Refreshes Glade's copy of the ACP Registry. Offline, the last copy stays in use.
+#[tauri::command]
+pub async fn assistant_refresh_registry() -> Result<(), String> {
+    assistant_registry::refresh().await
+}
+
+/// The sign-in methods an agent announces, read from its ACP handshake inside the sandbox.
+#[tauri::command]
+pub async fn assistant_auth_methods(window: tauri::Window, agent: String) -> Result<Vec<assistant_auth::AuthChoice>, String> {
+    let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
+    let root = window.state::<Workspaces>().root(window.label());
+    let methods = auth_methods(provider, root.as_deref()).await?;
+    Ok(methods.into_iter().map(|(choice, _)| choice).collect())
+}
+
+/// Signs in with one of the agent's methods: in the browser through the agent, or in a terminal.
+#[tauri::command]
+pub async fn assistant_sign_in(window: tauri::Window, agent: String, method: String) -> Result<(), String> {
+    let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
+    let root = window.state::<Workspaces>().root(window.label());
+    let methods = auth_methods(provider, root.as_deref()).await?;
+    let (choice, command) = methods.into_iter().find(|(choice, _)| choice.id == method).ok_or("This sign-in method is no longer offered")?;
+    match choice.kind {
+        assistant_auth::Kind::Terminal => assistant_auth::open_terminal(&command.ok_or("This sign-in method has no command")?),
+        assistant_auth::Kind::ApiKey => Err(format!(
+            "{} reads this key from its environment. Set it where you start Glade, then look for agents again.",
+            provider.name()
+        )),
+        assistant_auth::Kind::Browser => {
+            let (launch, directory) = prepare_launch(provider, root.as_deref())?;
+            // Unsandboxed, with the person's own home, so the agent can open the browser and save its sign-in.
+            let command = agent_command(&launch, &directory.0, false)?;
+            handshake(command, Some(choice.id), Duration::from_secs(300)).await.map(|_| ())
+        }
+    }
+}
+
+fn prepare_launch(provider: Provider, root: Option<&Path>) -> Result<(Launch, RunDirectory), String> {
+    let settings = assistant_get_config().unwrap_or_default();
+    let override_path = (provider == settings.agent).then_some(settings.executable.as_str());
+    let entry = assistant_launch::locate(provider, root, override_path).ok_or_else(|| format!("{} is not installed yet", provider.name()))?;
+    let directory = prepare_directory()?;
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), "")?;
+    Ok((launch, directory))
+}
+
+async fn auth_methods(provider: Provider, root: Option<&Path>) -> Result<Vec<(assistant_auth::AuthChoice, Option<assistant_auth::TerminalCommand>)>, String> {
+    let (launch, directory) = prepare_launch(provider, root)?;
+    let script = launch.args.first().filter(|first| Path::new(first).is_absolute()).map(PathBuf::from);
+    let base = assistant_auth::base_command(&launch.program, script.as_deref());
+    let command = agent_command(&launch, &directory.0, true)?;
+    let methods = handshake(command, None, Duration::from_secs(30)).await?;
+    drop(directory);
+    Ok(assistant_auth::parse_methods(&methods, &base))
+}
+
+/// Starts the agent, reads its `authMethods`, and optionally runs `authenticate`.
+async fn handshake(command: std::process::Command, method: Option<String>, limit: Duration) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| "Could not start the assistant runtime")?;
+        runtime.block_on(tokio::task::LocalSet::new().run_until(handshake_in(command, method, limit)))
+    })
+    .await
+    .map_err(|_| "Sign-in stopped unexpectedly".to_owned())?
+}
+
+async fn handshake_in(command: std::process::Command, method: Option<String>, limit: Duration) -> Result<serde_json::Value, String> {
+    let signing_in = method.is_some();
+    let mut child = tokio::process::Command::from(command).kill_on_drop(true).spawn().map_err(|_| "Could not start the agent".to_owned())?;
+    let group = ProcessGroup(child.id());
+    let stdin = child.stdin.take().ok_or("The agent's input pipe is unavailable")?;
+    let stdout = child.stdout.take().ok_or("The agent's output pipe is unavailable")?;
+    let transport = ByteStreams::new(stdin.compat_write(), BoundedReader { reader: stdout, line_bytes: 0 }.compat());
+    let methods = Arc::new(Mutex::new(serde_json::Value::Null));
+    let sink = methods.clone();
+    let connection = Client.v1()
+        .name("glade")
+        .on_receive_request(async move |_request: RequestPermissionRequest, responder, _| {
+            responder.respond(RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled))
+        }, agent_client_protocol::on_receive_request!())
+        .connect_with(transport, async move |cx| {
+            let mut meta = serde_json::Map::new();
+            meta.insert("terminal-auth".into(), true.into());
+            let capabilities = ClientCapabilities::new().auth(AuthCapabilities::new().terminal(true)).meta(meta);
+            let hello = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)
+                .client_capabilities(capabilities)
+                .client_info(Implementation::new("glade", env!("CARGO_PKG_VERSION"))))
+                .block_task().await?;
+            let value = serde_json::to_value(&hello).map_err(agent_client_protocol::Error::into_internal_error)?;
+            *sink.lock().map_err(|_| agent_client_protocol::Error::internal_error())? = value["authMethods"].clone();
+            if let Some(method) = method {
+                cx.send_request(AuthenticateRequest::new(method)).block_task().await?;
+            }
+            Ok(())
+        });
+    let result = tokio::time::timeout(limit, connection).await;
+    drop(group);
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+    match result {
+        Ok(Ok(())) => Ok(methods.lock().map_err(|_| "Sign-in state is unavailable")?.clone()),
+        Ok(Err(_)) if signing_in => Err("Sign-in did not finish. Try again, or use another method.".into()),
+        Ok(Err(_)) => Err("The agent did not answer. Check its installation.".into()),
+        Err(_) if signing_in => Err("Sign-in timed out. Try again when the browser is ready.".into()),
+        Err(_) => Err("The agent took too long to start.".into()),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fixture_directory() -> (tempfile::TempDir, RunDirectory, PathBuf) {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("run");
+        std::fs::create_dir_all(root.join("workspace")).unwrap();
+        std::fs::create_dir(root.join("codex")).unwrap();
+        let adapter = parent.path().join("adapter");
+        std::fs::create_dir(&adapter).unwrap();
+        let script = adapter.join("agent");
+        std::fs::write(&script, include_str!("../tests/fixtures/assistant-acp.py")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        (parent, RunDirectory(root), script)
+    }
+
+    fn scenario(name: &str) -> (Result<AssistantResult, String>, Vec<AssistantEvent>) {
+        let (_parent, directory, path) = fixture_directory();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let (stop, receiver) = watch::channel(false);
+        let cancel = name == "cancel";
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mode = if name == "no-modes" { None } else { Some("read-only") };
+        let launch = Launch {
+            provider: Provider::Codex,
+            reads: vec![assistant_launch::read_root(&path)],
+            program: path,
+            args: Vec::new(),
+            env: Vec::new(),
+            mode,
+        };
+        let result = runtime.block_on(tokio::task::LocalSet::new().run_until(run_agent_in(
+            launch,
+            name.into(),
+            receiver,
+            move |event| {
+                if cancel && event.kind == "text" {
+                    stop.send(true).unwrap();
+                }
+                sink.lock().unwrap().push(event);
+                Ok(())
+            },
+            directory,
+        )));
+        let emitted = events.lock().unwrap().clone();
+        (result, emitted)
+    }
+
+    #[test]
+    fn streams_only_answer_text_and_blocks_permissions() {
+        let (result, events) = scenario("normal");
+        assert_eq!(result.unwrap().stop_reason, "end_turn");
+        let output: String = events
+            .iter()
+            .filter(|e| e.kind == "text")
+            .map(|e| e.text.as_str())
+            .collect();
+        assert_eq!(output, "Hello from ACP");
+        assert!(events.iter().any(|e| e.text.contains("blocked")));
+    }
+
+    #[test]
+    fn preserves_partial_output_when_cancelled() {
+        let (result, events) = scenario("cancel");
+        assert_eq!(result.unwrap().stop_reason, "cancelled");
+        assert!(events.iter().any(|e| e.text == "Partial draft"));
+    }
+
+    #[test]
+    fn token_limit_is_not_reported_as_a_complete_answer() {
+        assert_eq!(scenario("incomplete").0.unwrap().stop_reason, "max_tokens");
+    }
+
+    #[test]
+    fn oversized_protocol_frames_stop_the_process() {
+        assert!(scenario("oversized").0.is_err());
+    }
+
+    #[test]
+    fn agents_without_a_required_mode_skip_the_mode_switch() {
+        let (result, events) = scenario("no-modes");
+        assert_eq!(result.unwrap().stop_reason, "end_turn");
+        assert!(events.iter().any(|e| e.text == "Hello "));
+    }
+
+    #[test]
+    fn a_warm_agent_keeps_one_session_per_conversation() {
+        let (_parent, _directory, script) = fixture_directory();
+        let hosts = AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new() };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut stops = Vec::new();
+        let mut turn = |conversation: &str, message: &str| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let sink = text.clone();
+            let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+                if event.kind == "text" {
+                    sink.lock().unwrap().push_str(&event.text);
+                }
+                Ok(())
+            });
+            let (stop, receiver) = watch::channel(false);
+            stops.push(stop);
+            let turn = assistant_host::Turn {
+                conversation: conversation.into(),
+                full: format!("echo:{message} (full)"),
+                next: format!("echo:{message} (next)"),
+                emit,
+                stop: receiver,
+                reply,
+            };
+            hosts.send("window", key.clone(), turn).unwrap();
+            let result = runtime.block_on(answer).unwrap().unwrap();
+            assert_eq!(result.stop_reason, "end_turn");
+            let text = text.lock().unwrap().clone();
+            text
+        };
+        // The first message uses the session opened ahead of time and sends the whole transcript.
+        assert_eq!(turn("a", "first"), "fixture-1:echo:first (full)");
+        // A follow-up stays in that session and sends only the new message.
+        assert_eq!(turn("a", "second"), "fixture-1:echo:second (next)");
+        // Another conversation gets its own session.
+        assert_eq!(turn("b", "other"), "fixture-2:echo:other (full)");
+        assert_eq!(turn("a", "third"), "fixture-1:echo:third (next)");
+    }
+
+    #[test]
+    fn authentication_failure_has_a_recoverable_message() {
+        assert!(scenario("auth-error").0.unwrap_err().contains("sign-in"));
+    }
+
+    /// `GLADE_LIVE_AGENT=opencode GLADE_LIVE_MODEL=opencode/big-pickle cargo test --lib live_agent_smoke -- --ignored`
+    #[test]
+    #[ignore = "Starts a real installed agent inside the sandbox and makes a live model request"]
+    fn live_agent_smoke() {
+        let agent = std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into());
+        let provider = Provider::from_id(&agent).expect("GLADE_LIVE_AGENT names a known agent");
+        let model = std::env::var("GLADE_LIVE_MODEL").unwrap_or_default();
+        let entry = std::env::var("GLADE_LIVE_ENTRY").ok();
+        let path = assistant_launch::locate(provider, None, entry.as_deref()).unwrap_or_else(|| panic!(
+            "No ACP entry for {} was found. Install the agent (and its adapter from Settings → AI, if it needs one), or set GLADE_LIVE_ENTRY.",
+            provider.name()
+        ));
+        let (_stop, receiver) = watch::channel(false);
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let result = runtime.block_on(tokio::task::LocalSet::new().run_until(run_agent(
+            provider,
+            path,
+            &model,
+            std::env::var("GLADE_LIVE_PROMPT").unwrap_or_else(|_| "Reply with exactly: ACP is connected. Do not use any tools.".into()),
+            receiver,
+            {
+                let started = std::time::Instant::now();
+                move |event: AssistantEvent| {
+                    if event.kind == "activity" || sink.lock().unwrap().iter().all(|e: &AssistantEvent| e.kind != "text") {
+                        println!("{:>6.1}s {} {:?}", started.elapsed().as_secs_f32(), event.kind, event.text);
+                    }
+                    sink.lock().unwrap().push(event);
+                    Ok(())
+                }
+            },
+        )));
+        let events = events.lock().unwrap();
+        let text: String = events.iter().filter(|e| e.kind == "text").map(|e| e.text.as_str()).collect();
+        println!("result: {result:?}\nactivity: {:?}\ntext: {text:?}", events.iter().filter(|e| e.kind == "activity").map(|e| &e.text).collect::<Vec<_>>());
+        assert_eq!(result.expect("Live ACP turn should complete").stop_reason, "end_turn");
+        if let Ok(path) = std::env::var("GLADE_LIVE_OUTPUT") {
+            std::fs::write(path, &text).unwrap();
+        }
+        if std::env::var_os("GLADE_LIVE_PROMPT").is_none() {
+            assert!(text.contains("ACP is connected"), "Unexpected reply: {text:?}");
+        }
+    }
+
+    /// Installs an agent from the ACP Registry, then runs one prompt through it. Point
+    /// GLADE_CONFIG_DIR at a scratch folder so the install stays out of the real app data:
+    /// `GLADE_CONFIG_DIR=$(mktemp -d) GLADE_LIVE_AGENT=codex cargo test --lib live_registry_install -- --ignored --nocapture`
+    #[test]
+    #[ignore = "Downloads an agent and makes a live model request"]
+    fn live_registry_install() {
+        assert!(std::env::var_os("GLADE_CONFIG_DIR").is_some(), "Set GLADE_CONFIG_DIR to a scratch folder");
+        let provider = Provider::from_id(&std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into())).unwrap();
+        let model = std::env::var("GLADE_LIVE_MODEL").unwrap_or_default();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        println!("registry refresh: {:?}", runtime.block_on(assistant_registry::refresh()));
+        println!("plan: {:?}", assistant_registry::plan(provider).map(|(entry, plan)| (entry.version, plan)));
+        let (_cancel, receiver) = watch::channel(false);
+        let started = std::time::Instant::now();
+        let installed = runtime
+            .block_on(assistant_registry::install(provider, |p| if p.stage != "downloading" { println!("{} {:?}", p.stage, started.elapsed()) }, receiver))
+            .expect("install");
+        println!("installed {installed:?} in {:?}", started.elapsed());
+        let entry = assistant_launch::locate(provider, None, None).expect("the install is found");
+        assert_eq!(entry, installed.entry, "Glade's install is what runs (no system copy in a scratch config)");
+        let (_stop, receiver) = watch::channel(false);
+        let text = Arc::new(Mutex::new(String::new()));
+        let sink = text.clone();
+        let result = runtime.block_on(tokio::task::LocalSet::new().run_until(run_agent(
+            provider,
+            entry,
+            &model,
+            "Reply with exactly: ACP is connected. Do not use any tools.".into(),
+            receiver,
+            move |event| {
+                if event.kind == "text" {
+                    sink.lock().unwrap().push_str(&event.text);
+                }
+                Ok(())
+            },
+        )));
+        println!("result: {result:?}\ntext: {:?}", text.lock().unwrap());
+        assert_eq!(result.expect("live turn").stop_reason, "end_turn");
+    }
+
+    /// Times a warm agent: how long until it is ready, then a first message and a follow-up.
+    #[test]
+    #[ignore = "Starts a real installed agent and makes live model requests"]
+    fn live_warm_agent() {
+        let provider = Provider::from_id(&std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into())).unwrap();
+        let entry = assistant_launch::locate(provider, None, std::env::var("GLADE_LIVE_ENTRY").ok().as_deref()).expect("installed agent");
+        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default() };
+        let hosts = AgentHosts::default();
+        let started = std::time::Instant::now();
+        while !hosts.warm("live", key.clone()).unwrap() {
+            assert!(started.elapsed() < Duration::from_secs(240), "the agent never became ready");
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        println!("ready after {:.1}s", started.elapsed().as_secs_f32());
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut stops = Vec::new();
+        for (label, message) in [("first", "Reply with exactly: one."), ("follow-up", "Now reply with exactly: two.")] {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let sink = text.clone();
+            let turn_started = std::time::Instant::now();
+            let first_text = Arc::new(Mutex::new(None::<f32>));
+            let first = first_text.clone();
+            let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+                if event.kind == "text" {
+                    first.lock().unwrap().get_or_insert(turn_started.elapsed().as_secs_f32());
+                    sink.lock().unwrap().push_str(&event.text);
+                }
+                Ok(())
+            });
+            let (stop, receiver) = watch::channel(false);
+            stops.push(stop);
+            let full = format!("Do not use any tools. {message}");
+            hosts.send("live", key.clone(), assistant_host::Turn { conversation: "live".into(), full: full.clone(), next: full, emit, stop: receiver, reply }).unwrap();
+            let result = runtime.block_on(answer).unwrap();
+            println!("{label}: first text {:?}s, done {:.1}s, {result:?}, {:?}", first_text.lock().unwrap(), turn_started.elapsed().as_secs_f32(), text.lock().unwrap());
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires GLADE_CODEX_ACP and a signed-in Codex account; makes a live model request"]
+    fn live_codex_acp_smoke() {
+        let path = assistant_launch::locate(Provider::Codex, None, None).expect("Set GLADE_CODEX_ACP to an installed adapter");
+        let (_stop, receiver) = watch::channel(false);
+        let output = Arc::new(Mutex::new(String::new()));
+        let sink = output.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let result = runtime
+            .block_on(tokio::task::LocalSet::new().run_until(run_agent(
+                Provider::Codex,
+                path,
+                "",
+                "Reply with exactly: ACP is connected. Do not use any tools.".into(),
+                receiver,
+                move |event| {
+                    if event.kind == "text" {
+                        sink.lock().unwrap().push_str(&event.text);
+                    }
+                    Ok(())
+                },
+            )))
+            .expect("Live ACP turn should complete");
+        assert_eq!(result.stop_reason, "end_turn");
+        let text = output.lock().unwrap();
+        assert!(
+            text.contains("ACP is connected"),
+            "Unexpected response to the fixed connection probe: {text:?}"
+        );
+    }
+}

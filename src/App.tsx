@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useAssistant } from "@/store/assistant";
 import { Sidebar } from "@/components/Sidebar";
 import { useSidebarPreview } from "@/hooks/useSidebarPreview";
 import { TitleBar } from "@/components/TitleBar";
@@ -33,6 +34,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { showWindowOnce } from "@/lib/showWindow";
 import type { Target } from "@/types";
+
+import { AssistantDock } from "@/components/assistant/AssistantDock";
 
 function SharedDialogs() {
   const renameOpen = useStore((state) => state.renameOpen);
@@ -106,6 +109,7 @@ function SharedDialogs() {
 }
 
 function App() {
+  const assistantOpen = useAssistant((s) => s.open);
   const initWorkspace = useStore((state) => state.initWorkspace);
   const applyTarget = useStore((state) => state.applyTarget);
   const workspaceReady = useStore((state) => state.workspaceReady);
@@ -300,8 +304,8 @@ function App() {
           {!showWelcome && target?.kind === "folder" && <Sidebar sidebarPreview={sidebarPreview} />}
           <div
             key={showWelcome ? "home" : "doc"}
-            style={{ marginLeft: sidebarVisible ? 0 : FRAME_GAP, marginRight: FRAME_GAP, marginBottom: FRAME_GAP }}
-            className="sidebar-motion relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden"
+            style={{ marginLeft: sidebarVisible ? 0 : FRAME_GAP, marginRight: assistantOpen && !showWelcome && !rootMissing ? 0 : FRAME_GAP, marginBottom: FRAME_GAP }}
+            className="document-area sidebar-motion relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden"
           >
               {showWelcome || rootMissing || restoring ? (
                 <div
@@ -315,6 +319,7 @@ function App() {
                 <PaneArea />
               )}
           </div>
+          {target && !showWelcome && !rootMissing && !restoring && <AssistantDock key={`${target.kind}:${target.path}`} scope={`${target.kind}:${target.path}`} />}
         </div>
         <CommandPalette />
         <DragGhost />

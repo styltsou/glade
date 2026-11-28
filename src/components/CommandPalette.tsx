@@ -43,6 +43,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { HighlightedText } from "./command-palette/HighlightedText";
 import { useStore } from "@/store";
+import { useAssistant } from "@/store/assistant";
 import { useShallow } from "zustand/react/shallow";
 import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
@@ -133,6 +134,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
     heading: "View",
     items: [
       { id: "toggle-sidebar", label: "Toggle sidebar", icon: PanelLeftIcon },
+      { id: "toggle-assistant", label: "Toggle AI assistant", icon: SparklesIcon },
       { id: "split-right", label: "Split right", icon: Columns2Icon },
       { id: "open-settings", label: "Settings", icon: SettingsIcon },
       { id: "change-theme", label: "Change theme", icon: PaletteIcon },
@@ -182,6 +184,8 @@ function isAvailable(id: CommandId): boolean {
       return !!note || (inWorkspace && inFolder && !!s.currentFolder);
     case "toggle-sidebar":
       return inFolder && !s.homeOpen;
+    case "toggle-assistant":
+      return inWorkspace;
     case "new-tab":
       return inWorkspace;
     case "close-tab":
@@ -292,6 +296,9 @@ function runCommand(id: CommandId): boolean {
       break;
     case "toggle-sidebar":
       s.toggleSidebarCollapsed();
+      break;
+    case "toggle-assistant":
+      useAssistant.getState().toggle();
       break;
     case "new-tab":
       s.newTab();
@@ -588,7 +595,6 @@ export function CommandPalette() {
   const { note: commandNote } = commandContext();
   const availableGroups = COMMAND_GROUPS.map((g) => ({
     ...g,
-    heading: g.heading === "Current note" ? `Current note · ${commandNote?.title}` : g.heading,
     items: g.items.filter((i) => {
       if (!isAvailable(i.id)) return false;
       if (g.heading === "Current note") return !!commandNote;
@@ -823,7 +829,15 @@ export function CommandPalette() {
                 {visibleGroups.map((group, index) => (
                   <div key={group.heading}>
                     {index > 0 ? <CommandPrimitive.Separator className="mx-2 my-1.5 h-px bg-border/60" /> : null}
-                    <CommandPrimitive.Group heading={group.heading} className={groupClass}>
+                    <CommandPrimitive.Group
+                      heading={group.heading === "Current note" ? (
+                        <span className="flex min-w-0 items-center justify-between gap-4">
+                          <span className="shrink-0">Current note</span>
+                          <span className="min-w-0 truncate text-right font-normal text-muted-foreground/70">{commandNote?.title}</span>
+                        </span>
+                      ) : group.heading}
+                      className={groupClass}
+                    >
                       {group.items.map((item) => {
                         const Icon = liveIcon(item);
                         const binding = item.id === "change-theme" ? undefined : bindingFor((item.id === "change-mode" ? "open-mode-picker" : item.id) as GlobalCommand);

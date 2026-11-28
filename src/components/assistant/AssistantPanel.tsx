@@ -1,0 +1,233 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Settings2, Square, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useAssistant } from "@/store/assistant";
+import { useStore } from "@/store";
+import { assistantEditorFor, currentAssistantEditor, warmAssistant, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
+import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { openAISettings } from "@/components/SettingsDialog";
+import type { NoteData } from "@/types";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, getAgents, selectAgent, type AgentInfo } from "@/lib/assistantAgents";
+import { parseEdits } from "@/lib/assistantEdits";
+import { AssistantAnswer } from "@/components/assistant/AssistantAnswer";
+import { MAX_FOLDER_NOTES, isInside, mentionTargets, notesInFolder, rankMentions, type MentionTarget } from "@/lib/assistantMentions";
+
+const STARTERS = [
+  { text: "Summarize this note", icon: TextAlignStart },
+  { text: "What could be clearer?", icon: Glasses },
+  { text: "Develop this idea", icon: PenLine },
+  { text: "Suggest next steps", icon: ListChecks },
+];
+
+export default function AssistantPanel({ scope }: { scope: string }) {
+  const width = useAssistant((s) => s.width);
+  const messages = useAssistant((s) => s.chats[scope]?.messages);
+  const run = useAssistant((s) => s.runs[scope]);
+  const activeNote = useStore((s) => s.activeNote);
+  const entries = useStore((s) => s.entries);
+  const noteCache = useStore((s) => s.noteCache);
+  const [prompt, setPrompt] = useState("");
+  const [includeNote, setIncludeNote] = useState(true);
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [files, setFiles] = useState<{ name: string; content: string }[]>([]);
+  const [status, setStatus] = useState<AssistantStatus | null>(null);
+  const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(null);
+  const [pickerDismissed, setPickerDismissed] = useState(false);
+  const [selectedMention, setSelectedMention] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const following = useRef(true);
+  const alive = useRef(true);
+  const match = prompt.match(/(?:^|\s)@([^\s]*)$/);
+  const targets = useMemo(() => mentionTargets(entries), [entries]);
+  const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
+  const pickerOpen = !!match && !pickerDismissed;
+  const runningText = run ? messages?.find((m) => m.id === run.id)?.text ?? "" : "";
+  const editingNote = run ? parseEdits(runningText).editing : null;
+  const candidates = match && !pickerDismissed ? rankMentions(targets, match[1], (t) =>
+    attachments.some((path) => path === t.path || isInside(t.path, path)) || (includeNote && t.path === activeNote?.path),
+  ) : [];
+  const titleOf = (path: string) => noteCache[path]?.title || targetByPath.get(path)?.name || path.split("/").pop()?.replace(/\.md$/, "") || path;
+
+  function attachMention(target: MentionTarget) {
+    if (target.path === activeNote?.path) setIncludeNote(true);
+    // A folder covers what was already attached from inside it.
+    else setAttachments((current) => [...current.filter((path) => !(target.isDir && isInside(path, target.path))), target.path]);
+    setPrompt((value) => value.replace(/@[^\s]*$/, ""));
+    setSelectedMention(0);
+    inputRef.current?.focus();
+  }
+
+  async function attachFiles() {
+    try {
+      const selected = await invoke<{ name: string; content: string }[]>("assistant_pick_files");
+      if (alive.current) setFiles((current) => [...current, ...selected].slice(0, 8));
+    } catch (cause) { setError(String(cause)); }
+  }
+
+  async function loadAgents(refresh = false) {
+    try {
+      const found = await getAgents(refresh);
+      if (alive.current) setReadyAgents(found.filter((agent) => describeAgent(agent).ready));
+    } catch (cause) { setError(String(cause)); }
+  }
+
+  async function checkStatus() {
+    try { setStatus(await invoke<AssistantStatus>("assistant_status")); }
+    catch (cause) { setError(String(cause)); }
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    const refresh = () => { void checkStatus(); void loadAgents(); void warmAssistant().catch(() => {}); };
+    refresh();
+    window.addEventListener(AGENTS_CHANGED, refresh);
+    return () => { alive.current = false; window.removeEventListener(AGENTS_CHANGED, refresh); };
+  }, []);
+
+  useEffect(() => {
+    if (following.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [messages, run?.activity]);
+
+  /** `preset` sends a ready-made message (a starter) and leaves any draft in the box alone. */
+  async function send(preset?: string) {
+    const text = preset ?? prompt;
+    if (!text.trim() || run || preparing) return;
+    setPreparing(true);
+    setError("");
+    try {
+      const context: AssistantSnapshot[] = [];
+      const current = currentAssistantEditor()?.snapshot();
+      if (includeNote && current) context.push(current);
+      const labels = context.map((n) => n.title);
+      // Notes reached through a folder are titled by their path so the agent sees where they sit.
+      const queued = new Map<string, string | undefined>();
+      for (const path of attachments) {
+        const target = targetByPath.get(path);
+        if (!target?.isDir) { queued.set(path, undefined); labels.push(titleOf(path)); continue; }
+        const notes = notesInFolder(targets, path);
+        if (notes.length > MAX_FOLDER_NOTES) throw new Error(`“${target.name}” has ${notes.length} notes. Mention up to ${MAX_FOLDER_NOTES} at once: pick a subfolder or specific notes.`);
+        for (const note of notes) if (!queued.has(note.path)) queued.set(note.path, note.path.replace(/\.md$/, ""));
+        labels.push(`${target.name}/`);
+      }
+      const additional = await Promise.all([...queued].filter(([path]) => !context.some((n) => n.path === path)).map(async ([path, title]) => {
+        const mounted = assistantEditorFor(path)?.snapshot();
+        if (mounted) return title ? { ...mounted, title } : mounted;
+        const note = await invoke<NoteData>("read_note", { path });
+        return { scope, path, title: title ?? note.title, content: note.body, selected: "", document: "", from: 0, to: 0, editable: false, raw: false, blocked: false } satisfies AssistantSnapshot;
+      }));
+      if (!alive.current) return;
+      labels.push(...files.map((file) => file.name));
+      for (const file of files) additional.push({ scope, path: `attachment:${file.name}`, title: file.name, content: file.content, selected: "", document: "", from: 0, to: 0, editable: false, raw: false, blocked: false });
+      if (preset === undefined) setPrompt("");
+      setAttachments([]);
+      setFiles([]);
+      following.current = true;
+      void useAssistant.getState().send(scope, text, [...context, ...additional], labels);
+    } catch (cause) { setError(String(cause)); }
+    finally { if (alive.current) setPreparing(false); }
+  }
+
+  function useInNote(text: string, replace: boolean) {
+    const entry = currentAssistantEditor();
+    const current = entry?.snapshot();
+    if (!entry || !current) { setError("Open a note to use this answer."); return; }
+    if (!current.editable || current.raw) { setError("Switch the note to rich-text editing to review this answer in it."); return; }
+    if (replace && current.from === current.to) { setError("Select the text to replace in the note first."); return; }
+    entry.preview(text, replace);
+  }
+
+  return (
+    <aside ref={panelRef} data-assistant className="assistant-panel sidebar-motion absolute right-0 top-0 bottom-0 flex min-h-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width: `var(--assistant-live-width, ${width}px)` }} aria-label="AI assistant">
+      <header className="flex h-10 shrink-0 items-center gap-2 pl-4 pr-2">
+        <h2 className="text-[13px] font-medium text-muted-foreground">Assistant</h2>
+        <div className="ml-auto flex items-center gap-0.5">
+          <Tip label="New chat"><button type="button" className="assistant-icon" aria-label="New chat" onClick={() => { useAssistant.getState().newChat(scope); setError(""); }}><Plus className="size-4" /></button></Tip>
+        </div>
+      </header>
+      <div ref={listRef} className="min-h-0 flex-1 overflow-auto px-4 py-5" onScroll={(e) => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
+        <div className="space-y-5">
+          {messages?.map((message) => message.role === "user"
+            ? <article key={message.id} className="assistant-user-message">
+              {message.context?.length ? <div className="assistant-user-context">{message.context.map((title, i) => <span key={`${i}:${title}`} className="assistant-user-context-item">{title.endsWith("/") ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span className="truncate">{title.endsWith("/") ? title.slice(0, -1) : title}</span></span>)}</div> : null}
+              <p className="whitespace-pre-wrap break-words">{message.text}</p>
+            </article>
+            : <AssistantAnswer key={message.id} message={message} running={run?.id === message.id} copied={copied === message.id}
+                onCopy={(text) => void writeText(text).then(() => setCopied(message.id)).catch((cause) => setError(String(cause)))}
+                onInsert={(text) => useInNote(text, false)}
+                onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)} />)}
+          {run && !editingNote && <p className="assistant-activity" role="status">{run.activity}</p>}
+          {run && editingNote !== null && <p className="assistant-activity" role="status">{editingNote ? `Editing ${editingNote}…` : "Editing…"}</p>}
+        </div>
+      </div>
+      {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
+        {STARTERS.map(({ text, icon: Icon }) => <button key={text} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>)}
+      </div>}
+      <form className="assistant-compose-area relative shrink-0" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+        {error && <p role="alert" className="mb-2 text-xs text-destructive whitespace-pre-wrap">{error}</p>}
+        <div className="assistant-composer-stack">
+        <AnimatePresence initial={false}>
+          {pickerOpen && <motion.div key="note-picker" className="assistant-attachment-tray"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, clipPath: "inset(100% 0 0 0)", transform: "translateY(8px)" }}
+            animate={reduceMotion ? { opacity: 1 } : { opacity: 1, clipPath: "inset(0% 0 0 0)", transform: "translateY(0px)" }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, clipPath: "inset(100% 0 0 0)", transform: "translateY(8px)" }}
+            transition={{ duration: reduceMotion ? 0.08 : 0.18, ease: [0.32, 0.72, 0, 1] }}>
+            <div className="assistant-mention-heading">{match?.[1] ? "Notes and folders" : "Recent"}</div>
+            <div id="assistant-note-options" role="listbox" aria-label="Mention a note or folder" className="assistant-mention-list">
+              {candidates.length ? candidates.map((target, index) => <button id={`assistant-note-${index}`} key={target.path} type="button" role="option" aria-selected={selectedMention === index} className="assistant-note-option" onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setSelectedMention(index)} onClick={() => attachMention(target)}>
+                {target.isDir ? <Folder className="assistant-note-option-icon" /> : <FileText className="assistant-note-option-icon" />}
+                <span className="assistant-note-option-title">{target.isDir ? target.name : titleOf(target.path)}</span>
+                {target.parent && <span className="assistant-note-option-path">{target.parent}</span>}
+              </button>) : <p className="assistant-mention-empty">No matching notes or folders</p>}
+            </div>
+          </motion.div>}
+        </AnimatePresence>
+        <div className="assistant-composer">
+        <div className="flex flex-wrap gap-1 empty:hidden px-3 pt-3">
+          {activeNote && includeNote && <span className="assistant-context-pill max-w-full"><FileText className="size-3 shrink-0" /><span className="truncate">{activeNote.title || activeNote.path}</span><button type="button" aria-label={`Remove ${activeNote.title || activeNote.path} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
+          {attachments.map((path) => <span key={path} className="assistant-context-pill">{targetByPath.get(path)?.isDir ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span>{titleOf(path)}</span><button type="button" aria-label={`Remove ${path}`} className="assistant-pill-x" onClick={() => setAttachments((a) => a.filter((p) => p !== path))}><X className="size-3" /></button></span>)}
+          {files.map((file, index) => <span key={`${index}:${file.name}`} className="assistant-context-pill"><Paperclip className="size-3 shrink-0" /><span>{file.name}</span><button type="button" aria-label={`Remove ${file.name}`} className="assistant-pill-x" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button></span>)}
+        </div>
+          <textarea ref={inputRef} aria-label="Message assistant" aria-controls={pickerOpen ? "assistant-note-options" : undefined} aria-expanded={pickerOpen} aria-activedescendant={pickerOpen && candidates.length ? `assistant-note-${selectedMention}` : undefined} value={prompt} onChange={(event) => { setPrompt(event.target.value); setPickerDismissed(false); setSelectedMention(0); }} placeholder="Ask, write, or explore…" maxLength={16000} rows={3} className="assistant-composer-input" onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (pickerOpen) {
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setSelectedMention((i) => (i + (event.key === "ArrowDown" ? 1 : candidates.length - 1)) % Math.max(1, candidates.length)); return; }
+              if (event.key === "Escape") { event.preventDefault(); setPickerDismissed(true); return; }
+              if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (candidates[selectedMention]) attachMention(candidates[selectedMention]); return; }
+            }
+            if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
+          }} />
+          <div className="flex items-center gap-1.5 px-2.5 pb-2.5">
+            <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="assistant-icon" aria-label="Add attachments"><Plus className="size-4" /></button></DropdownMenuTrigger><DropdownMenuContent side="top" align="start" data-assistant><DropdownMenuItem onSelect={() => void attachFiles()}><Paperclip className="size-3.5" />Attach files…</DropdownMenuItem>{activeNote && !includeNote && <DropdownMenuItem onSelect={() => setIncludeNote(true)}><FileText className="size-3.5" />Add current note</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+            <DropdownMenu onOpenChange={(open) => { if (open) void loadAgents(); }}>
+              <DropdownMenuTrigger asChild><button type="button" className="assistant-agent-button" aria-label="Select agent">{status ? AGENT_NAMES[status.agent] : "Agent"}<ChevronDown className="size-3.5 opacity-60" /></button></DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="min-w-56 p-1.5" data-assistant>
+                <DropdownMenuLabel className="text-xs">Agent</DropdownMenuLabel>
+                {readyAgents === null ? <p className="px-2.5 py-2 text-xs text-muted-foreground">Looking for agents…</p>
+                  : readyAgents.length ? readyAgents.map((agent) => <DropdownMenuItem key={agent.id} className="gap-2.5 px-2.5 py-2" onSelect={() => void selectAgent(agent.id).catch((cause) => setError(String(cause)))}>
+                    <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                    {agent.id === status?.agent ? <Check className="size-3.5" /> : agent.version && <span className="text-xs text-muted-foreground">v{agent.version}</span>}
+                  </DropdownMenuItem>)
+                  : <p className="px-2.5 py-2 text-xs text-muted-foreground">No agent is ready yet.</p>}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="gap-2.5 px-2.5 py-2" onSelect={openAISettings}><Settings2 className="size-4" />Configure agents…</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <span className="flex-1" />
+            {run ? <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button> : <Button type="submit" className="assistant-send" size="icon-sm" aria-label="Send message" disabled={!prompt.trim() || preparing || status?.available === false}><ArrowUp className="size-4" /></Button>}
+          </div>
+        </div>
+        </div>
+      </form>
+    </aside>
+  );
+}

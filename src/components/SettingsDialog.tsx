@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -7,8 +7,15 @@ import { ThemeSwatch } from "@/components/ThemeSwatch";
 import { useStore } from "@/store";
 import { themes, type ThemeId, type ThemeMode } from "@/themes";
 import type { NoteLabel } from "@/store/slices/settingsSlice";
+import { AssistantSettings } from "@/components/assistant/AssistantSettings";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Row, Section } from "@/components/SettingsParts";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
+export const openAISettings = () => {
+  window.dispatchEvent(new Event("glade:settings-ai"));
+  openSettings();
+};
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -22,6 +29,12 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
 ];
 
 export function SettingsDialog() {
+  const [section, setSection] = useState("general");
+  useEffect(() => {
+    const ai = () => setSection("ai");
+    window.addEventListener("glade:settings-ai", ai);
+    return () => window.removeEventListener("glade:settings-ai", ai);
+  }, []);
   const open = useStore((s) => s.settingsOpen);
   const setOpen = useStore((s) => s.setSettingsOpen);
   const theme = useStore((s) => s.theme);
@@ -46,65 +59,53 @@ export function SettingsDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="w-[min(30rem,calc(100%-2rem))] max-w-none gap-0 p-0">
-        <div className="border-b border-border/50 px-5 py-4">
-          <DialogTitle className="text-[15px] font-medium">Settings</DialogTitle>
-          <DialogDescription className="sr-only">Appearance and how notes are named across the app.</DialogDescription>
-        </div>
-        <div className="px-5 pb-5">
-          <Section heading="Appearance">
-            <Row label="Theme">
-              <Select value={theme} onValueChange={(v) => setTheme(v as ThemeId)}>
-                <SelectTrigger size="sm" className="w-44" aria-label="Theme">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {themes.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      <ThemeSwatch theme={t.id} mode={resolvedMode} className="size-3.5" />
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Row>
-            <Row label="Mode">
-              <Segmented
-                label="Mode"
-                value={shownMode}
-                onChange={pickMode}
-                options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
-              />
-            </Row>
-          </Section>
-          <Section heading="Notes">
-            <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
-              <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
-            </Row>
-          </Section>
-        </div>
+      <DialogContent className="w-[min(32rem,calc(100%-2rem))] max-w-none gap-0 p-0">
+        <Tabs value={section} onValueChange={setSection} className="min-h-0 gap-0">
+          <div className="border-b border-border/50 px-5 pt-4">
+            <DialogTitle className="text-[15px] font-medium">Settings</DialogTitle>
+            <DialogDescription className="sr-only">Appearance, note preferences and AI agents.</DialogDescription>
+            <TabsList variant="line" aria-label="Settings section" className="settings-tabs">
+              <TabsTrigger value="general">General</TabsTrigger>
+              <TabsTrigger value="ai">AI</TabsTrigger>
+            </TabsList>
+          </div>
+          <div className="h-[min(33rem,70vh)] overflow-y-auto px-5 pb-5">
+            <TabsContent value="general">
+              <Section heading="Appearance">
+                <Row label="Theme">
+                  <Select value={theme} onValueChange={(v) => setTheme(v as ThemeId)}>
+                    <SelectTrigger size="sm" className="w-44" aria-label="Theme">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {themes.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          <ThemeSwatch theme={t.id} mode={resolvedMode} className="size-3.5" />
+                          {t.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Row>
+                <Row label="Mode">
+                  <Segmented
+                    label="Mode"
+                    value={shownMode}
+                    onChange={pickMode}
+                    options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
+                  />
+                </Row>
+              </Section>
+              <Section heading="Notes">
+                <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
+                  <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
+                </Row>
+              </Section>
+            </TabsContent>
+            <TabsContent value="ai"><AssistantSettings /></TabsContent>
+          </div>
+        </Tabs>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Section({ heading, children }: { heading: string; children: ReactNode }) {
-  return (
-    <section aria-label={heading}>
-      <h3 className="pt-4 pb-1 text-xs font-medium text-muted-foreground">{heading}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-11 items-center gap-4 py-1.5">
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px]">{label}</div>
-        {hint && <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{hint}</div>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }

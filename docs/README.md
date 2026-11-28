@@ -16,4 +16,5 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 ## Specifications
 
 - **[Note Export](./specs/note-export.md)** — Export to PDF, Markdown and PNG.
+- **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Codex/Linux implementation, setup, inline writing and side-chat UX, architecture and follow-ups.
 - Change proposals and specs live in `openspec/` (see `openspec/changes/file-first-folders/` for the pivot).

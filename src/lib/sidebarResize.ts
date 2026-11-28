@@ -5,24 +5,27 @@ export function startSidebarResize(
   width: number,
   commit: (width: number) => void,
   onEnd: () => void,
+  options: { edge?: "left" | "right"; property?: string; kind?: string; minimum?: number; maximum?: number } = {},
 ) {
   const root = document.documentElement;
-  const grab = event.clientX - width;
+  const startX = event.clientX;
+  const property = options.property ?? "--sidebar-live-width";
   const previousCursor = document.body.style.cursor;
   let nextWidth = width;
   let frame = 0;
   let ended = false;
-  root.dataset.resizing = "sidebar";
+  root.dataset.resizing = options.kind ?? "sidebar";
   document.body.style.cursor = "ew-resize";
   handle.setPointerCapture(event.pointerId);
 
   const preview = () => {
     frame = 0;
-    root.style.setProperty("--sidebar-live-width", `${nextWidth}px`);
+    root.style.setProperty(property, `${nextWidth}px`);
   };
   const move = (e: PointerEvent) => {
     if (e.pointerId !== event.pointerId) return;
-    nextWidth = Math.max(200, Math.min(600, Math.round(e.clientX - grab)));
+    const delta = options.edge === "right" ? startX - e.clientX : e.clientX - startX;
+    nextWidth = Math.max(options.minimum ?? 200, Math.min(options.maximum ?? 600, Math.round(width + delta)));
     if (!frame) frame = requestAnimationFrame(preview);
   };
   const finish = (save: boolean) => {
@@ -35,7 +38,7 @@ export function startSidebarResize(
     handle.removeEventListener("lostpointercapture", cancel);
     window.removeEventListener("blur", cancel);
     if (save) commit(nextWidth);
-    root.style.removeProperty("--sidebar-live-width");
+    root.style.removeProperty(property);
     delete root.dataset.resizing;
     document.body.style.cursor = previousCursor;
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);

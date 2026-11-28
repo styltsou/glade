@@ -52,7 +52,7 @@ export function PaneArea() {
   };
 
   return (
-    <div ref={containerRef}  className="flex min-h-0 flex-1 overflow-hidden">
+    <div ref={containerRef} className="pane-area flex min-h-0 flex-1 overflow-hidden">
       {state.groups.map((group, index) => {
         const pane = activeTabOf(group);
         return (

@@ -232,9 +232,11 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 - [ ] **Read-only git info** — Branch and changed files in the tree, without owning sync.
 - [ ] **Graph view** — Visual note relationship graph.
 
-### 🤖 AI (BYOK)
+### 🤖 AI through ACP
 
-- [ ] **AI-assisted writing** — Inline suggestions, continue writing, rephrase selection.
+- [x] **Codex/Linux preview** — Sidebar chat, `@note` and text-file attachments, inline writing and selection rewriting with Keep/Discard. `Cmd/Ctrl+Shift+J` opens chat; `Cmd/Ctrl+J` asks about a selection.
+- [x] **AI settings** — Settings → AI configures the ACP runtime and model and checks the connection. Glade reuses an existing Nudge-managed runtime when found; no second Codex installation is needed. Requires Linux Landlock ABI 3 or newer. See [setup and implementation status](./docs/specs/ai-assistance-acp.md).
+- [ ] **More agents and platforms** — Additional validated ACP providers and equivalent process isolation on other platforms.
 - [ ] **Automatic title generation** — Suggest a title based on note content.
 - [ ] **Note summaries** — Generate summaries stored in frontmatter.
 

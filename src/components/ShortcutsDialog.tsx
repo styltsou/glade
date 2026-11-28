@@ -29,6 +29,7 @@ const LABELS: Record<ListedCommand, string> = {
   "toggle-raw-mode": "Show raw markdown",
   "toggle-toc": "Table of contents",
   "toggle-sidebar": "Show or hide the sidebar",
+  "toggle-assistant": "Show or hide the AI assistant",
   "toggle-home": "Go to Home",
   "open-recent": "Open recent",
   "open-folder": "Open folder",
@@ -44,7 +45,7 @@ const LABELS: Record<ListedCommand, string> = {
 type Row = { label: string; shortcuts: Shortcut[]; keys?: string[][] };
 
 const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
-  { heading: "General", rows: ["toggle-command-palette", "show-shortcuts", "open-settings", "open-mode-picker"] },
+  { heading: "General", rows: ["toggle-command-palette", "show-shortcuts", "open-settings", "open-mode-picker", "toggle-assistant", { label: "Ask AI in the editor", shortcuts: [{ code: "KeyJ", mod: true }] }] },
   { heading: "Notes", rows: ["new-note", "new-folder", "rename-file", "delete", "toggle-edit-mode", "toggle-raw-mode", "toggle-toc"] },
   {
     heading: "Tabs and panes",

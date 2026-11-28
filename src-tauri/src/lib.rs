@@ -1,4 +1,11 @@
 mod commands;
+mod assistant;
+mod assistant_agents;
+mod assistant_auth;
+mod assistant_host;
+mod assistant_launch;
+mod assistant_registry;
+mod assistant_sandbox;
 mod frontmatter;
 mod launch;
 #[cfg(test)]
@@ -32,6 +39,9 @@ pub fn run() {
     tauri::Builder::default()
         .manage(workspace::Workspaces::default())
         .manage(watch::Watchers::default())
+        .manage(assistant::AssistantRuns::default())
+        .manage(assistant::AgentInstalls::default())
+        .manage(assistant_host::AgentHosts::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -72,6 +82,7 @@ pub fn run() {
         })
         .setup(|app| {
             launch::startup(app.handle());
+            assistant_agents::warm_up();
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -79,6 +90,8 @@ pub fn run() {
                 let app = window.app_handle();
                 app.state::<workspace::Workspaces>().clear(window.label());
                 watch::stop(app, window.label());
+                app.state::<assistant::AssistantRuns>().stop_window(window.label());
+                app.state::<assistant_host::AgentHosts>().stop_window(window.label());
                 // Keep the previous session when the last window goes away, so
                 // quitting by closing windows still restores them next time.
                 let others = app.webview_windows().keys().any(|l| l != window.label());
@@ -88,6 +101,21 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            assistant::assistant_status,
+            assistant::assistant_agents,
+            assistant::assistant_install_agent,
+            assistant::assistant_cancel_install,
+            assistant::assistant_refresh_registry,
+            assistant::assistant_auth_methods,
+            assistant::assistant_sign_in,
+            assistant::assistant_warm,
+            assistant::assistant_forget,
+            assistant::assistant_get_config,
+            assistant::assistant_save_config,
+            assistant::assistant_check,
+            assistant::assistant_pick_files,
+            assistant::assistant_prompt,
+            assistant::assistant_stop,
             initialize_app,
             list_vault,
             read_note,

@@ -34,6 +34,9 @@ import { shouldResetEditor } from "@/lib/editorSync";
 import { isAbsolutePath } from "@/lib/links";
 import { PaneProvider } from "@/components/editor/PaneContext";
 import { cn } from "@/lib/utils";
+import { InlineAssistant } from "@/components/assistant/InlineAssistant";
+import { flashChangedBlocks, type AssistantSnapshot } from "@/lib/assistant";
+import { closeHistory } from "@tiptap/pm/history";
 
 export interface EditorProps {
   /** Note shown by this pane. */
@@ -531,6 +534,30 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
   const adoptNoteRef = useRef(adoptNote);
   adoptNoteRef.current = adoptNote;
 
+  /**
+   * An assistant edit to the whole note, as one undo step. The cursor stays where it was,
+   * and the blocks that changed are briefly marked.
+   */
+  const applySourceRef = useRef<(source: string) => boolean>(() => false);
+  applySourceRef.current = (source: string) => {
+    if (!editor || !activeNote || isRawMode || conflictRef.current) return false;
+    const before = editor.state.doc;
+    const cursor = editor.state.selection.from;
+    const title = splitNoteTitle(source);
+    isLoadingRef.current = true;
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.chain().setContent(title.body, { emitUpdate: true }).run();
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.commands.setTextSelection(Math.min(cursor, Math.max(1, editor.state.doc.content.size - 1)));
+    snapshotFidelity(editor, source);
+    rawTitleRef.current = title;
+    setRawContent(title.body);
+    isLoadingRef.current = false;
+    flashChangedBlocks(editor, before);
+    void settleSource(activeNote.path, source);
+    return true;
+  };
+
   /** Nothing in the note yet, not even a title. */
   const isEmptyNote = () => !latestContentRef.current.trim();
 
@@ -702,6 +729,24 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
     useStore.getState().closePathTab(path);
   }, [path]);
 
+  const assistantScope = target ? `${target.kind}:${target.path}` : "";
+  function assistantSnapshot(): AssistantSnapshot {
+    const from = editor?.state.selection.from ?? 0;
+    const to = editor?.state.selection.to ?? from;
+    return {
+      scope: assistantScope,
+      path: currentPathRef.current ?? path,
+      title: activeNote?.title || path,
+      content: latestContentRef.current,
+      document: editor ? JSON.stringify(editor.state.doc.toJSON()) : "",
+      from, to,
+      selected: editor && !isRawMode ? editor.state.doc.textBetween(from, to, "\n") : "",
+      editable: isEditMode,
+      raw: isRawMode,
+      blocked: conflictRef.current,
+    };
+  }
+
   if (!activeNote) {
     return (
       <div className="flex flex-col flex-1 h-full bg-background items-center justify-center select-none">
@@ -777,6 +822,7 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
           isEditMode={isEditMode}
           onExitEditMode={handleExitEditMode}
         />
+        {editor && <InlineAssistant key={`${assistantScope}:${path}`} editor={editor} scope={assistantScope} path={path} snapshot={assistantSnapshot} applySource={(source) => applySourceRef.current(source)} />}
       </div>
       </div>
       {/* Opens like a drawer: the clip reveals the card from its right edge while it fades in.

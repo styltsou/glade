@@ -1,0 +1,159 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Editor } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { DOMParser } from "@tiptap/pm/model";
+import { useStore } from "@/store";
+import type { AgentId } from "@/lib/assistantAgents";
+
+export const ASK_AI_EVENT = "glade:ask-ai";
+export const MAX_ASSISTANT_INPUT = 160_000;
+
+export interface AssistantSnapshot {
+  scope: string;
+  path: string;
+  title: string;
+  content: string;
+  document: string;
+  from: number;
+  to: number;
+  selected: string;
+  editable: boolean;
+  raw: boolean;
+  blocked: boolean;
+}
+
+export interface AssistantEditor {
+  snapshot(): AssistantSnapshot | null;
+  preview(text: string, replace: boolean): void;
+  /** Replaces the whole note with an edited source as one undo step; false when the note cannot take it now. */
+  applySource(source: string): boolean;
+}
+
+/** Marks the top-level blocks that differ from `before` for a moment, and brings the first into view. */
+export function flashChangedBlocks(editor: Editor, before: Editor["state"]["doc"]): void {
+  const after = editor.state.doc;
+  let start = 0;
+  while (start < before.childCount && start < after.childCount && before.child(start).eq(after.child(start))) start++;
+  let endBefore = before.childCount;
+  let endAfter = after.childCount;
+  while (endBefore > start && endAfter > start && before.child(endBefore - 1).eq(after.child(endAfter - 1))) { endBefore--; endAfter--; }
+  // A pure deletion marks the block that now sits where the text was.
+  if (endAfter === start && start < after.childCount) endAfter = start + 1;
+  const positions: number[] = [];
+  after.forEach((_, offset, index) => { if (index >= start && index < endAfter) positions.push(offset); });
+  requestAnimationFrame(() => {
+    const nodes = positions.map((pos) => editor.view.nodeDOM(pos)).filter((n): n is HTMLElement => n instanceof HTMLElement);
+    nodes[0]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    for (const node of nodes) {
+      node.classList.add("assistant-flash");
+      setTimeout(() => node.classList.remove("assistant-flash"), 1600);
+    }
+  });
+}
+
+const editors = new Set<AssistantEditor>();
+
+export function registerAssistantEditor(editor: AssistantEditor): () => void {
+  editors.add(editor);
+  return () => { editors.delete(editor); };
+}
+
+export function assistantScope(): string {
+  const target = useStore.getState().target;
+  return target ? `${target.kind}:${target.path}` : "";
+}
+
+export function currentAssistantEditor(): AssistantEditor | undefined {
+  return assistantEditorFor(useStore.getState().activeNote?.path);
+}
+
+export function assistantEditorFor(path: string | undefined): AssistantEditor | undefined {
+  const scope = assistantScope();
+  return [...editors].find((entry) => {
+    const snapshot = entry.snapshot();
+    return snapshot?.scope === scope && snapshot.path === path;
+  });
+}
+
+export function askAI(editor: Editor): void {
+  window.dispatchEvent(new CustomEvent(ASK_AI_EVENT, { detail: editor }));
+}
+
+export interface AssistantEvent {
+  kind: "text" | "activity";
+  text: string;
+}
+
+export interface AssistantResult { stopReason: string }
+export interface AssistantStatus { agent: AgentId; supported: boolean; available: boolean; executable: string | null; reason: string | null }
+
+/**
+ * Runs one turn on the window's warm agent. `conversation` keeps the agent's session across
+ * turns; `next` is the newest message alone, sent when the agent already has the conversation.
+ */
+export async function runAssistant(
+  id: string,
+  prompt: string,
+  onEvent: (event: AssistantEvent) => void,
+  options: { conversation?: string; next?: string } = {},
+): Promise<AssistantResult> {
+  if (prompt.length > MAX_ASSISTANT_INPUT) throw new Error("This conversation is too large. Start a new chat or remove a note attachment.");
+  let buffered = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (buffered) { onEvent({ kind: "text", text: buffered }); buffered = ""; }
+  }
+  const channel = new Channel<AssistantEvent>();
+  channel.onmessage = (event) => {
+    if (event.kind === "text") { buffered += event.text; timer ??= setTimeout(flush, 32); }
+    else { flush(); onEvent(event); }
+  };
+  try { return await invoke<AssistantResult>("assistant_prompt", { id, conversation: options.conversation ?? id, prompt, next: options.next ?? "", onEvent: channel }); }
+  finally { flush(); }
+}
+
+/** Starts the agent ahead of the first message. */
+export function warmAssistant(): Promise<boolean> {
+  return invoke<boolean>("assistant_warm");
+}
+
+export function forgetConversation(conversation: string): Promise<void> {
+  return invoke("assistant_forget", { conversation });
+}
+
+export function stopAssistant(id: string): Promise<void> {
+  return invoke("assistant_stop", { id });
+}
+
+/** Explicit content snapshots, never paths that the agent must open itself. */
+export function contextFor(snapshot: AssistantSnapshot): { note: string; content: string; selectedPassage: string } {
+  return { note: snapshot.title, content: snapshot.content, selectedPassage: snapshot.selected };
+}
+
+export function proposalIsCurrent(base: AssistantSnapshot, current: AssistantSnapshot): boolean {
+  return base.scope === current.scope && base.path === current.path &&
+    base.content === current.content && base.document === current.document &&
+    !current.raw && !current.blocked;
+}
+
+/** A single document transaction, isolated from typing on either side in history. */
+export function applyAssistantEdit(editor: Editor, base: AssistantSnapshot, markdown: string): boolean {
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  // Escape raw HTML from generated content. Glade's normal parser remains unchanged.
+  const parser = (editor.storage as unknown as { markdown: { parser: { parse(markdown: string, options: { inline: boolean }): string; md: { options: { html: boolean } } } } }).markdown.parser;
+  const html = parser.md.options.html;
+  parser.md.options.html = false;
+  try {
+    const container = document.createElement("div");
+    container.innerHTML = parser.parse(markdown, { inline: true });
+    const content = DOMParser.fromSchema(editor.schema).parseSlice(container, { preserveWhitespace: "full" }).content.toJSON();
+    if (!content) return false;
+    const applied = editor.chain().focus().insertContentAt({ from: base.from, to: base.to }, content).run();
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    return applied;
+  } finally {
+    parser.md.options.html = html;
+  }
+}

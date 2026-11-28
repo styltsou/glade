@@ -11,6 +11,7 @@ import { canPin, type Group as TabGroup, type Tab, type TabDrop } from "@/lib/ta
 import { dragGhost, hitTest, sameDrop } from "@/lib/paneDnd";
 import { cn } from "@/lib/utils";
 import { FRAME_GAP, paneBox, tabsStartFlush, useSidebarVisible } from "@/lib/surfaces";
+import { useAssistant } from "@/store/assistant";
 import { Tip } from "@/components/ui/tooltip";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -359,11 +360,13 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
  * `trailingInset` counts from the strip's end.
  */
 export function TabStrip({ trailingInset = 0, paneOffset = 0 }: { trailingInset?: number; paneOffset?: number }) {
+  const assistantOpen = useAssistant((s) => s.open);
+  const assistantWidth = useAssistant((s) => s.width);
   const state = useStore((s) => s.tabsState);
   const split = state.groups.length > 1;
   const last = state.groups.length - 1;
   return (
-    <div className="sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingRight: FRAME_GAP }}>
+    <div className="assistant-tab-strip sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingRight: assistantOpen ? `var(--assistant-live-width, ${assistantWidth}px)` : FRAME_GAP }}>
       {state.groups.map((group, index) => (
         <div key={group.id} className="h-full min-w-0 flex-1" style={paneBox(index, split, state.ratio)}>
           <GroupTabs group={group} index={index} lead={index === 0 ? -paneOffset : 0} trailing={index === last ? trailingInset : 0} />

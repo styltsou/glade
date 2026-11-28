@@ -111,9 +111,9 @@ export function ReferencesPanel({ links: { referencedIn, linksTo }, onClose }: {
   const { isResizing, onPointerDown } = usePanelResize(width, setWidth, panelRef, REFERENCES_GUTTER);
 
   return (
-    <div ref={panelRef} className="relative h-full shrink-0 select-none py-2 pr-2 pl-1" style={{ width: width + REFERENCES_GUTTER }}>
+    <div ref={panelRef} className="panel-drawer relative h-full shrink-0 select-none" style={{ width: width + REFERENCES_GUTTER }}>
       <PanelResizeHandle dragging={isResizing} onPointerDown={onPointerDown} />
-      <div className={`flex h-full flex-col overflow-hidden rounded-xl border bg-sidebar shadow-sm ${PANEL_CARD}`}>
+      <div className={`flex h-full flex-col overflow-hidden border bg-sidebar shadow-sm ${PANEL_CARD}`}>
         <div className="flex h-9 shrink-0 items-center justify-between pl-4 pr-2">
           <span className="truncate text-[13px] font-medium tracking-[-0.005em] text-muted-foreground">Links</span>
           <button

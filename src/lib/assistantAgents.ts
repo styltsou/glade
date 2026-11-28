@@ -1,0 +1,96 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type AgentId = "codex" | "claude" | "opencode" | "gemini";
+
+export const AGENT_NAMES: Record<AgentId, string> = {
+  codex: "Codex",
+  claude: "Claude Code",
+  opencode: "OpenCode",
+  gemini: "Gemini CLI",
+};
+
+/** What the model field accepts for each agent. */
+export const MODEL_HINTS: Record<AgentId, string> = {
+  codex: "Leave empty for Codex's default.",
+  claude: "An alias such as sonnet or opus, or a full model ID.",
+  opencode: "provider/model, for example opencode/big-pickle.",
+  gemini: "For example gemini-2.5-pro.",
+};
+
+export interface AgentInfo {
+  id: AgentId;
+  name: string;
+  login: string;
+  installed: boolean;
+  version: string | null;
+  auth: "signed-in" | "login-required" | "unknown";
+  account: string | null;
+  supported: boolean;
+  runtime: string | null;
+  installable: boolean;
+  /** "system" when already on this machine, "glade" when Glade installed it. */
+  source: "system" | "glade" | null;
+  /** A newer registry version than Glade's install. */
+  update: string | null;
+}
+
+/** What a row offers next. */
+export type AgentAction = "install" | "sign-in" | null;
+
+export interface AssistantConfig { agent: AgentId; executable: string; model: string }
+
+export type Tone = "ready" | "attention" | "quiet";
+
+/** The state a row shows on the right, the line under the agent's name, and what it offers next. */
+export function describeAgent(agent: AgentInfo, selected = false): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
+  const facts = [agent.version && `v${agent.version}`, agent.source === "glade" && "Installed by Glade", agent.account && `Signed in with ${agent.account}`].filter(Boolean).join(" · ");
+  if (!agent.runtime) {
+    if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
+    return agent.installed
+      ? { state: "Not set up", tone: "attention", detail: "Choose its ACP runtime under Advanced", ready: false, action: null }
+      : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
+  }
+  if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: facts, ready: false, action: "sign-in" };
+  return { state: selected ? "In use" : "Ready", tone: "ready", detail: facts, ready: true, action: null };
+}
+
+export interface AuthChoice { id: string; name: string; description: string | null; kind: "browser" | "terminal" | "api-key" }
+
+export interface InstallProgress { stage: "downloading" | "verifying" | "unpacking" | "installing"; received: number; total: number | null }
+
+const MB = 1024 * 1024;
+
+/** "Downloading 34 of 131 MB", "Checking the download"… */
+export function describeProgress(progress: InstallProgress | null): string {
+  if (!progress) return "Starting…";
+  switch (progress.stage) {
+    case "downloading": {
+      const received = Math.round(progress.received / MB);
+      return progress.total ? `Downloading ${received} of ${Math.round(progress.total / MB)} MB` : `Downloading ${received} MB`;
+    }
+    case "verifying": return "Checking the download";
+    case "unpacking": return "Unpacking";
+    case "installing": return "Installing";
+  }
+}
+
+// Probing starts a few short processes per agent, so one result is shared until something changes.
+let cached: Promise<AgentInfo[]> | null = null;
+
+export function getAgents(refresh = false): Promise<AgentInfo[]> {
+  if (refresh || !cached) {
+    cached = invoke<AgentInfo[]>("assistant_agents");
+    cached.catch(() => { cached = null; });
+  }
+  return cached;
+}
+
+export const AGENTS_CHANGED = "glade:assistant-config-changed";
+
+/** Switches the assistant to another agent. Its model and runtime override start empty. */
+export async function selectAgent(id: AgentId): Promise<void> {
+  const config = await invoke<AssistantConfig>("assistant_get_config");
+  if (config.agent === id) return;
+  await invoke("assistant_save_config", { config: { agent: id, executable: "", model: "" } });
+  window.dispatchEvent(new Event(AGENTS_CHANGED));
+}

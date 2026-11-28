@@ -12,10 +12,12 @@ import { historyTarget, type View } from "@/lib/tabs";
 import { FRAME_GAP, useSidebarVisible } from "@/lib/surfaces";
 import { Tip } from "@/components/ui/tooltip";
 import type { SidebarPreview } from "@/hooks/useSidebarPreview";
+import { useAssistant } from "@/store/assistant";
 
 const appWindow = getCurrentWindow();
 
 export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) {
+  const assistantOpen = useAssistant((s) => s.open);
   const [isMaximized, setIsMaximized] = useState(false);
   const target = useStore((state) => state.target);
   const homeOpen = useStore((state) => state.homeOpen);
@@ -143,12 +145,13 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
       {!folderOpen && <WorkspaceMenu className="h-8 max-w-40 flex-none px-2.5 text-[13px]" />}
 
       </div>
-      {target && !homeOpen ? <TabStrip trailingInset={114 - FRAME_GAP} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
+      {target && !homeOpen ? <TabStrip trailingInset={assistantOpen ? 0 : 148 - FRAME_GAP} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
       <div className="absolute right-1 top-0 flex h-full items-center">
 
 
       {/* Window controls */}
       <div className="flex shrink-0 items-center gap-1">
+        {navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
         <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
           <Minus className="h-4 w-4" />
         </button></Tip>

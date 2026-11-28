@@ -137,8 +137,11 @@ describe("CommandPalette current note actions", () => {
     setupSplitNotes();
     await openActions();
     const group = [...document.querySelectorAll("[cmdk-group]")].find((el) =>
-      el.querySelector("[cmdk-group-heading]")?.textContent === "Current note · Right note",
+      el.querySelector("[cmdk-group-heading]")?.firstElementChild?.firstElementChild?.textContent === "Current note",
     )!;
+    const heading = group.querySelector("[cmdk-group-heading]")!;
+    expect(heading.querySelector(".text-right")?.textContent).toBe("Right note");
+    expect(heading.textContent).not.toContain("·");
     expect([...group.querySelectorAll("[cmdk-item]")].map((el) => el.getAttribute("data-value")))
       .toEqual(["Rename file", "Duplicate note", "Export note"]);
     expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
@@ -157,7 +160,8 @@ describe("CommandPalette current note actions", () => {
     await openActions();
     await act(async () => typeRaw(query));
     expect(items().some((el) => el.textContent?.includes(label))).toBe(true);
-    expect(document.body.textContent).toContain("Current note · Right note");
+    expect(document.body.textContent).toContain("Current note");
+    expect(document.body.textContent).toContain("Right note");
     await act(async () => typeRaw(""));
     expect(items().some((el) => el.textContent?.includes(label))).toBe(false);
   });

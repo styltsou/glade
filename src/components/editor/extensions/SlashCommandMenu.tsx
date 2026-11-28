@@ -22,6 +22,7 @@ import {
 	Table,
 	Type,
 	GitBranch,
+	Sparkles,
 	Image as ImageIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,7 @@ export const slashCommands: SlashCommandItem[] = [
 ];
 
 const iconMap: Record<string, React.ReactNode> = {
+	Sparkles: <Sparkles className="size-4" />,
 	Type: <Type className="h-4 w-4" />,
 	H1: <Heading1 className="h-4 w-4" />,
 	H2: <Heading2 className="h-4 w-4" />,
@@ -78,6 +80,7 @@ const iconMap: Record<string, React.ReactNode> = {
 };
 
 const sectionById: Record<string, string> = {
+	ai: "Assistant",
 	text: "Basic",
 	h1: "Basic",
 	h2: "Basic",

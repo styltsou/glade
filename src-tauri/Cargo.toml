@@ -34,9 +34,18 @@ ignore = "0.4"
 trash = "5"
 notify-debouncer-full = "0.5"
 percent-encoding = "2"
+agent-client-protocol = "=5.6.1"
+tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+libc = "0.2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-window-state = "2"
+# Agent installs from the ACP Registry; the same crates and features the updater already uses.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+flate2 = "1"
+tar = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

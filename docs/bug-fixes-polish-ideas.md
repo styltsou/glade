@@ -1,4 +1,4 @@
-- [x] also should we show the ToC button muted when there is no table of contents or not show it at all?
+
 
 - [x] claude theme is not accurate also i am thinking of removing some themes or sth. also gruvbox dark might not be accurate too.
 
@@ -18,7 +18,7 @@
 
 - [x] also we need to implement ctrl+f. remember to do that for mnemee too.
 
-- [ ] See if can leverage ACP to build AI assistance straight inside the editor with a similar UX to mnemee and a similar technical implementation to Nudge, using ACP.
+- [x] ACP assistance: initial Codex/Linux integration with inline Keep/Discard writing, sidebar chat, note/file attachments and AI settings, reusing an existing Nudge runtime. See [implementation status and follow-ups](./specs/ai-assistance-acp.md).
 
 - [x] also tags are good and all but we do not have any way to utilize them i tihnk
 
@@ -42,7 +42,7 @@
 
 - [x] check all those new rename file options like for when we click the active breadcrumb segment. maybe make it more similar to how chatgpt shows the top right thing.
 
-- [ ] also what about some note specific actions in the cmdk? i assume the take effect on the currently focused note
+- [x] also what about some note specific actions in the cmdk? i assume the take effect on the currently focused note
 
 - [x] we see padding causing clipping in the note title.
 
@@ -68,11 +68,9 @@
 
 - [x] had an issue when i had opened a single file with glade. then i moved that file for my OS file explorer. i saw the notification in the glade app as supposed to but when i clicked cancel the tab did not close and instead i kept seing loading skeleotn in the content. mind it was the only tab in the app as i had just opened a file directly
 
-- [ ] fix table drag and reorder
+- [x] fix table drag and reorder
 
 ![glade-autumn](glade-autumn.webp)
-
-this is a new paragraph
 
 
 
