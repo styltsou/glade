@@ -13,6 +13,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BlockDragHandle } from "./blockDragHandle";
+import { isBetweenListItems } from "./blockHover";
 import { blockText, deleteBlock, duplicateBlock, selectBlock } from "./blockActions";
 
 /**
@@ -62,30 +63,6 @@ export function BlockHandles({ editor, blockControls }: { editor: Editor; blockC
 		let pointerAtScroll: { x: number; y: number } | undefined;
 		let suppressed = false;
 
-		// A nested list's vertical gap belongs to its outer list item in the
-		// document tree. Keep the previous target until an actual item is hit.
-		const isBetweenListItems = (event: MouseEvent) => {
-			if (!(event.target instanceof Element) || !editor.view.dom.contains(event.target)) return false;
-			const list = event.target.closest("ul, ol");
-			if (!list || !editor.view.dom.contains(list)) return false;
-			// Innermost list under the pointer wins (document order puts it last).
-			const lists: Element[] = [list, ...Array.from(list.querySelectorAll("ul, ol"))];
-			let hoveredList: Element | undefined;
-			for (let i = lists.length - 1; i >= 0; i--) {
-				const rect = lists[i].getBoundingClientRect();
-				if (event.clientY >= rect.top && event.clientY < rect.bottom) {
-					hoveredList = lists[i];
-					break;
-				}
-			}
-			if (!hoveredList) return false;
-			return !Array.from(hoveredList.children).some((child: Element) => {
-				if (!child.matches("li")) return false;
-				const rect = child.getBoundingClientRect();
-				return event.clientY >= rect.top && event.clientY < rect.bottom;
-			});
-		};
-
 		// Scrolling moves blocks under a still pointer; hide the handle until the
 		// pointer really moves again instead of letting it jump between blocks.
 		const onScroll = (event: Event) => {
@@ -103,7 +80,7 @@ export function BlockHandles({ editor, blockControls }: { editor: Editor; blockC
 				pointerAtScroll && (event.clientX !== pointerAtScroll.x || event.clientY !== pointerAtScroll.y);
 			pointer = { x: event.clientX, y: event.clientY };
 			if (!suppressed) {
-				if (isBetweenListItems(event)) event.stopPropagation();
+				if (isBetweenListItems(editor.view.dom, event)) event.stopPropagation();
 				return;
 			}
 			if (!moved) {
