@@ -184,7 +184,7 @@ bun install
 bun run install:local
 ```
 
-This builds the release binary and installs `glade`, a launcher entry and icons under `~/.local`. The icon follows your system theme (white tile on dark desktops, black on light); force one with `ICON_VARIANT=black` or `ICON_VARIANT=white`. Run it again after changing the app to update the installed version. Use `bun run install:local -- --skip-build` to reinstall the last build. A local build doesn't update itself; running the `curl … | sh` installer above replaces it with the release AppImage.
+This builds the release binary and installs `glade`, a launcher entry and icons under `~/.local`. The icon follows your system theme (white tile on dark desktops, black on light); force one with `ICON_VARIANT=black` or `ICON_VARIANT=white`. Run it again after changing the app to update the installed version. Use `bun run install:local -- --skip-build` to reinstall the last build. AI assistance is left out of production builds; add `VITE_GLADE_AI=1` before the command to include it. A local build doesn't update itself; running the `curl … | sh` installer above replaces it with the release AppImage.
 
 ### Development
 
@@ -234,6 +234,8 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 - [x] **Graph view** — Global note relationship graph, with folder/tag filters.
 
 ### 🤖 AI through ACP
+
+AI assistance is not in release builds yet. It is on in development (`bun run tauri dev`) and in builds made with `VITE_GLADE_AI=1`, for example `VITE_GLADE_AI=1 bun run install:local`.
 
 - [x] **Codex/Linux preview** — Sidebar chat, `@note` and text-file attachments, inline writing and selection rewriting with Keep/Discard. `Cmd/Ctrl+Shift+J` opens chat; `Cmd/Ctrl+J` asks about a selection.
 - [x] **AI settings** — Settings → AI configures the ACP runtime and model and checks the connection. Glade reuses an existing Nudge-managed runtime when found; no second Codex installation is needed. Requires Linux Landlock ABI 3 or newer. See [setup and implementation status](./docs/specs/ai-assistance-acp.md).

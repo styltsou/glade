@@ -13,6 +13,7 @@ import { FRAME_GAP, useSidebarVisible } from "@/lib/surfaces";
 import { Tip } from "@/components/ui/tooltip";
 import type { SidebarPreview } from "@/hooks/useSidebarPreview";
 import { useAssistant } from "@/store/assistant";
+import { AI_ENABLED } from "@/lib/features";
 
 const appWindow = getCurrentWindow();
 
@@ -151,7 +152,7 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
 
       {/* Window controls */}
       <div className="flex shrink-0 items-center gap-1">
-        {navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
+        {AI_ENABLED && navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
         <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
           <Minus className="h-4 w-4" />
         </button></Tip>

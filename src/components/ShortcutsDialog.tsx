@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { KbdGroup } from "@/components/ui/kbd";
 import { FIND_SHORTCUTS, KEYBINDINGS, formatShortcut, isMac, shortcutKeys, type GlobalCommand, type Shortcut, type TabDigit } from "@/lib/keybindings";
+import { AI_ENABLED } from "@/lib/features";
 
 // Open state lives outside React so the palette and the shortcut can open it.
 let isOpen = false;
@@ -45,7 +46,7 @@ const LABELS: Record<ListedCommand, string> = {
 type Row = { label: string; shortcuts: Shortcut[]; keys?: string[][] };
 
 const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
-  { heading: "General", rows: ["toggle-command-palette", "show-shortcuts", "open-settings", "open-mode-picker", "toggle-assistant", { label: "Ask AI in the editor", shortcuts: [{ code: "KeyJ", mod: true }] }] },
+  { heading: "General", rows: ["toggle-command-palette", "show-shortcuts", "open-settings", "open-mode-picker", ...(AI_ENABLED ? ["toggle-assistant" as const, { label: "Ask AI in the editor", shortcuts: [{ code: "KeyJ", mod: true }] }] : [])] },
   { heading: "Notes", rows: ["new-note", "new-folder", "rename-file", "delete", "toggle-edit-mode", "toggle-raw-mode", "toggle-toc"] },
   {
     heading: "Tabs and panes",

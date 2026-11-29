@@ -8,6 +8,7 @@ import { useStore } from "@/store";
 import { themes, type ThemeId, type ThemeMode } from "@/themes";
 import type { NoteLabel } from "@/store/slices/settingsSlice";
 import { AssistantSettings } from "@/components/assistant/AssistantSettings";
+import { AI_ENABLED } from "@/lib/features";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Row, Section } from "@/components/SettingsParts";
 
@@ -31,7 +32,7 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
 export function SettingsDialog() {
   const [section, setSection] = useState("general");
   useEffect(() => {
-    const ai = () => setSection("ai");
+    const ai = () => { if (AI_ENABLED) setSection("ai"); };
     window.addEventListener("glade:settings-ai", ai);
     return () => window.removeEventListener("glade:settings-ai", ai);
   }, []);
@@ -63,11 +64,14 @@ export function SettingsDialog() {
         <Tabs value={section} onValueChange={setSection} className="min-h-0 gap-0">
           <div className="border-b border-border/50 px-5 pt-4">
             <DialogTitle className="text-[15px] font-medium">Settings</DialogTitle>
-            <DialogDescription className="sr-only">Appearance, note preferences and AI agents.</DialogDescription>
-            <TabsList variant="line" aria-label="Settings section" className="settings-tabs">
-              <TabsTrigger value="general">General</TabsTrigger>
-              <TabsTrigger value="ai">AI</TabsTrigger>
-            </TabsList>
+            <DialogDescription className="sr-only">{AI_ENABLED ? "Appearance, note preferences and AI agents." : "Appearance and note preferences."}</DialogDescription>
+            {/* One section needs no tabs. */}
+            {AI_ENABLED ? (
+              <TabsList variant="line" aria-label="Settings section" className="settings-tabs">
+                <TabsTrigger value="general">General</TabsTrigger>
+                <TabsTrigger value="ai">AI</TabsTrigger>
+              </TabsList>
+            ) : <div className="h-3" />}
           </div>
           <div className="h-[min(33rem,70vh)] overflow-y-auto px-5 pb-5">
             <TabsContent value="general">
@@ -102,7 +106,7 @@ export function SettingsDialog() {
                 </Row>
               </Section>
             </TabsContent>
-            <TabsContent value="ai"><AssistantSettings /></TabsContent>
+            {AI_ENABLED && <TabsContent value="ai"><AssistantSettings /></TabsContent>}
           </div>
         </Tabs>
       </DialogContent>

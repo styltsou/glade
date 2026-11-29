@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { AgentList } from "@/components/assistant/AgentList";
 import { selectAgent, type AgentId } from "@/lib/assistantAgents";
 import type { AssistantStatus } from "@/lib/assistant";
+import { AI_ENABLED } from "@/lib/features";
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -58,7 +59,7 @@ export function Onboarding() {
   const go = (next: number) => setPage(Math.min(Math.max(next, 0), PAGES.length - 1));
   // The writing assistant section shows only where its sandbox is available.
   const [assistant, setAssistant] = useState<AssistantStatus | null>(null);
-  useEffect(() => { void invoke<AssistantStatus>("assistant_status").then(setAssistant).catch(() => {}); }, []);
+  useEffect(() => { if (AI_ENABLED) void invoke<AssistantStatus>("assistant_status").then(setAssistant).catch(() => {}); }, []);
   const chooseAgent = (id: AgentId) => {
     setAssistant((current) => current && { ...current, agent: id });
     void selectAgent(id).catch(() => {});

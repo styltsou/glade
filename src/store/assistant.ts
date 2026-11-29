@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { AI_ENABLED } from "@/lib/features";
 import { invoke } from "@tauri-apps/api/core";
 import { assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot } from "@/lib/assistant";
 import { EDIT_INSTRUCTIONS } from "@/lib/assistantEdits";
@@ -270,8 +271,8 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       await refreshHistory(nextScope);
     }).catch((cause) => console.error("Could not update chat references", cause));
   },
-  toggle: () => set((s) => ({ open: !s.open })),
-  setOpen: (open) => set({ open }),
+  toggle: () => set((s) => ({ open: AI_ENABLED && !s.open })),
+  setOpen: (open) => set({ open: AI_ENABLED && open }),
   setWidth: (width) => set({ width }),
   newChat: (scope) => {
     const run = get().runs[scope];
@@ -350,7 +351,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       return { chats: { ...s.chats, [scope]: { ...chat, messages: chat.messages.map((m) => m.id === id ? fn(m) : m) } } };
     });
     set((s) => ({
-      open: true,
+      open: AI_ENABLED,
       chats: { ...s.chats, [scope]: { ...conversation, messages: [...conversation.messages, user, answer] } },
       runs: { ...s.runs, [scope]: { id, conversation: conversation.id, activity: "Sending…" } },
     }));
@@ -427,6 +428,8 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     }
     return { open: state.open ?? false, width: state.width ?? 400 } as AssistantState;
   },
+  // A panel left open by a build with AI must not reserve space in one without it.
+  merge: (persisted, current) => ({ ...current, ...(persisted as Partial<AssistantState>), open: AI_ENABLED && !!(persisted as Partial<AssistantState> | undefined)?.open }),
 }));
 
 onNoteMove((move) => useAssistant.getState().moveReferences(move));

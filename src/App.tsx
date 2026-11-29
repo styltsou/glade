@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useAssistant } from "@/store/assistant";
+import { AI_ENABLED } from "@/lib/features";
 import { Sidebar } from "@/components/Sidebar";
 import { useSidebarPreview } from "@/hooks/useSidebarPreview";
 import { TitleBar } from "@/components/TitleBar";
@@ -349,7 +350,7 @@ function App() {
                 <PaneArea />
               )}
           </div>
-          {target && !showWelcome && !rootMissing && !restoring && <AssistantDock key={`${target.kind}:${target.path}`} scope={`${target.kind}:${target.path}`} />}
+          {AI_ENABLED && target && !showWelcome && !rootMissing && !restoring && <AssistantDock key={`${target.kind}:${target.path}`} scope={`${target.kind}:${target.path}`} />}
         </div>
         <CommandPalette />
         <DragGhost />

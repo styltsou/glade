@@ -45,6 +45,7 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { HighlightedText } from "./command-palette/HighlightedText";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
+import { AI_ENABLED } from "@/lib/features";
 import { useShallow } from "zustand/react/shallow";
 import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
@@ -188,7 +189,7 @@ function isAvailable(id: CommandId): boolean {
     case "toggle-sidebar":
       return inFolder && !s.homeOpen;
     case "toggle-assistant":
-      return inWorkspace;
+      return AI_ENABLED && inWorkspace;
     case "new-tab":
       return inWorkspace;
     case "close-tab":

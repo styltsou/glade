@@ -6,6 +6,7 @@ import type { SuggestionProps, SuggestionKeyDownProps } from '@tiptap/suggestion
 import type { Editor } from '@tiptap/react';
 import { pickImage } from '@/lib/insertImage';
 import { askAI } from '@/lib/assistant';
+import { AI_ENABLED } from '@/lib/features';
 
 export interface SlashCommandItem {
   id: string;
@@ -17,7 +18,7 @@ export interface SlashCommandItem {
 }
 
 export const slashCommandsList: SlashCommandItem[] = [
-  { id: "ai", label: "Write with AI", icon: "Sparkles", command: "assistant" },
+  ...(AI_ENABLED ? [{ id: "ai", label: "Write with AI", icon: "Sparkles", command: "assistant" }] : []),
   { id: "text", label: "Text", icon: "Type", command: "paragraph" },
   { id: "h1", label: "Heading 1", icon: "H1", command: "heading1", markdown: "#" },
   { id: "h2", label: "Heading 2", icon: "H2", command: "heading2", markdown: "##" },

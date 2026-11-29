@@ -35,6 +35,7 @@ import { isAbsolutePath } from "@/lib/links";
 import { PaneProvider } from "@/components/editor/PaneContext";
 import { cn } from "@/lib/utils";
 import { InlineAssistant } from "@/components/assistant/InlineAssistant";
+import { AI_ENABLED } from "@/lib/features";
 import { flashChangedBlocks, type AssistantSnapshot } from "@/lib/assistant";
 import { closeHistory } from "@tiptap/pm/history";
 
@@ -841,7 +842,7 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
           isEditMode={isEditMode}
           onExitEditMode={handleExitEditMode}
         />
-        {editor && <InlineAssistant key={`${assistantScope}:${path}`} editor={editor} scope={assistantScope} path={path} snapshot={assistantSnapshot} applySource={(source) => applySourceRef.current(source)} />}
+        {AI_ENABLED && editor && <InlineAssistant key={`${assistantScope}:${path}`} editor={editor} scope={assistantScope} path={path} snapshot={assistantSnapshot} applySource={(source) => applySourceRef.current(source)} />}
       </div>
       </div>
       {/* Opens like a drawer: the clip reveals the card from its right edge while it fades in.

@@ -7,6 +7,7 @@ For the current checklist, latest verification and remaining work, see [AI featu
 
 ## Implemented slice
 
+- **Availability:** not in release builds yet. AI is on in development and in production builds made with `VITE_GLADE_AI=1`; other builds hide every AI entry point (`src/lib/features.ts`).
 - Four agents run through ACP v1 and the official Rust SDK: Codex (through `codex-acp`), Claude Code (through `claude-agent-acp`, using the person's own `claude` binary), OpenCode (`opencode acp`) and Gemini CLI (`gemini --experimental-acp`).
 - **Detection:** Glade finds each CLI by name, as Nudge does, and reads its version and sign-in state. It searches the login shell's PATH and common per-user install folders, because a desktop launch does not inherit the shell's PATH.
 - **Installs from the ACP Registry:** agents that aren't on the machine install from the [ACP Registry](https://agentclientprotocol.com/registry), as Zed does. Glade ships a snapshot of the four entries and refreshes it from `cdn.agentclientprotocol.com` when it can. Each install goes into Glade's app data, with no PATH changes:

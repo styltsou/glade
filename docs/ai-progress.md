@@ -6,6 +6,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Release gate: AI is on in development builds and builds made with `VITE_GLADE_AI=1`, and left out of other production builds, including the GitHub release workflow (`src/lib/features.ts`).
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
 - [x] Linux sandbox with explicit note snapshots and denied native tool permissions.
 - [x] Resizable side chat, streamed answers, Stop and New chat.
@@ -42,6 +43,8 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Release gate (2026-11-29): full frontend suite with AI off-state tests | 814 passed |
+| Release gate (2026-11-29): production builds without / with `VITE_GLADE_AI=1` | "Write with AI" absent / present in the bundle |
 | TypeScript typecheck | Passed |
 | Full frontend suite (after the review fixes) | 759 passed |
 | Full Rust suite (after dropping `.gitignore`, 2026-11-29) | 126 passed; 6 live/benchmark tests intentionally ignored |
@@ -69,6 +72,10 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-29 — keep AI out of release builds
+
+AI isn't ready to release, so one build-time switch (`AI_ENABLED` in `src/lib/features.ts`) hides it. It is on in development (Vite's `DEV`, which also covers the test suite) and when `VITE_GLADE_AI=1` is set for a production build; otherwise every entry point is gone: the side dock and its title-bar toggle, Ctrl/Cmd+J and Ctrl/Cmd+Shift+J, the selection bubble's Ask AI, the `/` Write with AI item, the palette command, the shortcuts list, Settings → AI (the dialog drops its tabs) and the onboarding agent picker. The store also refuses to open the panel and ignores a panel saved as open, so it never reserves space. The Rust commands remain but nothing calls them. Tests: the off state hides each of these and keeps the panel closed after rehydrating `open: true`; the same tests fail with the flag on. Not checked in an installed release build.
 
 ### 2026-11-29 — stop honoring `.gitignore`
 
