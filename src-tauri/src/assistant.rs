@@ -623,11 +623,8 @@ pub(crate) fn normalize_update(update: &serde_json::Value) -> Option<AssistantEv
             kind: "text",
             text: update["content"]["text"].as_str()?.into(),
         }),
-        // The tool call's own title ("Read Plan.md", "Run ls"), when the agent gives one.
-        "tool_call" | "tool_call_update" => Some(AssistantEvent {
-            kind: "activity",
-            text: update["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(|t| format!("{}…", t.chars().take(120).collect::<String>())).unwrap_or_else(|| "Working…".into()),
-        }),
+        // A tool call, or a change to one: the chat shows it where it happens in the answer.
+        "tool_call" | "tool_call_update" => Some(AssistantEvent { kind: "tool", text: tool_event(update)?.to_string() }),
         // Agents that name their sessions (OpenCode, for one) send the name here.
         "session_info_update" => update["title"]
             .as_str()
@@ -636,6 +633,68 @@ pub(crate) fn normalize_update(update: &serde_json::Value) -> Option<AssistantEv
             .map(|title| AssistantEvent { kind: "title", text: title.chars().take(120).collect() }),
         _ => None,
     }
+}
+
+/// Longest old or new text kept for one file in a tool call's diff; longer diffs show a summary.
+const MAX_DIFF_TEXT: usize = 20_000;
+/// Longest output excerpt kept for a tool call (a command's output, a search result).
+const MAX_TOOL_TEXT: usize = 2_000;
+
+fn clip(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
+/// What the chat needs from one ACP tool-call update. Only the fields the update carries are
+/// set, so the frontend merges updates by `id`. Diff texts over the limit are dropped (the
+/// diff then shows as a changed file without lines); output is clipped.
+pub(crate) fn tool_event(update: &serde_json::Value) -> Option<serde_json::Value> {
+    let id = update["toolCallId"].as_str()?;
+    let mut event = serde_json::json!({ "id": id });
+    for key in ["title", "kind", "status"] {
+        if let Some(value) = update[key].as_str() {
+            event[key] = clip(value.trim(), 300).into();
+        }
+    }
+    if let Some(locations) = update["locations"].as_array() {
+        event["locations"] = locations.iter().filter_map(|l| l["path"].as_str()).take(50).collect::<Vec<_>>().into();
+    }
+    if let Some(content) = update["content"].as_array() {
+        let mut diffs = Vec::new();
+        let mut text = String::new();
+        for item in content.iter().take(50) {
+            match item["type"].as_str() {
+                Some("diff") => {
+                    let Some(path) = item["path"].as_str() else { continue };
+                    let old = item["oldText"].as_str();
+                    let new = item["newText"].as_str().unwrap_or_default();
+                    let small = old.map_or(0, str::len) <= MAX_DIFF_TEXT && new.len() <= MAX_DIFF_TEXT;
+                    diffs.push(if small {
+                        serde_json::json!({ "path": path, "old": old, "new": new })
+                    } else {
+                        serde_json::json!({ "path": path, "created": old.is_none(), "large": true })
+                    });
+                }
+                Some("content") => {
+                    if let Some(part) = item["content"]["text"].as_str() {
+                        text.push_str(part);
+                    }
+                }
+                _ => {}
+            }
+        }
+        event["diffs"] = diffs.into();
+        if !text.trim().is_empty() {
+            event["output"] = clip(text.trim(), MAX_TOOL_TEXT).into();
+        }
+    }
+    Some(event)
 }
 
 /// Bound individual protocol lines before the SDK allocates a whole frame.
@@ -991,6 +1050,36 @@ mod tests {
         assert_eq!(cards[0]["detail"], "rm old.md");
         assert_eq!(cards[0]["options"][1]["name"], "Reject");
         assert_eq!(turn("c", "ask:", None).0, "chose:cancelled");
+    }
+
+    #[test]
+    fn tool_calls_carry_what_the_chat_shows_and_merge_by_id() {
+        let call = serde_json::json!({
+            "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Edit Plan.md", "kind": "edit", "status": "pending",
+            "locations": [{ "path": "/notes/Plan.md", "line": 3 }],
+            "content": [
+                { "type": "diff", "path": "/notes/Plan.md", "oldText": "a\nb\n", "newText": "a\nc\n" },
+                { "type": "diff", "path": "/notes/New.md", "oldText": null, "newText": "# New\n" },
+                { "type": "diff", "path": "/notes/Big.md", "oldText": "x", "newText": "y".repeat(MAX_DIFF_TEXT + 1) },
+                { "type": "content", "content": { "type": "text", "text": "done" } }
+            ]
+        });
+        let event = normalize_update(&call).unwrap();
+        assert_eq!(event.kind, "tool");
+        let tool: serde_json::Value = serde_json::from_str(&event.text).unwrap();
+        assert_eq!(tool["id"], "t1");
+        assert_eq!(tool["title"], "Edit Plan.md");
+        assert_eq!(tool["locations"], serde_json::json!(["/notes/Plan.md"]));
+        assert_eq!(tool["diffs"][0], serde_json::json!({ "path": "/notes/Plan.md", "old": "a\nb\n", "new": "a\nc\n" }));
+        assert_eq!(tool["diffs"][1]["old"], serde_json::Value::Null);
+        assert_eq!(tool["diffs"][2], serde_json::json!({ "path": "/notes/Big.md", "created": false, "large": true }));
+        assert_eq!(tool["output"], "done");
+        // An update carries only what changed.
+        let update = serde_json::json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed" });
+        let tool: serde_json::Value = serde_json::from_str(&normalize_update(&update).unwrap().text).unwrap();
+        assert_eq!(tool, serde_json::json!({ "id": "t1", "status": "completed" }));
+        assert!(normalize_update(&serde_json::json!({ "sessionUpdate": "tool_call" })).is_none());
+        assert_eq!(clip("ééé", 3), "é…");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanTitle, fitAssistantWidth, instructionsFor, isRealTitle, maxAssistantWidth, useAssistant, type Conversation } from "./assistant";
+import { cleanTitle, fitAssistantWidth, instructionsFor, isRealTitle, maxAssistantWidth, mergeTool, useAssistant, type Conversation } from "./assistant";
 import { assistantEditorFor, runAssistant, type AssistantEditor, type AssistantSnapshot } from "@/lib/assistant";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import { flushOpenEditors } from "@/lib/fileChanges";
@@ -350,5 +350,35 @@ describe("the agent's permission requests", () => {
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("assistant_permission", { request: "r4", option: null });
     finish({ stopReason: "end_turn" });
     await sending;
+  });
+});
+
+describe("the agent's tool calls", () => {
+  it("merges updates by id, keeping where each call started in the text", () => {
+    let tools = mergeTool(undefined, { id: "t1", title: "Edit Plan.md", kind: "edit", status: "pending" }, 12);
+    tools = mergeTool(tools, { id: "t2", title: "Run ls", kind: "execute", status: "in_progress" }, 30);
+    tools = mergeTool(tools, { id: "t1", status: "completed", diffs: [{ path: "/notes/Plan.md", old: "a", new: "b" }] }, 99);
+    expect(tools).toEqual([
+      { id: "t1", title: "Edit Plan.md", kind: "edit", status: "completed", diffs: [{ path: "/notes/Plan.md", old: "a", new: "b" }], at: 12 },
+      { id: "t2", title: "Run ls", kind: "execute", status: "in_progress", at: 30 },
+    ]);
+  });
+
+  it("records calls in the answer and shows the running one in the status line", async () => {
+    let emit: Parameters<typeof runAssistant>[2] | undefined;
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
+    const sending = useAssistant.getState().send("notes", "Tidy Plan.md", []);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    emit!({ kind: "text", text: "Tidying it. " });
+    emit!({ kind: "tool", text: JSON.stringify({ id: "t1", title: "Edit Plan.md", kind: "edit", status: "in_progress" }) });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Edit Plan.md…");
+    emit!({ kind: "tool", text: JSON.stringify({ id: "t1", status: "completed" }) });
+    emit!({ kind: "text", text: "Done." });
+    finish({ stopReason: "end_turn" });
+    await sending;
+    const answer = useAssistant.getState().chats.notes.messages[1];
+    expect(answer.text).toBe("Tidying it. Done.");
+    expect(answer.tools).toEqual([{ id: "t1", title: "Edit Plan.md", kind: "edit", status: "completed", at: 12 }]);
   });
 });

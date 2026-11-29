@@ -78,6 +78,25 @@ if (new URLSearchParams(location.search).has("approval")) useAssistant.setState(
     ] } },
   ] } },
 });
+// `?tools` shows an agent using its own tools: calls placed in the text, a diff, and a permission card waiting.
+const toolText = "I'll look at the roadmap first. Two items are done, so I ticked them. Now the drafts folder.";
+const after = (sentence: string) => toolText.indexOf(sentence) + sentence.length;
+if (new URLSearchParams(location.search).has("tools")) useAssistant.setState({
+  chats: { [scope]: { id: "tools", messages: [
+    { id: "tu", role: "user", text: "Tick off the done items in the roadmap and remove the old drafts folder" },
+    { id: "ta", role: "assistant", state: "incomplete", text: toolText, tools: [
+      { id: "t1", title: "Read roadmap.md", kind: "read", status: "completed", locations: ["/component-preview/roadmap.md"], at: after("first.") },
+      { id: "t2", title: "Edit roadmap.md", kind: "edit", status: "completed", at: after("ticked them."), diffs: [{ path: "/component-preview/roadmap.md", old: "# Roadmap\n\n- [ ] Graph view\n- [ ] Releases\n- [ ] Templates\n", new: "# Roadmap\n\n- [x] Graph view\n- [x] Releases\n- [ ] Templates\n" }] },
+      { id: "t3", title: "Run git status", kind: "execute", status: "failed", output: "fatal: not a git repository", at: after("ticked them.") },
+      { id: "t4", title: "Run rm -r old-drafts", kind: "execute", status: "pending", at: after("folder.") },
+    ], permissions: [
+      { id: "p1", title: "Run rm -r old-drafts", kind: "execute", detail: "rm -r old-drafts", locations: [], options: [
+        { id: "allow", name: "Allow", kind: "allow_once" }, { id: "always", name: "Always Allow", kind: "allow_always" }, { id: "reject", name: "Reject", kind: "reject_once" },
+      ] },
+    ] },
+  ] } },
+  runs: { [scope]: { id: "ta", conversation: "tools", activity: "Waiting for your approval…" } },
+});
 const { applyToDOM } = await import("./store/slices/themeSlice");
 applyToDOM("claude", "dark");
 

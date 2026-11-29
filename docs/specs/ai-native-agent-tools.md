@@ -1,6 +1,6 @@
 # Planned: agents work with their own tools (the Zed route)
 
-**Status: step 1 implemented (2026-11-30, not checked live with a real agent); steps 2–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+**Status: steps 1 and 2 implemented (2026-11-30, not checked live with a real agent); steps 3–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
 
 ## Start here (for coding agents)
 
@@ -107,7 +107,7 @@ Agents change files without Glade's involvement, so per-action undo records can'
 ## Order of work
 
 1. **Run agents in the folder with their own tools.** Remove the sandbox and deny lists, set safe defaults, wire `session/request_permission` to the approval card, save open notes before each turn. Drop the `<glade-*>` instructions. **Done 2026-11-30** (see the change log in [ai-progress.md](../ai-progress.md)). Interim choices made there, still open below: Landlock is not applied anywhere; the default lets edits inside the folder go ahead; a single open file gives the agent an empty folder of its own and the file's path.
-2. **Show tool calls** as activity lines with diffs and file links.
+2. **Show tool calls** as activity lines with diffs and file links. **Done 2026-11-30.**
 3. **Checkpoints and turn Undo/Redo.**
 4. **`fs/read_text_file` and `fs/write_text_file`** through open editors (helps Gemini CLI, and any agent that adopts them).
 5. **Mode picker** and link updates for agent moves.

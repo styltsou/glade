@@ -11,6 +11,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 - [x] Release gate: AI is on in development builds and builds made with `VITE_GLADE_AI=1`, and left out of other production builds, including the GitHub release workflow (`src/lib/features.ts`).
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
 - [x] Agents work in the open notes folder with their own tools (Zed route step 1, 2026-11-30). The working directory is the notes folder (an empty private folder when a single file is open); `session/request_permission` goes to a chat card with the agent's own options; open notes are saved before each message; the prompt no longer teaches `<glade-*>` blocks and new answers' blocks are not applied. Defaults: edits inside the folder go ahead, commands, the web and anything outside the folder ask (Codex Workspace access mode, Claude Code `acceptEdits`, OpenCode edit allowed and bash/webfetch ask, Gemini default). No Glade sandbox, so no Linux-only requirement; each run still gets a private home with only sign-in data.
+- [x] The agent's tool calls show in its answer where they happened (Zed route step 2, 2026-11-30): an icon per kind, a spinner while running, "failed" when they fail, the files they touched (notes in the open folder open on click; a title naming its one file links that name), each changed file with `+added −removed` and its changed lines on demand, and command output on demand. The status line shows the running call's title.
 - [x] ~~Linux sandbox with explicit note snapshots and denied native tool permissions.~~ Replaced by the item above on 2026-11-30.
 - Note: the `<glade-*>` items below (edits, renames, moves, deletes, creating, their approval card and Undo) now apply only to chats from before 2026-11-30. Their parser and Undo stay so those chats display and undo correctly.
 - [x] Resizable side chat, streamed answers, Stop and New chat.
@@ -48,6 +49,9 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Zed route step 2 (2026-11-30): full frontend suite | 824 passed |
+| Zed route step 2 (2026-11-30): full Rust suite | 139 passed; 6 live/benchmark tests intentionally ignored |
+| Zed route step 2 (2026-11-30): component preview (`/src/test-assistant.html?tools`, dark theme) | Tool lines, title link, diff and output checked visually |
 | Zed route step 1 (2026-11-30): full frontend suite | 819 passed (retired-flow store tests replaced by tests for the new flow) |
 | Zed route step 1 (2026-11-30): full Rust suite | 138 passed; 6 live/benchmark tests intentionally ignored |
 | Zed route step 1 (2026-11-30): live run with a real agent | Not run |
@@ -72,7 +76,7 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 
 - [x] Zed route 1: run agents in the notes folder with their own tools; wire `session/request_permission` to the approval card; save open notes before each turn; drop the `<glade-*>` instructions. *(2026-11-30; automated tests only.)*
 - [ ] Live check of Zed route 1 with each agent: an edit, a create, a rename via shell, a delete, a refused permission, Stop while a card waits, an open note with unsaved text, and a single-file window.
-- [ ] Zed route 2: tool-call activity lines with diffs and file links.
+- [x] Zed route 2: tool-call activity lines with diffs and file links. *(2026-11-30; automated tests and the component preview, not a live agent.)*
 - [ ] Zed route 3: folder checkpoints with turn Undo/Redo.
 - [ ] Zed route 4: `fs/read_text_file` and `fs/write_text_file` through open editors.
 - [ ] Zed route 5: mode picker; link updates for agent moves.
@@ -92,6 +96,15 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-30 — Zed route step 2: tool calls in the answer
+
+- **Backend:** `tool_call` and `tool_call_update` become a `tool` event (`tool_event` in `assistant.rs`) carrying only the fields each update has: id, title, kind, status, locations, diffs and an output excerpt. A diff side over 20,000 characters is dropped and shown as "too large to show"; output is clipped to 2,000 characters.
+- **Store:** `mergeTool` folds updates into `ChatMessage.tools` by id; each call keeps the text length at which it started (`at`), so it shows there. The status line shows the running call's title, unless a permission card waits.
+- **UI:** `AssistantAnswer` splits the answer's text at those points and places tool lines between the pieces. `lineDiff` (new, `src/lib/lineDiff.ts`) compares up to 400 lines per side by longest common subsequence and shows changes with two lines of context, removals before additions. Dark mode has its own green.
+- **Preview:** `/src/test-assistant.html?tools` shows an answer with a read, an edit with its diff, a failed command and a permission card. `.claude/launch.json` gained a `vite-preview` configuration on port 1430, so the preview can run beside `tauri dev`.
+- **Tests:** Rust test for the event shape, size limits and partial updates; tests for `lineDiff`, `mergeTool`, the status line, and the placed tool lines with links and diffs.
+- **Not checked live** with a real agent: whether each agent's tool titles, locations and diffs look this good is part of the live check.
 
 ### 2026-11-30 — Zed route step 1: agents work in the folder with their own tools
 

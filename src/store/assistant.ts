@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { AI_ENABLED } from "@/lib/features";
 import { useStore } from "@/store";
 import { invoke } from "@tauri-apps/api/core";
-import { answerPermission, assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot, type PermissionCard } from "@/lib/assistant";
+import { answerPermission, assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot, type PermissionCard, type ToolUpdate } from "@/lib/assistant";
 import { toggleChanges, type AppliedEdit, type ApprovalDecision, type ApprovalRequest } from "@/lib/assistantChanges";
 import { flushOpenEditors } from "@/lib/fileChanges";
 import type { ApprovalKind } from "@/lib/assistantEdits";
@@ -27,6 +27,8 @@ export interface ChatMessage {
   approval?: { requests: ApprovalRequest[]; decision?: ApprovalDecision };
   /** What the agent asked to do with its own tools, in order, and what the user chose. */
   permissions?: AnsweredPermission[];
+  /** The agent's tool calls, in the order they started. */
+  tools?: ToolCall[];
   /** When it was sent, or when the answer finished; milliseconds. */
   at?: number;
 }
@@ -40,6 +42,27 @@ export interface Conversation {
   updated?: number;
   /** Kinds of file action allowed without asking for the rest of this chat. */
   allowed?: ApprovalKind[];
+}
+
+/** A tool call in an answer: everything its updates said, and where in the text it started. */
+export interface ToolCall extends ToolUpdate {
+  /** How much of the answer's text had arrived when the call started, so it shows there. */
+  at: number;
+}
+
+/** Folds one tool update into an answer's calls: a new call starts at `at`, an update replaces only what it carries. */
+export function mergeTool(tools: ToolCall[] | undefined, update: ToolUpdate, at: number): ToolCall[] {
+  const list = tools ?? [];
+  const index = list.findIndex((tool) => tool.id === update.id);
+  if (index === -1) return [...list, { ...update, at }];
+  const defined = Object.fromEntries(Object.entries(update).filter(([, value]) => value !== undefined)) as ToolUpdate;
+  return list.map((tool, i) => (i === index ? { ...tool, ...defined } : tool));
+}
+
+/** What the status line says while a tool runs. */
+function toolActivity(tool: ToolCall): string | null {
+  if (tool.status === "completed" || tool.status === "failed") return "Working…";
+  return tool.title ? `${tool.title}…` : null;
 }
 
 /** A permission request in an answer; `answer` is set once the user chose, or it was declined. */
@@ -424,6 +447,20 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
           return;
         }
         if (event.kind === "text") update((m) => ({ ...m, text: m.text + event.text }));
+        else if (event.kind === "tool") {
+          const tool = JSON.parse(event.text) as ToolUpdate;
+          let activity: string | null = null;
+          update((m) => {
+            const tools = mergeTool(m.tools, tool, m.text.length);
+            activity = toolActivity(tools.find((t) => t.id === tool.id)!);
+            return { ...m, tools };
+          });
+          if (activity) set((s) => {
+            const run = s.runs[scope];
+            // A permission card still waiting keeps its own status line.
+            return run?.id === id && run.activity !== "Waiting for your approval…" ? { runs: { ...s.runs, [scope]: { ...run, activity: activity! } } } : s;
+          });
+        }
         else if (event.kind === "permission") {
           const card = JSON.parse(event.text) as PermissionCard;
           update((m) => ({ ...m, permissions: [...(m.permissions ?? []), card] }));

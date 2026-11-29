@@ -5,7 +5,7 @@ import { AssistantAnswer } from "./AssistantAnswer";
 import type { ChatMessage } from "@/store/assistant";
 
 const openNote = vi.hoisted(() => vi.fn());
-vi.mock("@/store", () => ({ useStore: { getState: () => ({ openNote }) } }));
+vi.mock("@/store", () => ({ useStore: { getState: () => ({ openNote, target: { kind: "folder", path: "/notes" } }) } }));
 vi.mock("@/components/assistant/useNoteLookup", () => ({ useNoteLookup: () => () => ({ exists: true }) }));
 // Only the answer with this id has a card waiting for its approval.
 vi.mock("@/store/assistant", () => ({ approvalIsWaiting: (id: string) => id === "waiting" }));
@@ -117,4 +117,30 @@ it("offers the agent's own choices while it waits, then shows one line per reque
   // A saved chat can't answer any more.
   await render(false);
   expect([...host.querySelectorAll(".assistant-permission-done")].map((p) => p.textContent)).toEqual(["Allow: Edit plan.md", "Expired: Delete old.md"]);
+});
+
+it("places tool calls where they happened, with file links and the changed lines", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  openNote.mockClear();
+  const message: ChatMessage = {
+    id: "tools", role: "assistant", text: "Looking first. Then editing. All done.", state: "complete",
+    tools: [
+      { id: "r", title: "Read Plan.md", kind: "read", status: "completed", locations: ["/notes/Plan.md"], at: 15 },
+      { id: "e", title: "Edit Plan.md", kind: "edit", status: "completed", diffs: [{ path: "/notes/Plan.md", old: "- one\n", new: "- one\n- two\n" }], at: 30 },
+      { id: "x", title: "Run git push", kind: "execute", status: "failed", output: "rejected", at: 30 },
+    ],
+  };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  const answer = host.querySelector(".assistant-answer")!;
+  // Text, the read, more text, then both later calls together, then the rest.
+  expect([...answer.children].map((el) => el.className)).toEqual(["assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-answer-actions"]);
+  const tools = [...host.querySelectorAll(".assistant-tool")];
+  expect(tools.map((t) => t.getAttribute("data-status"))).toEqual(["completed", "completed", "failed"]);
+  expect(tools[1].textContent).toContain("+1 −0");
+  expect(tools[1].querySelector(".assistant-tool-lines")?.textContent).toContain("+ - two");
+  expect(tools[2].textContent).toContain("failed");
+  // A note inside the open folder opens by its path there.
+  await act(async () => tools[0].querySelector<HTMLButtonElement>(".assistant-edit-note")!.click());
+  expect(openNote).toHaveBeenCalledWith("Plan.md");
 });

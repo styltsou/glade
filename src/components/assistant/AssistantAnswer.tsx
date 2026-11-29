@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, Copy, FilePen, FilePlus, FolderInput, FolderPen, FolderPlus, Heading, PencilLine, Redo2, ShieldQuestion, Trash2, Undo2 } from "lucide-react";
+import { Ban, Brain, Check, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Loader2, PencilLine, Redo2, Search, ShieldQuestion, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { AssistantMarkdown } from "@/components/assistant/AssistantMarkdown";
@@ -6,7 +6,10 @@ import { parseEdits } from "@/lib/assistantEdits";
 import { exactTime, useMinuteClock, whenUpdated } from "@/lib/relativeTime";
 import { useStore } from "@/store";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
-import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage } from "@/store/assistant";
+import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage, type ToolCall } from "@/store/assistant";
+import type { ToolDiff } from "@/lib/assistant";
+import { diffCounts, lineDiff } from "@/lib/lineDiff";
+import { relativeTo } from "@/lib/paths";
 import type { ApprovalDecision } from "@/lib/assistantChanges";
 
 /** What one change says in the chat, and which icon it carries. */
@@ -128,6 +131,94 @@ function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermissi
   );
 }
 
+const TOOL_ICONS: Record<string, typeof FileText> = {
+  read: FileText, edit: FilePen, delete: Trash2, move: FolderInput, search: Search, execute: SquareTerminal, fetch: Globe, think: Brain,
+};
+
+/** A file a tool touched: a link that opens it when it is a note in the open folder, else its path. */
+function ToolFile({ path, label }: { path: string; label?: string }) {
+  const target = useStore.getState().target;
+  const inside = target?.kind === "folder" ? relativeTo(target.path, path) ?? (path.startsWith("/") ? null : path) : null;
+  if (inside && /\.(md|markdown|mdx)$/i.test(inside)) {
+    return <button type="button" className="assistant-edit-note" onClick={() => void useStore.getState().openNote(inside)}>{label ?? inside}</button>;
+  }
+  return <span className="assistant-tool-path">{label ?? inside ?? path}</span>;
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const namesFile = (title: string | undefined, path: string) => !!title && title.includes(fileName(path));
+
+/** A tool call's title; when it names the one file the call touched, that name is the link to it. */
+function ToolTitle({ title, file }: { title: string; file?: string }) {
+  if (!file || !namesFile(title, file)) return <>{title}</>;
+  const at = title.lastIndexOf(fileName(file));
+  return <>{title.slice(0, at)}<ToolFile path={file} label={fileName(file)} />{title.slice(at + fileName(file).length)}</>;
+}
+
+/** One changed file: its link, line counts, and the changed lines with a little context. */
+function ToolDiffView({ diff }: { diff: ToolDiff }) {
+  const lines = diff.large ? null : lineDiff(diff.old ?? "", diff.new ?? "");
+  const counts = lines && diffCounts(lines);
+  const created = diff.created || (!diff.large && diff.old === null);
+  return (
+    <details className="assistant-tool-diff">
+      <summary>
+        <ToolFile path={diff.path} />
+        <span className="assistant-tool-counts">
+          {created && " · new file"}
+          {counts ? <> · <span data-kind="added">+{counts.added}</span> <span data-kind="removed">−{counts.removed}</span></> : !created && " · too large to show"}
+        </span>
+      </summary>
+      {lines && lines.length > 0 && (
+        <pre className="assistant-tool-lines">{lines.map((line, i) => (
+          <span key={i} data-kind={line.kind}>{line.kind === "added" ? "+ " : line.kind === "removed" ? "− " : "  "}{line.text}{"\n"}</span>
+        ))}</pre>
+      )}
+    </details>
+  );
+}
+
+/** What a tool call did, where it happened in the answer: its title, the files it touched or changed, and any output. */
+function ToolLine({ tool }: { tool: ToolCall }) {
+  const running = tool.status === "pending" || tool.status === "in_progress";
+  const Icon = running ? Loader2 : tool.status === "failed" ? CircleAlert : TOOL_ICONS[tool.kind ?? ""] ?? Wrench;
+  const changed = new Set((tool.diffs ?? []).map((d) => d.path));
+  const touched = (tool.locations ?? []).filter((path) => !changed.has(path));
+  return (
+    <li className="assistant-tool" data-status={tool.status ?? "pending"}>
+      <Icon className="assistant-edit-icon" data-spin={running ? "" : undefined} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <span><ToolTitle title={tool.title || "Used a tool"} file={touched.length === 1 ? touched[0] : undefined} />{tool.status === "failed" && <span className="text-muted-foreground"> · failed</span>}</span>
+        {(touched.length > 1 || (touched.length === 1 && !namesFile(tool.title, touched[0]))) && <div className="assistant-tool-files">{touched.map((path) => <ToolFile key={path} path={path} />)}</div>}
+        {tool.diffs?.map((diff) => <ToolDiffView key={diff.path} diff={diff} />)}
+        {tool.output && (
+          <details className="assistant-tool-diff">
+            <summary className="text-muted-foreground">Output</summary>
+            <pre className="assistant-tool-lines">{tool.output}</pre>
+          </details>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** The answer's text with its tool calls placed where they happened. */
+function Interleaved({ text, tools }: { text: string; tools: ToolCall[] }) {
+  const parts: ({ text: string } | { tools: ToolCall[] })[] = [];
+  let cursor = 0;
+  for (const tool of tools) {
+    const at = Math.min(Math.max(tool.at, cursor), text.length);
+    if (at > cursor) parts.push({ text: text.slice(cursor, at) });
+    cursor = at;
+    const last = parts[parts.length - 1];
+    if (last && "tools" in last) last.tools.push(tool); else parts.push({ tools: [tool] });
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor) });
+  return <>{parts.map((part, i) => "tools" in part
+    ? <ul key={i} className="assistant-tools">{part.tools.map((tool) => <ToolLine key={tool.id} tool={tool} />)}</ul>
+    : part.text.trim() && <AssistantMarkdown key={i} text={part.text.trim()} />)}</>;
+}
+
 /** An agent's answer: plain text on the panel, with the notes it changed listed under it. */
 export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove, onPermission }: {
   message: ChatMessage;
@@ -145,7 +236,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   const applied = undoable.some((e) => e.status === "applied");
   return (
     <article className="assistant-answer min-w-0">
-      {display && <AssistantMarkdown text={display} />}
+      {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} /> : display && <AssistantMarkdown text={display} />}
       {message.permissions?.map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}

@@ -80,8 +80,11 @@ export function askAI(editor: Editor): void {
 }
 
 export interface AssistantEvent {
-  /** `title` is a name the agent gave the session, when it does; `permission` carries a {@link PermissionCard} as JSON. */
-  kind: "text" | "activity" | "title" | "permission";
+  /**
+   * `title` is a name the agent gave the session, when it does; `permission` carries a
+   * {@link PermissionCard} as JSON, and `tool` a {@link ToolUpdate}.
+   */
+  kind: "text" | "activity" | "title" | "permission" | "tool";
   text: string;
 }
 
@@ -95,6 +98,23 @@ export interface PermissionCard {
   detail?: string | null;
   locations: string[];
   options: { id: string; name: string; kind: string }[];
+}
+
+/** One file a tool call changed. `old` is null for a new file; `large` diffs carry no text. */
+export interface ToolDiff { path: string; old?: string | null; new?: string; created?: boolean; large?: boolean }
+
+/** An ACP tool call, or a change to one: only the fields it carries are set. */
+export interface ToolUpdate {
+  id: string;
+  title?: string;
+  /** read, edit, delete, move, search, execute, fetch, think, other… */
+  kind?: string;
+  /** pending, in_progress, completed, failed */
+  status?: string;
+  locations?: string[];
+  diffs?: ToolDiff[];
+  /** A short excerpt of what it returned, such as a command's output. */
+  output?: string;
 }
 
 /** Answers a permission request with one of its options, or none to decline. False when it no longer waits. */
