@@ -50,4 +50,33 @@ describe("note graph reconciliation", () => {
     const projected = projectNoteGraph(data, { ...DEFAULT_GRAPH_FILTERS, showUnlinked: false }, "");
     expect([...projected.visible]).toEqual(["a.md", "sub/b.md"]);
   });
+
+  it("starts notes added to an arranged graph next to the notes they link to", () => {
+    const { graph } = graphSession("/test/seeding");
+    syncNoteGraph(graph, data);
+    graph.mergeNodeAttributes("a.md", { x: 500, y: 500 });
+    syncNoteGraph(graph, { ...data, nodes: [...data.nodes, { path: "d.md", title: "Delta", tags: [] }], edges: [...data.edges, ["d.md", "a.md"]] });
+    const { x, y } = graph.getNodeAttributes("d.md");
+    expect(Math.hypot(x - 500, y - 500)).toBeLessThan(1);
+  });
+
+  it("sizes nodes by link count, from unlinked notes up to a cap for hubs", () => {
+    const { graph } = graphSession("/test/sizes");
+    const hub: NoteGraphSnapshot = {
+      nodes: Array.from({ length: 40 }, (_, i) => ({ path: `n${i}.md`, title: `N${i}`, tags: [] })),
+      edges: Array.from({ length: 39 }, (_, i) => [`n${i + 1}.md`, "n0.md"] as [string, string]),
+      unreadable: 0, limited: false,
+    };
+    syncNoteGraph(graph, { ...hub, nodes: [...hub.nodes, { path: "alone.md", title: "Alone", tags: [] }] });
+    expect(graph.getNodeAttribute("alone.md", "size")).toBe(4);
+    expect(graph.getNodeAttribute("n1.md", "size")).toBe(6);
+    expect(graph.getNodeAttribute("n0.md", "size")).toBe(13);
+  });
+
+  it("caps search results at 12 while matching every visible note", () => {
+    const many: NoteGraphSnapshot = { nodes: Array.from({ length: 20 }, (_, i) => ({ path: `idea-${i}.md`, title: `Idea ${i}`, tags: [] })), edges: [], unreadable: 0, limited: false };
+    const projected = projectNoteGraph(many, DEFAULT_GRAPH_FILTERS, "  IDEA ");
+    expect(projected.results).toHaveLength(12);
+    expect(projected.matches.size).toBe(20);
+  });
 });

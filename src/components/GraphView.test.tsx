@@ -6,12 +6,12 @@ import { TooltipProvider } from "./ui/tooltip";
 import { GraphView } from "./GraphView";
 import type { NoteGraphSnapshot } from "@/lib/graph";
 
-const { invoke, focus } = vi.hoisted(() => ({ invoke: vi.fn(), focus: vi.fn() }));
+const { invoke, focus, fit, zoom } = vi.hoisted(() => ({ invoke: vi.fn(), focus: vi.fn(), fit: vi.fn(), zoom: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("./graph/GraphCanvas", async () => {
   const React = await import("react");
   return { GraphCanvas: React.forwardRef((_props, ref) => {
-    React.useImperativeHandle(ref, () => ({ focus, fit() {}, zoom() {} }));
+    React.useImperativeHandle(ref, () => ({ focus, fit, zoom }));
     return <div data-graph-canvas />;
   }) };
 });
@@ -30,7 +30,7 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   invoke.mockReset().mockResolvedValue(snapshot);
-  focus.mockReset();
+  focus.mockReset(); fit.mockReset(); zoom.mockReset();
   useStore.setState(initial, true);
   host = document.createElement("div");
   document.body.append(host);
@@ -93,4 +93,42 @@ it("loads the first snapshot without waiting for the refresh debounce", async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(invoke).toHaveBeenCalledWith("get_note_graph");
   expect(host.textContent).toContain("2 notes · 1 connection");
+});
+
+async function search(text: string) {
+  const input = host.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+}
+
+it("opens the top result with Ctrl/Cmd+Enter instead of focusing it", async () => {
+  const openNote = vi.fn();
+  useStore.setState({ openNote } as never);
+  await render("/open-result"); await settle();
+  const input = await search("alpha");
+  await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })));
+  expect(openNote).toHaveBeenCalledWith("a.md", "tab");
+  expect(focus).not.toHaveBeenCalled();
+  expect(input.value).toBe("");
+});
+
+it("tells you when nothing matches the search", async () => {
+  await render("/no-match"); await settle();
+  await search("zzz");
+  expect(host.querySelector('[aria-label="Matching notes"]')?.textContent).toBe("No notes match.");
+});
+
+it("stacks fit below the zoom controls and has no breadcrumb or hint text", async () => {
+  await render("/controls"); await settle();
+  const stack = host.querySelector('[aria-label="Zoom in"]')!.parentElement!;
+  expect([...stack.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Zoom in", "Zoom out", "Fit graph"]);
+  await act(async () => (host.querySelector('[aria-label="Fit graph"]') as HTMLButtonElement).click());
+  await act(async () => (host.querySelector('[aria-label="Zoom in"]') as HTMLButtonElement).click());
+  expect(fit).toHaveBeenCalledOnce();
+  expect(zoom).toHaveBeenCalledWith("in");
+  expect(host.querySelector("nav")).toBeNull();
+  expect(host.textContent).not.toContain("Scroll to zoom");
 });

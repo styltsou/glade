@@ -243,6 +243,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn counts_unreadable_notes_and_still_graphs_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("a.md"), "# A\n[b](b.md) [broken](broken.md)").unwrap();
+        fs::write(root.join("b.md"), "# B").unwrap();
+        // Not valid UTF-8, so it can't be read as a note.
+        fs::write(root.join("broken.md"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        let graph = RootIndex::default().snapshot(root).unwrap();
+        assert_eq!(graph.unreadable, 1);
+        assert!(!graph.limited);
+        assert_eq!(
+            graph.nodes.iter().map(|n| n.path.as_str()).collect::<Vec<_>>(),
+            ["a.md", "b.md"]
+        );
+        assert_eq!(graph.edges, vec![("a.md".into(), "b.md".into())]);
+    }
+
+    #[test]
+    fn a_note_without_a_heading_is_titled_by_its_file_name_and_includes_nested_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("deep/er")).unwrap();
+        fs::write(root.join("deep/er/plain note.md"), "Just text, [up](../../top.md)").unwrap();
+        fs::write(root.join("top.md"), "# Top").unwrap();
+        let graph = RootIndex::default().snapshot(root).unwrap();
+        let nested = graph.nodes.iter().find(|n| n.path == "deep/er/plain note.md").unwrap();
+        assert_eq!(nested.title, "plain note");
+        assert_eq!(graph.edges, vec![("deep/er/plain note.md".into(), "top.md".into())]);
+    }
+
+    #[test]
+    fn missing_root_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(RootIndex::default().snapshot(&dir.path().join("gone")).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn excludes_symlinks_to_notes_outside_the_root() {
