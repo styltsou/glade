@@ -4,6 +4,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { classifyLinks, openLink, type LinkInfo } from "@/lib/openLink";
 import { isOpenableWebHref } from "@/lib/links";
 import { paneNotePath } from "./PaneNote";
+import { useStore } from "@/store";
 
 const TTL_MS = 5000;
 const cache = new Map<string, { info: LinkInfo; at: number }>();
@@ -85,8 +86,10 @@ export const LinkBehavior = Extension.create({
 
         view(view) {
           let timer: ReturnType<typeof setTimeout> | null = null;
+          let generation = 0;
 
           const scan = async () => {
+            const revision = generation;
             const from = paneNotePath(editor);
             if (!from) return;
             const wanted = new Set<string>();
@@ -100,6 +103,7 @@ export const LinkBehavior = Extension.create({
             if (wanted.size === 0) return;
             try {
               const infos = await classifyLinks(from, [...wanted]);
+              if (revision !== generation || view.isDestroyed || paneNotePath(editor) !== from) return;
               const now = Date.now();
               infos.forEach((info) => cache.set(keyOf(from, info.href), { info, at: now }));
               if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(pluginKey, true));
@@ -113,12 +117,21 @@ export const LinkBehavior = Extension.create({
             timer = setTimeout(scan, 250);
           };
           schedule();
+          const unsubscribe = useStore.subscribe((state, previous) => {
+            // A link can point at a note or at any other file.
+            if (state.filesVersion === previous.filesVersion && state.assetsVersion === previous.assetsVersion && state.target === previous.target) return;
+            generation++;
+            cache.clear();
+            schedule();
+          });
 
           return {
             update: (_view, prev) => {
               if (!_view.state.doc.eq(prev.doc)) schedule();
             },
             destroy: () => {
+              generation++;
+              unsubscribe();
               if (timer) clearTimeout(timer);
             },
           };

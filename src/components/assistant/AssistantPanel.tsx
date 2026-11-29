@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Settings2, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useAssistant } from "@/store/assistant";
+import { chatTitle, useAssistant, useAssistantWidth } from "@/store/assistant";
 import { useStore } from "@/store";
 import { assistantEditorFor, currentAssistantEditor, warmAssistant, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,12 @@ import type { NoteData } from "@/types";
 import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, getAgents, selectAgent, type AgentInfo } from "@/lib/assistantAgents";
 import { parseEdits } from "@/lib/assistantEdits";
 import { AssistantAnswer } from "@/components/assistant/AssistantAnswer";
+import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
+import { useNoteLookup } from "@/components/assistant/useNoteLookup";
 import { MAX_FOLDER_NOTES, isInside, mentionTargets, notesInFolder, rankMentions, type MentionTarget } from "@/lib/assistantMentions";
+import { onNoteMove } from "@/lib/noteMoves";
+import { relocatePath } from "@/lib/fileChanges";
+import type { ChatReference } from "@/lib/assistantReferences";
 
 const STARTERS = [
   { text: "Summarize this note", icon: TextAlignStart },
@@ -24,7 +29,7 @@ const STARTERS = [
 ];
 
 export default function AssistantPanel({ scope }: { scope: string }) {
-  const width = useAssistant((s) => s.width);
+  const width = useAssistantWidth();
   const messages = useAssistant((s) => s.chats[scope]?.messages);
   const run = useAssistant((s) => s.runs[scope]);
   const activeNote = useStore((s) => s.activeNote);
@@ -37,6 +42,10 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
+  const [chatsOpen, setChatsOpen] = useState(false);
+  const lookup = useNoteLookup();
+  const chatName = useAssistant((s) => s.chats[scope]?.title);
+  const heading = chatName || (messages?.length ? chatTitle(messages) : "New chat");
   const [selectedMention, setSelectedMention] = useState(0);
   const reduceMotion = useReducedMotion();
   const [error, setError] = useState("");
@@ -52,7 +61,9 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
   const pickerOpen = !!match && !pickerDismissed;
   const runningText = run ? messages?.find((m) => m.id === run.id)?.text ?? "" : "";
-  const editingNote = run ? parseEdits(runningText).editing : null;
+  const runningParts = run ? parseEdits(runningText) : null;
+  const editingNote = runningParts?.editing ?? null;
+  const streaming = !!runningParts?.display;
   const candidates = match && !pickerDismissed ? rankMentions(targets, match[1], (t) =>
     attachments.some((path) => path === t.path || isInside(t.path, path)) || (includeNote && t.path === activeNote?.path),
   ) : [];
@@ -94,6 +105,12 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     return () => { alive.current = false; window.removeEventListener(AGENTS_CHANGED, refresh); };
   }, []);
 
+  useEffect(() => { void useAssistant.getState().loadScope(scope); setChatsOpen(false); }, [scope]);
+
+  useEffect(() => onNoteMove((move) => {
+    if (move.scope === scope) setAttachments((paths) => paths.map((path) => relocatePath(path, move.from, move.to)));
+  }), [scope]);
+
   useEffect(() => {
     if (following.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [messages, run?.activity]);
@@ -109,10 +126,12 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       const current = currentAssistantEditor()?.snapshot();
       if (includeNote && current) context.push(current);
       const labels = context.map((n) => n.title);
+      const references: ChatReference[] = context.map((n) => ({ path: n.path, title: n.title }));
       // Notes reached through a folder are titled by their path so the agent sees where they sit.
       const queued = new Map<string, string | undefined>();
       for (const path of attachments) {
         const target = targetByPath.get(path);
+        references.push({ path, title: titleOf(path), folder: target?.isDir });
         if (!target?.isDir) { queued.set(path, undefined); labels.push(titleOf(path)); continue; }
         const notes = notesInFolder(targets, path);
         if (notes.length > MAX_FOLDER_NOTES) throw new Error(`“${target.name}” has ${notes.length} notes. Mention up to ${MAX_FOLDER_NOTES} at once: pick a subfolder or specific notes.`);
@@ -127,46 +146,53 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       }));
       if (!alive.current) return;
       labels.push(...files.map((file) => file.name));
+      references.push(...files.map((file) => ({ path: `attachment:${file.name}`, title: file.name, external: true })));
       for (const file of files) additional.push({ scope, path: `attachment:${file.name}`, title: file.name, content: file.content, selected: "", document: "", from: 0, to: 0, editable: false, raw: false, blocked: false });
       if (preset === undefined) setPrompt("");
       setAttachments([]);
       setFiles([]);
       following.current = true;
-      void useAssistant.getState().send(scope, text, [...context, ...additional], labels);
+      void useAssistant.getState().send(scope, text, [...context, ...additional], labels, references);
     } catch (cause) { setError(String(cause)); }
     finally { if (alive.current) setPreparing(false); }
-  }
-
-  function useInNote(text: string, replace: boolean) {
-    const entry = currentAssistantEditor();
-    const current = entry?.snapshot();
-    if (!entry || !current) { setError("Open a note to use this answer."); return; }
-    if (!current.editable || current.raw) { setError("Switch the note to rich-text editing to review this answer in it."); return; }
-    if (replace && current.from === current.to) { setError("Select the text to replace in the note first."); return; }
-    entry.preview(text, replace);
   }
 
   return (
     <aside ref={panelRef} data-assistant className="assistant-panel sidebar-motion absolute right-0 top-0 bottom-0 flex min-h-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width: `var(--assistant-live-width, ${width}px)` }} aria-label="AI assistant">
       <header className="flex h-10 shrink-0 items-center gap-2 pl-4 pr-2">
-        <h2 className="text-[13px] font-medium text-muted-foreground">Assistant</h2>
+        {/* One header names what the panel shows: the open chat, or the list of chats. */}
+        <h2 className="assistant-panel-title" title={chatsOpen ? undefined : heading}>{chatsOpen ? "Chats" : heading}</h2>
         <div className="ml-auto flex items-center gap-0.5">
-          <Tip label="New chat"><button type="button" className="assistant-icon" aria-label="New chat" onClick={() => { useAssistant.getState().newChat(scope); setError(""); }}><Plus className="size-4" /></button></Tip>
+          <ChatsButton open={chatsOpen} onToggle={() => setChatsOpen((o) => !o)} />
+          <Tip label="New chat"><button type="button" className="assistant-icon" aria-label="New chat" onClick={() => { useAssistant.getState().newChat(scope); setChatsOpen(false); setError(""); }}><Plus className="size-4" /></button></Tip>
         </div>
       </header>
+      <ChatsDrawer scope={scope} open={chatsOpen} onClose={() => setChatsOpen(false)} />
       <div ref={listRef} className="min-h-0 flex-1 overflow-auto px-4 py-5" onScroll={(e) => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
-        <div className="space-y-5">
+        <div className="space-y-6">
           {messages?.map((message) => message.role === "user"
             ? <article key={message.id} className="assistant-user-message">
-              {message.context?.length ? <div className="assistant-user-context">{message.context.map((title, i) => <span key={`${i}:${title}`} className="assistant-user-context-item">{title.endsWith("/") ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span className="truncate">{title.endsWith("/") ? title.slice(0, -1) : title}</span></span>)}</div> : null}
+              {message.context?.length ? <div className="assistant-user-context">{message.context.map((title, i) => {
+                const reference = message.references?.[i];
+                const folder = reference?.folder ?? title.endsWith("/");
+                const label = reference && !reference.external ? titleOf(reference.path) : title.replace(/\/$/, "");
+                const gone = !!reference && !reference.external && !lookup(reference.path).exists;
+                return <span key={i} className="assistant-user-context-item">
+                  {folder ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}
+                  {gone
+                    ? <span className="assistant-ref-missing truncate" title={`${folder ? "This folder" : "This note"} is no longer in the folder`}>{reference.title || label}</span>
+                    : reference && !reference.external
+                    ? <button type="button" className="assistant-edit-note truncate" title={reference.path} onClick={() => folder ? useStore.getState().setCurrentFolder(reference.path) : void useStore.getState().openNote(reference.path)}>{label}</button>
+                    : <span className="truncate">{label}</span>}
+                </span>;
+              })}</div> : null}
               <p className="whitespace-pre-wrap break-words">{message.text}</p>
             </article>
             : <AssistantAnswer key={message.id} message={message} running={run?.id === message.id} copied={copied === message.id}
                 onCopy={(text) => void writeText(text).then(() => setCopied(message.id)).catch((cause) => setError(String(cause)))}
-                onInsert={(text) => useInNote(text, false)}
-                onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)} />)}
-          {run && !editingNote && <p className="assistant-activity" role="status">{run.activity}</p>}
-          {run && editingNote !== null && <p className="assistant-activity" role="status">{editingNote ? `Editing ${editingNote}…` : "Editing…"}</p>}
+                onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)}
+                onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)} />)}
+          {run && <RunStatus key={run.id} activity={run.activity} streaming={streaming} editing={editingNote} />}
         </div>
       </div>
       {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
@@ -229,5 +255,27 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         </div>
       </form>
     </aside>
+  );
+}
+
+/**
+ * What a running turn is doing before its text arrives: a shimmering status, with the time
+ * once it takes a while.
+ */
+function RunStatus({ activity, streaming, editing }: { activity: string; streaming: boolean; editing: string | null }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const label = editing !== null ? (editing ? `Editing ${editing}…` : "Editing…") : streaming ? null : activity;
+  // Once text streams, the text itself shows progress.
+  if (!label) return null;
+  return (
+    <p className="assistant-status" role="status">
+      <span className="assistant-shimmer">{label}</span>
+      {elapsed >= 4 && <span className="assistant-status-time">{elapsed}s</span>}
+    </p>
   );
 }

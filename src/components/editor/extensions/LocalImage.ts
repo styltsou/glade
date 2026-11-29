@@ -8,6 +8,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { openLightbox } from "@/components/Lightbox";
 import { addPastedImage } from "@/lib/insertImage";
+import { paneNotePath } from "./PaneNote";
 
 /** Resolve a markdown image source to something the webview can load. */
 export function displayImageSrc(src: string | null | undefined, notePath?: string | null): string | null | undefined {
@@ -34,13 +35,17 @@ export function displayImageSrc(src: string | null | undefined, notePath?: strin
     }
     abs = parts.join("/");
   }
-  return convertFileSrc(abs, "glade-img");
+  const url = convertFileSrc(abs, "glade-img");
+  // Changes only when an image or other non-note file changed, so a note save never reloads images.
+  const version = useStore.getState().assetsVersion;
+  return version > 0 ? `${url}?glade_version=${version}` : url;
 }
 
 /** Undo `displayImageSrc` for pasted HTML so markdown keeps a relative path. */
 export function restoreImageSrc(src: string | null): string | null {
   if (!src) return src;
-  const m = src.match(/^(?:glade-img:\/\/localhost|http:\/\/glade-img\.localhost)\/(.+)$/);
+  const local = src.replace(/\?glade_version=\d+$/, "");
+  const m = local.match(/^(?:glade-img:\/\/localhost|http:\/\/glade-img\.localhost)\/(.+)$/);
   if (!m) return src;
   let abs: string;
   try {
@@ -130,12 +135,28 @@ export const LocalImage = Image.extend({
     return [
       ...(this.parent?.() ?? []),
       new Plugin({
+        view(view) {
+          const unsubscribe = useStore.subscribe((state, previous) => {
+            if (state.assetsVersion === previous.assetsVersion) return;
+            // Decorations change the rendered URL without editing the image's Markdown attributes.
+            if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta("localImagesChanged", true));
+          });
+          return { destroy: unsubscribe };
+        },
         props: {
           // Images on their own get room around them; those in a sentence sit in the line.
           decorations(state) {
             const found: Decoration[] = [];
             const { selection } = state;
             state.doc.descendants((node, pos) => {
+              if (node.type.name === "image") {
+                const src = node.attrs.src as string | null;
+                if (src && (!/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("file:"))) {
+                  const display = displayImageSrc(src, paneNotePath(editor));
+                  if (display) found.push(Decoration.node(pos, pos + node.nodeSize, { src: display }));
+                }
+                return false;
+              }
               if (!node.isTextblock) return true;
               const name = imageParagraphClass(node);
               if (name) {
@@ -150,7 +171,7 @@ export const LocalImage = Image.extend({
                   });
                 }
               }
-              return false;
+              return true;
             });
             return DecorationSet.create(state.doc, found);
           },

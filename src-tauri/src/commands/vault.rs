@@ -8,8 +8,11 @@ use crate::workspace_state;
 
 /// List all files and folders in the vault as a recursive tree.
 #[tauri::command]
-pub async fn list_vault(window: tauri::Window) -> Result<Vec<VaultEntry>, AppError> {
+pub async fn list_vault(window: tauri::Window, refresh: Option<bool>) -> Result<Vec<VaultEntry>, AppError> {
     let vault_path = crate::workspace::root_for(&window)?;
+    if refresh.unwrap_or(false) {
+        vault::invalidate_vault_cache();
+    }
     vault::build_vault_tree(&vault_path)
 }
 
@@ -32,6 +35,49 @@ pub async fn delete_entry(window: tauri::Window, path: String) -> Result<(), App
     vault::invalidate_vault_cache();
 
     Ok(())
+}
+
+/// Which of these paths inside the folder exist. The sidebar tree leaves out hidden and ignored
+/// folders, so not being listed there does not mean a note is gone.
+#[tauri::command]
+pub async fn paths_exist(window: tauri::Window, paths: Vec<String>) -> Result<Vec<bool>, AppError> {
+    let vault_path = crate::workspace::root_for(&window)?;
+    Ok(paths
+        .iter()
+        .take(500)
+        .map(|path| crate::workspace::resolve_inside(&vault_path, path).is_ok_and(|full| full.exists()))
+        .collect())
+}
+
+/// Put a deleted file or folder back from the system trash, where it was. Undo for deletes.
+#[tauri::command]
+pub async fn restore_entry(window: tauri::Window, path: String) -> Result<(), AppError> {
+    let vault_path = crate::workspace::root_for(&window)?;
+    restore_at(&crate::workspace::resolve_inside(&vault_path, &path)?)?;
+    vault::invalidate_vault_cache();
+    Ok(())
+}
+
+/// Restores the most recently trashed item that came from `full_path`, unless something new is there.
+pub fn restore_at(full_path: &Path) -> Result<(), AppError> {
+    if full_path.exists() {
+        return Err(AppError::InvalidPath("Something else has that name now, so it was not restored".into()));
+    }
+    #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
+    {
+        let item = trash::os_limited::list()
+            .map_err(|e| AppError::Internal(format!("Could not read the trash: {e}")))?
+            .into_iter()
+            .filter(|item| item.original_path() == full_path)
+            .max_by_key(|item| item.time_deleted)
+            .ok_or_else(|| AppError::NotFound("It is no longer in the trash".into()))?;
+        trash::os_limited::restore_all([item]).map_err(|e| AppError::Internal(format!("Could not restore it from the trash: {e}")))?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
+    {
+        Err(AppError::Internal("Restore it from the system trash".into()))
+    }
 }
 
 /// Create a new folder inside the vault.
@@ -152,4 +198,29 @@ pub async fn initialize_app() -> Result<AppConfig, AppError> {
         config::save_config(&config)?;
     }
     Ok(config)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_note_comes_back_from_the_trash_unless_its_place_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("plan.md");
+        std::fs::write(&note, "# Plan").unwrap();
+        trash::delete(&note).unwrap();
+        assert!(!note.exists());
+        restore_at(&note).unwrap();
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "# Plan");
+
+        // Deleted again, then a new note took its name: the new one is kept.
+        trash::delete(&note).unwrap();
+        std::fs::write(&note, "# New").unwrap();
+        assert!(restore_at(&note).is_err());
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), "# New");
+        std::fs::remove_file(&note).unwrap();
+        restore_at(&note).unwrap();
+        std::fs::remove_file(&note).unwrap();
+    }
 }

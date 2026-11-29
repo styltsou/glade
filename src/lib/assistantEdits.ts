@@ -15,24 +15,86 @@
 export interface EditPair { search: string; replace: string }
 export interface NoteEdit { note: string; pairs: EditPair[] }
 
+/** A rename the agent asks for: a note's title, a note's file name, or a folder's name. */
+export interface Rename { target: "title" | "file" | "folder"; from: string; to: string }
+
+/** An action on a file or folder, in the order the answer asks for it. Moves go into a folder ("" is the top level); deletes go to the system trash. */
+export type FileAction =
+  | ({ kind: "rename" } & Rename)
+  | { kind: "move"; target: "file" | "folder"; from: string; into: string }
+  | { kind: "delete"; target: "file" | "folder"; path: string };
+
+/** The kinds of action that wait for the user's approval. Text edits and title changes do not. */
+export type ApprovalKind = "rename" | "move" | "delete";
+
+export function approvalKind(action: FileAction): ApprovalKind | null {
+  if (action.kind === "rename") return action.target === "title" ? null : "rename";
+  return action.kind;
+}
+
 const BLOCK = /<glade-edit\s+note="([^"]*)"\s*>([\s\S]*?)<\/glade-edit>/g;
+const ACTION = /<glade-(rename|move|delete)\s+((?:"[^"]*"|[^">])*)\/?>/g;
+const ATTRIBUTE = /(\w+)="([^"]*)"/g;
 const PAIR = /<{7} SEARCH\r?\n([\s\S]*?)\r?\n?={7}\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/g;
 
-/** Splits an answer into what the chat shows and the edits it asks for. An unfinished block is hidden while it streams. */
-export function parseEdits(text: string): { display: string; edits: NoteEdit[]; editing: string | null } {
+function attributeValue(value: string): string {
+  const entities: Record<string, string> = { quot: '"', apos: "'", amp: "&", lt: "<", gt: ">" };
+  return value.replace(/&(quot|apos|amp|lt|gt);/g, (_, entity: string) => entities[entity]).trim();
+}
+
+/** Splits an answer into what the chat shows and the edits and renames it asks for. An unfinished block is hidden while it streams. */
+export function parseEdits(text: string): { display: string; edits: NoteEdit[]; renames: Rename[]; actions: FileAction[]; editing: string | null } {
   const edits: NoteEdit[] = [];
   let display = text.replace(BLOCK, (_, note: string, body: string) => {
     const pairs = [...body.matchAll(PAIR)].map((m) => ({ search: m[1], replace: m[2] }));
-    if (pairs.length) edits.push({ note: note.trim(), pairs });
+    if (pairs.length) edits.push({ note: attributeValue(note), pairs });
+    return "";
+  });
+  const renames: Rename[] = [];
+  const actions: FileAction[] = [];
+  display = display.replace(ACTION, (_, verb: string, attributes: string) => {
+    const values = Object.fromEntries([...attributes.matchAll(ATTRIBUTE)].map((m) => [m[1], attributeValue(m[2])]));
+    if (verb === "rename") {
+      const target = values.note !== undefined ? "title" : values.file !== undefined ? "file" : values.folder !== undefined ? "folder" : null;
+      const from = values.note ?? values.file ?? values.folder;
+      const to = target === "title" ? values.title : values.name;
+      if (target && from && to) {
+        renames.push({ target, from, to });
+        actions.push({ kind: "rename", target, from, to });
+      }
+      return "";
+    }
+    const target = values.file !== undefined ? "file" : values.folder !== undefined ? "folder" : null;
+    const path = (values.file ?? values.folder ?? "").replace(/\/+$/, "");
+    if (!target || !path) return "";
+    if (verb === "move" && values.to !== undefined) actions.push({ kind: "move", target, from: path, into: values.to.replace(/^\/+|\/+$/g, "") });
+    if (verb === "delete") actions.push({ kind: "delete", target, path });
     return "";
   });
   let editing: string | null = null;
-  const open = display.search(/<glade-edit\b/);
+  const open = display.search(/<glade-(?:edit|rename|move|delete)\b/);
   if (open !== -1) {
-    editing = display.slice(open).match(/note="([^"]*)"/)?.[1] ?? "";
+    editing = display.slice(open).match(/(?:note|file|folder)="([^"]*)"/)?.[1] ?? "";
     display = display.slice(0, open);
   }
-  return { display: display.replace(/\n{3,}/g, "\n\n").trim(), edits, editing };
+  return { display: display.replace(/\n{3,}/g, "\n\n").trim(), edits, renames, actions, editing };
+}
+
+/**
+ * Every SEARCH/REPLACE pair the agent has finished writing so far, in order, including those in a
+ * block that is still streaming. Each keeps its block and position, so it is applied only once.
+ */
+export function completedPairs(text: string): { key: string; note: string; pair: EditPair }[] {
+  const found: { key: string; note: string; pair: EditPair }[] = [];
+  const starts = [...text.matchAll(/<glade-edit\s+note="([^"]*)"\s*>/g)];
+  starts.forEach((start, block) => {
+    const from = start.index! + start[0].length;
+    const close = text.indexOf("</glade-edit>", from);
+    const next = starts[block + 1]?.index ?? text.length;
+    const body = text.slice(from, close === -1 ? next : Math.min(close, next));
+    [...body.matchAll(PAIR)].forEach((m, index) => found.push({ key: `${block}:${index}`, note: attributeValue(start[1]), pair: { search: m[1], replace: m[2] } }));
+  });
+  return found;
 }
 
 /** A SEARCH text found once, in the note as written or with line endings and trailing spaces evened out. */
@@ -87,8 +149,10 @@ export function applyPairs(source: string, pairs: EditPair[]): { ok: true; resul
 /** The note a block names: by path, then by title, among the notes the agent was shown. */
 export function matchNote<T extends { path: string; title: string }>(name: string, notes: T[]): T | undefined {
   const wanted = name.trim().toLowerCase();
-  return notes.find((n) => n.path.toLowerCase() === wanted || n.path.toLowerCase().replace(/\.md$/, "") === wanted)
-    ?? notes.find((n) => n.title.trim().toLowerCase() === wanted);
+  const paths = notes.filter((n) => n.path.toLowerCase() === wanted || n.path.toLowerCase().replace(/\.(md|markdown|mdx)$/, "") === wanted);
+  if (paths.length === 1) return paths[0];
+  const titles = notes.filter((n) => n.title.trim().toLowerCase() === wanted);
+  return titles.length === 1 ? titles[0] : undefined;
 }
 
 export const EDIT_INSTRUCTIONS = `You can change the notes you are shown. When the user asks for a change to a note (rewrite, fix, add, remove, reorder, check off, delete items...), make it yourself with edit blocks in exactly this format:
@@ -100,5 +164,20 @@ exact current text from the note
 the new text
 >>>>>>> REPLACE
 </glade-edit>
+
+To rename, use one line per rename:
+
+<glade-rename note="NOTE TITLE" title="New title" />   (a note's title)
+<glade-rename file="path/to/note.md" name="new file name" />   (a note's file name, without .md)
+<glade-rename folder="path/to/folder" name="New folder name" />   (a folder, by its path)
+
+To move or delete, one line each:
+
+<glade-move file="path/to/note.md" to="destination/folder" />   (into a folder; to="" for the top level)
+<glade-move folder="path/to/folder" to="destination/folder" />
+<glade-delete file="path/to/note.md" />   (moves it to the system trash)
+<glade-delete folder="path/to/folder" />
+
+Glade asks the user before renaming, moving or deleting files and folders, so say plainly in your summary what you are about to do. Each note snapshot has its path; only rename, move or delete notes you were shown, and folders that contain them. Prefer paths when titles are not unique. In attribute values, write double quotes as &quot; and ampersands as &amp;.
 
 Rules: SEARCH copies the note's current Markdown exactly, including syntax such as "- [x] " for checked tasks, and is long enough to match one place only. Use several SEARCH/REPLACE pairs in one block for several changes to a note. To delete text, leave the part after ======= empty. Before the blocks, say in one short sentence what you changed. Do not also show the changed text, a diff, or instructions for the user to apply it: Glade applies the edits and the user can undo them. If the request is only a question, answer it without edit blocks.`;

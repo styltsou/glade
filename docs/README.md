@@ -6,15 +6,18 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 
 - **[PRD](./PRD.md)** — What Glade is, the file-first pivot, features and scope.
 - **[Architecture Overview](./architecture_overview.md)** — How Tauri, Rust and React fit together, and how saving keeps files clean.
+- **[File Watching](./file-watching.md)** — Which views refresh after disk changes, editor conflicts, the no-watcher fallback and validation.
+- **[AI and file watching: architecture and review](./ai-and-file-watching-review.md)** — How AI assistance and file watching work, review findings and fixes, and known trade-offs.
 - **[Technical Decisions](./technical_decisions.md)** — Why the stack and patterns were chosen.
 
 ## Project management
 
 - **[Feature Backlog](./feature-backlog.md)** — What's done and what's next.
 - **[Known Issues](./known_issues.md)** — Deferred items.
+- **[AI Feature Progress](./ai-progress.md)** — Implemented AI features, latest checks, remaining work and dated handoffs.
 
 ## Specifications
 
 - **[Note Export](./specs/note-export.md)** — Export to PDF, Markdown and PNG.
-- **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Codex/Linux implementation, setup, inline writing and side-chat UX, architecture and follow-ups.
+- **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Linux agent integrations, setup, inline writing and side chat, architecture and future proposals.
 - Change proposals and specs live in `openspec/` (see `openspec/changes/file-first-folders/` for the pivot).

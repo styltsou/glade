@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { HomeData, Target } from "@/types";
 import * as T from "@/lib/tabs";
 import { relativeTo } from "@/lib/paths";
-import { flushOpenEditors } from "@/lib/fileChanges";
+import { flushOpenEditors, openEditorsFor } from "@/lib/fileChanges";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 import type { StoreState } from "../index";
 import { resetNoteSession } from "./noteSlice";
@@ -27,6 +27,16 @@ export interface WorkspaceSlice {
   uiLoadedFor: string | null;
   /** Last change made to a note by another program (consumed by the editor). */
   externalEvent: { path: string; kind: "modified" | "removed"; seq: number } | null;
+  /** Keep every path in a burst, including changes for the other pane. */
+  externalChanges: Record<string, { path: string; kind: "modified" | "removed"; seq: number }>;
+  /** Invalidates derived views even when the note being shown did not change. */
+  filesVersion: number;
+  /**
+   * Bumped when only other files (images, attachments) change. Local images and link styling
+   * follow it, without rescanning the folder or reloading notes.
+   */
+  assetsVersion: number;
+  assetsChanged: () => void;
   handleExternalChange: (e: { path: string; kind: "modified" | "removed" }) => void;
   /** The open folder was deleted or moved. */
   rootMissing: boolean;
@@ -34,7 +44,7 @@ export interface WorkspaceSlice {
   /** File watching is unavailable; poll the open note instead. */
   pollExternal: boolean;
   setPollExternal: (poll: boolean) => void;
-  refreshTree: () => Promise<void>;
+  refreshTree: (force?: boolean) => Promise<void>;
   /** Restore tree expansion, per-note modes/scroll and the last open note. */
   restoreWorkspaceUi: (root: string) => Promise<void>;
   /** Save them (debounced by the caller). */
@@ -71,7 +81,27 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
   pendingFile: null,
   uiLoadedFor: null,
   externalEvent: null,
-  handleExternalChange: (e) => set({ externalEvent: { ...e, seq: Date.now() } }),
+  externalChanges: {},
+  filesVersion: 0,
+  assetsVersion: 0,
+  assetsChanged: () => set((s) => ({ assetsVersion: s.assetsVersion + 1 })),
+  handleExternalChange: (e) => {
+    const { target } = get();
+    const path = target?.kind === "folder" ? relativeTo(target.path, e.path) ?? e.path : e.path;
+    const editors = openEditorsFor(path);
+    for (const editor of editors) editor.externalChange?.(e.kind);
+    set((s) => {
+      const event = { ...e, seq: s.filesVersion + 1 };
+      const noteCache = { ...s.noteCache };
+      if (!editors.length) delete noteCache[path];
+      return {
+        noteCache,
+        filesVersion: event.seq,
+        externalEvent: event,
+        externalChanges: { ...s.externalChanges, [e.path]: event },
+      };
+    });
+  },
   rootMissing: false,
   setRootMissing: (missing) => set({ rootMissing: missing }),
   pollExternal: false,
@@ -159,11 +189,34 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
     }).catch(() => {});
   },
 
-  refreshTree: async () => {
-    await get().loadVault();
-    get().loadTags();
-    get().loadFolderNotes();
-    get().loadPinned();
+  refreshTree: async (force = false) => {
+    const target = get().target;
+    set((s) => ({
+      filesVersion: s.filesVersion + 1,
+      // Mounted editors own unsaved content; other cached copies can be fetched again on demand.
+      noteCache: Object.fromEntries(Object.entries(s.noteCache).filter(([path]) => openEditorsFor(path).length > 0)),
+    }));
+    // A polling refresh first invalidates backend caches through list_vault.
+    await get().loadVault(force);
+    if (get().target !== target) return;
+    await Promise.all([get().loadTags(), get().loadFolderNotes(), get().loadPinned(), get().loadHome()]);
+    if (get().target !== target || target?.kind !== "folder" || get().vaultError || !get().isVaultLoaded) return;
+    // A folder move can arrive without separate events for the Markdown files below it.
+    // The tree leaves out hidden and ignored folders, so an open note it does not list is
+    // checked on disk before it is called deleted.
+    const unlisted: string[] = [];
+    for (const path of Object.keys(get().noteCache)) {
+      const rel = relativeTo(target.path, path) ?? path;
+      if (path.startsWith("/") && rel === path) continue;
+      if (!get().idToPath[rel]) unlisted.push(rel);
+    }
+    if (!unlisted.length) return;
+    const version = get().filesVersion;
+    const exist = await invoke<boolean[]>("paths_exist", { paths: unlisted }).catch(() => unlisted.map(() => true));
+    if (get().target !== target || get().filesVersion !== version) return;
+    unlisted.forEach((rel, i) => {
+      if (!exist[i]) get().handleExternalChange({ path: `${target.path}/${rel}`, kind: "removed" });
+    });
   },
 
   initWorkspace: async () => {
@@ -193,6 +246,8 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       rootMissing: false,
       pollExternal: false,
       externalEvent: null,
+      externalChanges: {},
+      filesVersion: get().filesVersion + 1,
       uiLoadedFor: null,
       expandedFolders: [],
       noteEditMode: {},
@@ -235,8 +290,10 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
   },
 
   loadHome: async () => {
+    const filesVersion = get().filesVersion;
     try {
       const home = await invoke<HomeData>("get_home_data");
+      if (get().filesVersion !== filesVersion) return;
       set({ home });
     } catch (e) {
       set({ workspaceError: String(e) });

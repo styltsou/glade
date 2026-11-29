@@ -27,6 +27,10 @@ Glade used to own a vault in `~/.glade`. It now opens files where they live:
 - **Per-folder state outside the folder**: Pins, open tabs, scroll and expanded folders live in Glade's config directory (`~/.config/glade/workspaces/<hash>/state.json` on Linux), keyed by a hash of the folder path. `GLADE_CONFIG_DIR` overrides the location (used by tests).
 - **One window per root**: Each window has its own workspace; commands resolve their root from the calling window.
 
+## A note's identity is its path
+
+Glade writes no IDs into notes. Frontmatter IDs would clutter people's files, get duplicated when a file is copied, and break byte-for-byte saves. This follows Obsidian, Foam and file-based Logseq. References (tabs, chats, chat pills, undo records) survive renames because Glade tracks moves instead: its own, through one shared move notification, and other programs' renames, which the file watcher reports as paired moves. Chat references show a note's current title. A reference to a note that is gone stays visible and is marked as missing.
+
 ## Format-preserving saves
 
 Re-serializing a document rewrites formatting the user never touched. Instead:

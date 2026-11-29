@@ -17,7 +17,7 @@ export interface VaultSlice {
   noteCache: Record<string, NoteData>;
   noteScrollPositions: Record<string, number>;
 
-  loadVault: () => Promise<void>;
+  loadVault: (refresh?: boolean) => Promise<void>;
   loadTags: () => Promise<void>;
   clearTags: () => void;
   toggleTagFilter: (tag: string) => void;
@@ -34,6 +34,8 @@ export interface VaultSlice {
 }
 
 import type { StoreState } from "../index";
+
+let latestSearch = 0;
 
 export const buildIdMapping = (
   items: VaultEntry[],
@@ -65,7 +67,8 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   noteCache: {},
   noteScrollPositions: {},
 
-  loadVault: async () => {
+  loadVault: async (refresh = false) => {
+    const { target, filesVersion } = get();
     // Only the first load shows skeletons; refreshes (file watcher, renames,
     // moves) update in place instead of flashing the tree.
     // (Keyed on "loaded", not on "no entries": an empty folder is loaded too.)
@@ -73,10 +76,14 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
     else set({ vaultError: null });
 
     try {
-      const entries = await invoke<VaultEntry[]>("list_vault");
+      const entries = refresh
+        ? await invoke<VaultEntry[]>("list_vault", { refresh: true })
+        : await invoke<VaultEntry[]>("list_vault");
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       const idToPath = buildIdMapping(entries);
       set({ entries, idToPath, isVaultLoading: false, isVaultLoaded: true });
     } catch (e) {
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       set({
         vaultError: String(e),
         isVaultLoading: false,
@@ -86,8 +93,10 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   },
 
   loadTags: async () => {
+    const { target, filesVersion } = get();
     try {
       const tags = await invoke<TagCount[]>("list_tags");
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       const { activeTagFilters } = get();
 
       // Prune active filters: remove any filter that no longer exists in the global tags list
@@ -106,6 +115,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
         set({ tags });
       }
     } catch (e) {
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       set({ vaultError: String(e) });
     }
   },
@@ -151,6 +161,8 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   },
 
   searchNotes: async (query: string, titleOnly: boolean = false) => {
+    const request = ++latestSearch;
+    const { target, filesVersion } = get();
     if (!query.trim()) {
       set({ searchResults: [] });
       return;
@@ -160,13 +172,16 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
         query,
         titleOnly,
       });
+      if (request !== latestSearch || get().target !== target || get().filesVersion !== filesVersion) return;
       set({ searchResults: results });
     } catch (e) {
+      if (request !== latestSearch || get().target !== target || get().filesVersion !== filesVersion) return;
       set({ vaultError: String(e) });
     }
   },
 
   clearSearch: () => {
+    latestSearch++;
     set({ searchResults: [] });
   },
 
@@ -175,11 +190,12 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   },
 
   prefetchNote: async (path: string) => {
-    const { noteCache } = get();
+    const { noteCache, target, filesVersion } = get();
     if (noteCache[path]) return;
 
     try {
       const note = await invoke<NoteData>("read_note", { path });
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       set((state: StoreState) => ({
         noteCache: { ...state.noteCache, [path]: note },
       }));

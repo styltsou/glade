@@ -10,6 +10,20 @@ import { initialTabs, openToTheSide } from "@/lib/tabs";
 import type { NoteData } from "@/types";
 
 const initial = useStore.getState();
+
+it("reruns an open full-text search after filesystem changes", async () => {
+  const searchNotes = vi.fn(async () => {});
+  useStore.setState({ target: { kind: "folder", path: "/notes" }, searchNotes });
+  await act(async () => root.render(<CommandPalette />));
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyK", key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+  await act(async () => typeRaw("changed content"));
+  await vi.waitFor(() => expect(searchNotes).toHaveBeenCalledWith("changed content"));
+  searchNotes.mockClear();
+  await act(async () => useStore.setState((s) => ({ filesVersion: s.filesVersion + 1 })));
+  await vi.waitFor(() => expect(searchNotes).toHaveBeenCalledWith("changed content"));
+});
 let host: HTMLDivElement;
 let root: Root;
 

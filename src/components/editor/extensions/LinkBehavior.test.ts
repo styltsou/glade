@@ -1,0 +1,52 @@
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useStore } from "@/store";
+import { classifyLinks, type LinkInfo } from "@/lib/openLink";
+import { LinkBehavior } from "./LinkBehavior";
+import { PaneNote } from "./PaneNote";
+
+vi.mock("@/lib/openLink", () => ({ classifyLinks: vi.fn(), openLink: vi.fn() }));
+const initial = useStore.getState();
+let editor: Editor;
+let sequence = 0;
+const info = (kind: LinkInfo["kind"]): LinkInfo[] => [{ href: "target.md", kind, abs: "/notes/target.md", rel: "target.md" }];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(classifyLinks).mockReset();
+  useStore.setState(initial, true);
+  editor = new Editor({ extensions: [StarterKit, PaneNote, LinkBehavior], content: '<p><a href="target.md">Target</a></p>' });
+  (editor.storage as unknown as { paneNote: { path: string } }).paneNote.path = `/notes/from-${++sequence}.md`;
+});
+afterEach(() => {
+  editor.destroy();
+  vi.useRealTimers();
+  useStore.setState(initial, true);
+});
+
+it("rechecks a link when its target is created or deleted without editing the source note", async () => {
+  vi.mocked(classifyLinks).mockResolvedValue(info("missing"));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(editor.view.dom.querySelector(".link-missing")).not.toBeNull();
+  vi.mocked(classifyLinks).mockResolvedValue(info("inside"));
+  useStore.setState((s) => ({ filesVersion: s.filesVersion + 1 }));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(editor.view.dom.querySelector(".link-missing")).toBeNull();
+  vi.mocked(classifyLinks).mockResolvedValue(info("missing"));
+  useStore.setState((s) => ({ filesVersion: s.filesVersion + 1 }));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(editor.view.dom.querySelector(".link-missing")).not.toBeNull();
+});
+
+it("ignores a link check that finishes after the filesystem changes again", async () => {
+  let finish!: (value: LinkInfo[]) => void;
+  vi.mocked(classifyLinks).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await vi.advanceTimersByTimeAsync(250);
+  vi.mocked(classifyLinks).mockResolvedValue(info("inside"));
+  useStore.setState((s) => ({ filesVersion: s.filesVersion + 1 }));
+  await vi.advanceTimersByTimeAsync(250);
+  finish(info("missing"));
+  await Promise.resolve();
+  expect(editor.view.dom.querySelector(".link-missing")).toBeNull();
+});

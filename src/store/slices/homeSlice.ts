@@ -29,8 +29,10 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
   currentFolder: null,
 
   loadPinned: async () => {
+    const { target, filesVersion } = get();
     try {
       const pinnedNotes = await invoke<NoteCard[]>("get_pinned_notes");
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       set({ pinnedNotes });
       
       // Sync pinnedNotePaths with actual pinned notes from disk
@@ -42,14 +44,17 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
   },
 
   loadFolderNotes: async (path) => {
+    const { target, filesVersion, currentFolder } = get();
     try {
       const folderPath = path === undefined ? get().currentFolder : path;
       if (get().folderNotes.length === 0) set({ isFolderNotesLoading: true });
       const folderNotes = await invoke<NoteCard[]>("get_notes_in_folder", { 
         folder: folderPath || null 
       });
+      if (get().target !== target || get().filesVersion !== filesVersion || get().currentFolder !== currentFolder) return;
       set({ folderNotes, isFolderNotesLoading: false });
     } catch (e) {
+      if (get().target !== target || get().filesVersion !== filesVersion || get().currentFolder !== currentFolder) return;
       console.error("Failed to load folder notes:", e);
       set({ isFolderNotesLoading: false });
     }

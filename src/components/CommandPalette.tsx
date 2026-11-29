@@ -440,6 +440,7 @@ export function CommandPalette() {
   const rootPath = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const searchResults = useStore((s) => s.searchResults);
   const searchNotes = useStore((s) => s.searchNotes);
+  const filesVersion = useStore((s) => s.filesVersion);
   const clearSearch = useStore((s) => s.clearSearch);
   const openNote = useStore((s) => s.openNote);
 
@@ -546,7 +547,7 @@ export function CommandPalette() {
     const q = parseTagQuery(query).rest;
     const timer = setTimeout(() => (q.length >= 3 ? searchNotes(q) : clearSearch()), 120);
     return () => clearTimeout(timer);
-  }, [open, mode, query, searchNotes, clearSearch]);
+  }, [open, mode, query, searchNotes, clearSearch, filesVersion]);
 
   const tagQuery = useMemo(() => parseTagQuery(query), [query]);
   const allTags = useStore((s) => s.tags);

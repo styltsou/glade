@@ -18,6 +18,8 @@ export interface OpenEditor {
 	/** Returns how to undo it, for when the write fails. */
 	markSaved(content: string): () => void;
 	follow(path: string): void;
+	/** Block autosave immediately when a disk event conflicts with local edits. */
+	externalChange?(kind: "modified" | "removed"): void;
 }
 
 interface WaitingSave {
@@ -46,6 +48,10 @@ export function relocatePath(path: string, from: string, to: string): string {
 export function registerEditor(editor: OpenEditor): () => void {
 	editors.add(editor);
 	return () => void editors.delete(editor);
+}
+
+export function openEditorsFor(path: string): OpenEditor[] {
+	return [...editors].filter((editor) => editor.path() === path);
 }
 
 function write(path: string, run: (path: string) => Promise<void>): Promise<void> {
@@ -125,15 +131,20 @@ interface FileChange<Note> {
 	read: (path: string) => Promise<Note>;
 	/** Update the app's state, in one synchronous step. */
 	commit: (to: string | null, notes: Map<string, Note>) => void;
+	/**
+	 * Another program already moved the files. Nothing is saved first: that would write
+	 * the old path back. Editors keep what they hold and save it at the new path.
+	 */
+	alreadyMoved?: boolean;
 }
 
 /** Resolves to where the scope is now; rejects if nothing could be changed. */
 export function changeFiles<Note extends { body: string }>(change: FileChange<Note>): Promise<string | null> {
-	const { scope, apply, save, read, commit } = change;
+	const { scope, apply, save, read, commit, alreadyMoved } = change;
 
 	async function run(): Promise<string | null> {
 		for (;;) {
-			await flush(scope, save);
+			if (!alreadyMoved) await flush(scope, save);
 			const to = await apply();
 			const moved = scope !== null && to !== null && to !== scope;
 			const pathNow = (path: string) => (moved ? relocatePath(path, scope, to) : path);

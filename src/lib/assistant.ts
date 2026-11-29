@@ -80,7 +80,8 @@ export function askAI(editor: Editor): void {
 }
 
 export interface AssistantEvent {
-  kind: "text" | "activity";
+  /** `title` is a name the agent gave the session, when it does. */
+  kind: "text" | "activity" | "title";
   text: string;
 }
 
@@ -128,8 +129,10 @@ export function stopAssistant(id: string): Promise<void> {
 }
 
 /** Explicit content snapshots, never paths that the agent must open itself. */
-export function contextFor(snapshot: AssistantSnapshot): { note: string; content: string; selectedPassage: string } {
-  return { note: snapshot.title, content: snapshot.content, selectedPassage: snapshot.selected };
+export function contextFor(snapshot: AssistantSnapshot): { note: string; path?: string; content: string; selectedPassage: string } {
+  // Paths let the agent name files and folders to rename; attached files have none in the notes folder.
+  const path = snapshot.path.startsWith("attachment:") ? undefined : snapshot.path;
+  return { note: snapshot.title, ...(path ? { path } : {}), content: snapshot.content, selectedPassage: snapshot.selected };
 }
 
 export function proposalIsCurrent(base: AssistantSnapshot, current: AssistantSnapshot): boolean {

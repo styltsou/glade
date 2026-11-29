@@ -93,8 +93,10 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
 
     fetchNote: async (path) => {
       if (get().noteCache[path]) return;
+      const { target, filesVersion } = get();
       try {
         const note = await invoke<NoteData>("read_note", { path });
+        if (get().target !== target || get().filesVersion !== filesVersion) return;
         set((s: StoreState) => ({ noteCache: { ...s.noteCache, [path]: note } }));
       } catch {
         // The pane shows an empty state until the file is readable.

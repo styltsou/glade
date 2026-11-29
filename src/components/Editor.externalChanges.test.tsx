@@ -134,3 +134,76 @@ describe("closing a file moved outside Glade", () => {
     expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
   });
 });
+
+describe("refreshing open notes after disk changes", () => {
+  it("updates the open body, title, tags and properties without reopening the note", async () => {
+    await openFile();
+    const updated = { ...note(path), title: "New title", body: "# New title\n\nChanged on disk", tags: ["updated"], properties: { status: "changed" } };
+    invoke.mockImplementation(async (command: string) => command === "read_note" ? updated : []);
+    await act(async () => { useStore.getState().handleExternalChange({ path, kind: "modified" }); });
+    expect(host.textContent).toContain("Changed on disk");
+    expect(host.textContent).not.toContain("Original content");
+    expect(useStore.getState().noteCache[path]).toMatchObject(updated);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith("write_note", expect.anything());
+  });
+
+  it("updates both panes when their events arrive in one batch", async () => {
+    await openFile();
+    const other = "/notes/other.md";
+    await act(async () => { await useStore.getState().openNote(other, "side"); });
+    invoke.mockImplementation(async (command: string, args: { path: string }) => command === "read_note"
+      ? { ...note(args.path), body: args.path === path ? "Updated first pane" : "Updated second pane" }
+      : []);
+    await act(async () => {
+      useStore.getState().handleExternalChange({ path, kind: "modified" });
+      useStore.getState().handleExternalChange({ path: other, kind: "modified" });
+    });
+    expect(host.textContent).toContain("Updated first pane");
+    expect(host.textContent).toContain("Updated second pane");
+  });
+
+  it("keeps unsaved content and blocks saves immediately when disk changes", async () => {
+    await openFile();
+    await act(async () => { editor.commands.insertContent("My unsaved edit "); });
+    invoke.mockClear();
+    await act(async () => {
+      useStore.getState().handleExternalChange({ path, kind: "modified" });
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(host.textContent).toContain("My unsaved edit");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("changed on disk");
+    expect(invoke).not.toHaveBeenCalledWith("write_note", expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith("read_note", expect.anything());
+  });
+
+  it("protects typing that happens while a reload is in flight, then loads theirs on request", async () => {
+    await openFile();
+    const updated = { ...note(path), body: "Changed on disk" };
+    let finish!: (value: typeof updated) => void;
+    invoke.mockImplementation(async (command: string) => command === "read_note" ? updated : []);
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { useStore.getState().handleExternalChange({ path, kind: "modified" }); });
+    await act(async () => { editor.commands.insertContent("Typed during reload "); });
+    await act(async () => { finish(updated); });
+    expect(host.textContent).toContain("Typed during reload");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("changed on disk");
+    const load = [...host.querySelectorAll("button")].find((button) => button.textContent === "Load theirs");
+    await act(async () => { load!.click(); });
+    expect(host.textContent).toContain("Changed on disk");
+    expect(host.textContent).not.toContain("Typed during reload");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith("write_note", expect.anything());
+  });
+
+  it("does not report a conflict when typing overlaps an unrelated file's refresh", async () => {
+    await openFile();
+    let finish!: (value: ReturnType<typeof note>) => void;
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { useStore.getState().handleExternalChange({ path: "/notes/other.md", kind: "modified" }); });
+    await act(async () => { editor.commands.insertContent("Typing in this note "); });
+    await act(async () => { finish(note(path)); });
+    expect(host.textContent).toContain("Typing in this note");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+});

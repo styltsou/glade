@@ -619,6 +619,12 @@ pub(crate) fn normalize_update(update: &serde_json::Value) -> Option<AssistantEv
             kind: "activity",
             text: "Working…".into(),
         }),
+        // Agents that name their sessions (OpenCode, for one) send the name here.
+        "session_info_update" => update["title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map(|title| AssistantEvent { kind: "title", text: title.chars().take(120).collect() }),
         _ => None,
     }
 }
@@ -964,7 +970,7 @@ mod tests {
             {
                 let started = std::time::Instant::now();
                 move |event: AssistantEvent| {
-                    if event.kind == "activity" || sink.lock().unwrap().iter().all(|e: &AssistantEvent| e.kind != "text") {
+                    if event.kind != "text" || sink.lock().unwrap().iter().all(|e: &AssistantEvent| e.kind != "text") {
                         println!("{:>6.1}s {} {:?}", started.elapsed().as_secs_f32(), event.kind, event.text);
                     }
                     sink.lock().unwrap().push(event);
@@ -1040,7 +1046,12 @@ mod tests {
         println!("ready after {:.1}s", started.elapsed().as_secs_f32());
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut stops = Vec::new();
-        for (label, message) in [("first", "Reply with exactly: one."), ("follow-up", "Now reply with exactly: two.")] {
+        let messages = if std::env::var_os("GLADE_LIVE_REALISTIC").is_some() {
+            [("first", "Give me three short tips for writing better meeting notes."), ("follow-up", "Make the second tip more concrete.")]
+        } else {
+            [("first", "Reply with exactly: one."), ("follow-up", "Now reply with exactly: two.")]
+        };
+        for (label, message) in messages {
             let (reply, answer) = tokio::sync::oneshot::channel();
             let text = Arc::new(Mutex::new(String::new()));
             let sink = text.clone();
@@ -1048,6 +1059,9 @@ mod tests {
             let first_text = Arc::new(Mutex::new(None::<f32>));
             let first = first_text.clone();
             let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+                if event.kind == "title" {
+                    println!("  title event: {:?}", event.text);
+                }
                 if event.kind == "text" {
                     first.lock().unwrap().get_or_insert(turn_started.elapsed().as_secs_f32());
                     sink.lock().unwrap().push_str(&event.text);
@@ -1061,6 +1075,8 @@ mod tests {
             let result = runtime.block_on(answer).unwrap();
             println!("{label}: first text {:?}s, done {:.1}s, {result:?}, {:?}", first_text.lock().unwrap(), turn_started.elapsed().as_secs_f32(), text.lock().unwrap());
         }
+        // Titles can arrive just after an answer.
+        std::thread::sleep(Duration::from_secs(8));
     }
 
     #[test]

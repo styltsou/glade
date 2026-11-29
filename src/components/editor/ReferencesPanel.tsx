@@ -17,6 +17,10 @@ interface NoteRef {
 /** The notes a command returns for `path`: none until it answers, or when it can't. */
 function useNotes(command: string, path: string | undefined, version: unknown): NoteRef[] {
   const inFolder = useStore((s) => s.target?.kind === "folder");
+  const root = useStore((s) => s.target?.path);
+  const filesVersion = useStore((s) => s.filesVersion);
+  // Glade's own saves (a link added in the other pane) do not bump filesVersion.
+  const savedVersion = useStore((s) => s.savedVersion);
   const [notes, setNotes] = useState<NoteRef[]>([]);
 
   useEffect(() => {
@@ -35,7 +39,7 @@ function useNotes(command: string, path: string | undefined, version: unknown): 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [command, path, inFolder, version]);
+  }, [command, path, inFolder, root, version, filesVersion, savedVersion]);
 
   return notes;
 }

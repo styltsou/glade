@@ -149,19 +149,35 @@ function App() {
   // The backend routes opens (CLI, file manager, Home) to this window.
   useEffect(() => {
     let treeTimer: ReturnType<typeof setTimeout> | null = null;
+    const changes: { path: string; kind: "modified" | "removed" }[] = [];
+    let changesTimer: ReturnType<typeof setTimeout> | null = null;
     const unlisten = [
       listen<Target>("workspace-changed", (e) => applyTarget(e.payload)),
+      // A note or folder renamed by another program (a terminal, the file manager, git).
+      listen<{ from: string; to: string }>("external-move", (e) => {
+        void useStore.getState().followExternalMove(e.payload.from, e.payload.to);
+      }),
+      // A burst (a git checkout, a sync) arrives as one event per file. Applying them together
+      // means one render and one round of reloads instead of one per file.
       listen<{ path: string; kind: "modified" | "removed" }>("external-change", (e) => {
-        useStore.getState().handleExternalChange(e.payload);
+        changes.push(e.payload);
+        changesTimer ??= setTimeout(() => {
+          changesTimer = null;
+          const batch = changes.splice(0);
+          for (const change of batch) useStore.getState().handleExternalChange(change);
+        }, 30);
       }),
       listen("tree-changed", () => {
         if (treeTimer) clearTimeout(treeTimer);
         treeTimer = setTimeout(() => useStore.getState().refreshTree(), 200);
       }),
+      // Only images or other non-note files changed: no rescan.
+      listen("assets-changed", () => useStore.getState().assetsChanged()),
       listen("root-removed", () => useStore.getState().setRootMissing(true)),
       listen("watch-unavailable", () => {
+        if (useStore.getState().pollExternal) return;
         useStore.getState().setPollExternal(true);
-        toast("Can't watch this folder for changes; checking the open note instead.");
+        toast("Can't watch this folder for changes. Glade checks for them when you come back to it.");
       }),
       listen<string>("show-file", (e) => {
         const root = useStore.getState().target;
@@ -172,6 +188,7 @@ function App() {
     ];
     return () => {
       if (treeTimer) clearTimeout(treeTimer);
+      if (changesTimer) clearTimeout(changesTimer);
       unlisten.forEach((p) => p.then((fn) => fn()));
     };
   }, [applyTarget, selectNote]);
@@ -202,12 +219,20 @@ function App() {
     };
   }, [rootKind, rootPathForUi]);
 
-  // Fallback when the OS watcher can't be used: poll the open note.
+  // Fallback when the OS watcher can't be used. No polling: Glade checks once each time its window
+  // is focused or shown again, which is when changes made elsewhere can matter.
   const pollExternal = useStore((state) => state.pollExternal);
   useEffect(() => {
     if (!pollExternal) return;
-    const timer = setInterval(async () => {
+    let checking = false;
+    const check = async () => {
+      if (checking || document.visibilityState === "hidden") return;
+      checking = true;
+      try { await checkForChanges(); } finally { checking = false; }
+    };
+    const checkForChanges = async () => {
       const { activeNote: note, target: t } = useStore.getState();
+      if (t?.kind === "folder") void useStore.getState().refreshTree(true);
       if (!note) return;
       try {
         const state = await invoke<string>("check_external", { path: note.path });
@@ -217,8 +242,13 @@ function App() {
       } catch {
         // ignore
       }
-    }, 2000);
-    return () => clearInterval(timer);
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, [pollExternal]);
 
   useImageDrop(!showWelcome);

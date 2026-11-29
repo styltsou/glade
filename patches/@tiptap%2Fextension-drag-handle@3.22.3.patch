@@ -1,8 +1,58 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 123e40d63bca06f42e7873261864227330926149..1e72129b71784e9409700ea15df27f6cf2a0703c 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -739,18 +739,28 @@ var DragHandlePlugin = ({
+@@ -205,7 +205,7 @@
+     return null;
+   }
+   const posInfo = view.posAtCoords({ left: coords.x, top: coords.y });
+-  if (!posInfo) {
++  if (!posInfo || posInfo.inside < 0) {
+     return null;
+   }
+   const { doc } = view.state;
+@@ -322,6 +322,9 @@
+   const topRect = firstBlock.getBoundingClientRect();
+   const botRect = lastBlock.getBoundingClientRect();
+   if (!isValidRect(topRect) || !isValidRect(botRect)) {
++    return null;
++  }
++  if (y < topRect.top || y >= botRect.bottom) {
+     return null;
+   }
+   const clampedY = Math.min(Math.max(topRect.top + inset, y), botRect.bottom - inset);
+@@ -604,6 +607,18 @@
+     }
+     element.style.visibility = "hidden";
+     element.style.pointerEvents = "none";
++  }
++  function resetHoverTarget() {
++    if (rafId !== null) {
++      cancelAnimationFrame(rafId);
++      rafId = null;
++    }
++    pendingMouseCoords = null;
++    hideHandle();
++    currentNode = null;
++    currentNodePos = -1;
++    currentNodeRelPos = null;
++    onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
+   }
+   function showHandle() {
+     if (!element) {
+@@ -684,11 +699,8 @@
+             locked = isLocked;
+           }
+           if (hideDragHandle) {
+-            hideHandle();
+             locked = false;
+-            currentNode = null;
+-            currentNodePos = -1;
+-            onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++            resetHoverTarget();
+             return value;
+           }
+           if (tr.docChanged && currentNodePos !== -1 && element) {
+@@ -739,18 +751,28 @@
                return;
              }
              let domNode = view.nodeDOM(currentNodePos);
@@ -37,11 +87,102 @@ index 123e40d63bca06f42e7873261864227330926149..1e72129b71784e9409700ea15df27f6c
              currentNodeRelPos = getRelativePos(view.state, currentNodePos);
              onNodeChange == null ? void 0 : onNodeChange({ editor, node: currentNode, pos: currentNodePos });
              repositionDragHandle(domNode);
+@@ -778,10 +800,7 @@
+               return false;
+             }
+             if (view.hasFocus()) {
+-              hideHandle();
+-              currentNode = null;
+-              currentNodePos = -1;
+-              onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++              resetHoverTarget();
+               return false;
+             }
+             return false;
+@@ -791,10 +810,7 @@
+               return false;
+             }
+             if (e.target && !wrapper.contains(e.relatedTarget)) {
+-              hideHandle();
+-              currentNode = null;
+-              currentNodePos = -1;
+-              onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++              resetHoverTarget();
+             }
+             return false;
+           },
+@@ -808,7 +824,7 @@
+             }
+             rafId = requestAnimationFrame(() => {
+               rafId = null;
+-              if (!pendingMouseCoords) {
++              if (!pendingMouseCoords || locked) {
+                 return;
+               }
+               const { x, y } = pendingMouseCoords;
+@@ -821,6 +837,7 @@
+                 nestedOptions
+               });
+               if (!nodeData.resultElement) {
++                resetHoverTarget();
+                 return;
+               }
+               let domNode = nodeData.resultElement;
 diff --git a/dist/index.js b/dist/index.js
-index d50c956280b83ae3e0ad2cea93a6caf5af073ac3..68b11f64bf86dbd4bec7c624f8cf8060e9a9fec0 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -711,18 +711,28 @@ var DragHandlePlugin = ({
+@@ -177,7 +177,7 @@
+     return null;
+   }
+   const posInfo = view.posAtCoords({ left: coords.x, top: coords.y });
+-  if (!posInfo) {
++  if (!posInfo || posInfo.inside < 0) {
+     return null;
+   }
+   const { doc } = view.state;
+@@ -294,6 +294,9 @@
+   const topRect = firstBlock.getBoundingClientRect();
+   const botRect = lastBlock.getBoundingClientRect();
+   if (!isValidRect(topRect) || !isValidRect(botRect)) {
++    return null;
++  }
++  if (y < topRect.top || y >= botRect.bottom) {
+     return null;
+   }
+   const clampedY = Math.min(Math.max(topRect.top + inset, y), botRect.bottom - inset);
+@@ -576,6 +579,18 @@
+     }
+     element.style.visibility = "hidden";
+     element.style.pointerEvents = "none";
++  }
++  function resetHoverTarget() {
++    if (rafId !== null) {
++      cancelAnimationFrame(rafId);
++      rafId = null;
++    }
++    pendingMouseCoords = null;
++    hideHandle();
++    currentNode = null;
++    currentNodePos = -1;
++    currentNodeRelPos = null;
++    onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
+   }
+   function showHandle() {
+     if (!element) {
+@@ -656,11 +671,8 @@
+             locked = isLocked;
+           }
+           if (hideDragHandle) {
+-            hideHandle();
+             locked = false;
+-            currentNode = null;
+-            currentNodePos = -1;
+-            onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++            resetHoverTarget();
+             return value;
+           }
+           if (tr.docChanged && currentNodePos !== -1 && element) {
+@@ -711,18 +723,28 @@
                return;
              }
              let domNode = view.nodeDOM(currentNodePos);
@@ -76,11 +217,87 @@ index d50c956280b83ae3e0ad2cea93a6caf5af073ac3..68b11f64bf86dbd4bec7c624f8cf8060
              currentNodeRelPos = getRelativePos(view.state, currentNodePos);
              onNodeChange == null ? void 0 : onNodeChange({ editor, node: currentNode, pos: currentNodePos });
              repositionDragHandle(domNode);
+@@ -750,10 +772,7 @@
+               return false;
+             }
+             if (view.hasFocus()) {
+-              hideHandle();
+-              currentNode = null;
+-              currentNodePos = -1;
+-              onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++              resetHoverTarget();
+               return false;
+             }
+             return false;
+@@ -763,10 +782,7 @@
+               return false;
+             }
+             if (e.target && !wrapper.contains(e.relatedTarget)) {
+-              hideHandle();
+-              currentNode = null;
+-              currentNodePos = -1;
+-              onNodeChange == null ? void 0 : onNodeChange({ editor, node: null, pos: -1 });
++              resetHoverTarget();
+             }
+             return false;
+           },
+@@ -780,7 +796,7 @@
+             }
+             rafId = requestAnimationFrame(() => {
+               rafId = null;
+-              if (!pendingMouseCoords) {
++              if (!pendingMouseCoords || locked) {
+                 return;
+               }
+               const { x, y } = pendingMouseCoords;
+@@ -793,6 +809,7 @@
+                 nestedOptions
+               });
+               if (!nodeData.resultElement) {
++                resetHoverTarget();
+                 return;
+               }
+               let domNode = nodeData.resultElement;
 diff --git a/src/drag-handle-plugin.ts b/src/drag-handle-plugin.ts
-index 24f491aa3f63fc66e5fa0e85503bc8c3e644e746..98f511270911653cba8e8087a7d77d4236c3f4b7 100644
 --- a/src/drag-handle-plugin.ts
 +++ b/src/drag-handle-plugin.ts
-@@ -292,7 +292,12 @@ export const DragHandlePlugin = ({
+@@ -99,6 +99,20 @@
+     element.style.pointerEvents = 'none'
+   }
+ 
++  // A hidden target must not be restored by an already queued mousemove.
++  function resetHoverTarget() {
++    if (rafId !== null) {
++      cancelAnimationFrame(rafId)
++      rafId = null
++    }
++    pendingMouseCoords = null
++    hideHandle()
++    currentNode = null
++    currentNodePos = -1
++    currentNodeRelPos = null
++    onNodeChange?.({ editor, node: null, pos: -1 })
++  }
++
+   function showHandle() {
+     if (!element) {
+       return
+@@ -200,13 +214,8 @@
+           }
+ 
+           if (hideDragHandle) {
+-            hideHandle()
+-
+             locked = false
+-            currentNode = null
+-            currentNodePos = -1
+-
+-            onNodeChange?.({ editor, node: null, pos: -1 })
++            resetHoverTarget()
+ 
+             return value
+           }
+@@ -292,7 +301,12 @@
  
              // Since old element could have been wrapped, we need to find
              // the outer node and take its position and node data.
@@ -94,7 +311,7 @@ index 24f491aa3f63fc66e5fa0e85503bc8c3e644e746..98f511270911653cba8e8087a7d77d42
  
              // Skip if domNode is editor dom.
              if (domNode === view.dom) {
-@@ -304,12 +309,19 @@ export const DragHandlePlugin = ({
+@@ -304,12 +318,19 @@
                return
              }
  
@@ -120,3 +337,74 @@ index 24f491aa3f63fc66e5fa0e85503bc8c3e644e746..98f511270911653cba8e8087a7d77d42
  
              // Memorize relative position to retrieve absolute position in case of collaboration
              currentNodeRelPos = getRelativePos(view.state, currentNodePos)
+@@ -346,10 +367,7 @@
+             }
+ 
+             if (view.hasFocus()) {
+-              hideHandle()
+-              currentNode = null
+-              currentNodePos = -1
+-              onNodeChange?.({ editor, node: null, pos: -1 })
++              resetHoverTarget()
+ 
+               // We want to still continue with other keydown events.
+               return false
+@@ -365,12 +383,7 @@
+ 
+             // If e.target is not inside the wrapper, hide.
+             if (e.target && !wrapper.contains(e.relatedTarget as HTMLElement)) {
+-              hideHandle()
+-
+-              currentNode = null
+-              currentNodePos = -1
+-
+-              onNodeChange?.({ editor, node: null, pos: -1 })
++              resetHoverTarget()
+             }
+ 
+             return false
+@@ -392,7 +405,7 @@
+             rafId = requestAnimationFrame(() => {
+               rafId = null
+ 
+-              if (!pendingMouseCoords) {
++              if (!pendingMouseCoords || locked) {
+                 return
+               }
+ 
+@@ -409,6 +422,7 @@
+ 
+               // Skip if there is no node next to coords
+               if (!nodeData.resultElement) {
++                resetHoverTarget()
+                 return
+               }
+ 
+diff --git a/src/helpers/findNextElementFromCursor.ts b/src/helpers/findNextElementFromCursor.ts
+--- a/src/helpers/findNextElementFromCursor.ts
++++ b/src/helpers/findNextElementFromCursor.ts
+@@ -66,6 +66,11 @@
+     return null
+   }
+ 
++  // Blank padding outside the document rows has no hovered block.
++  if (y < topRect.top || y >= botRect.bottom) {
++    return null
++  }
++
+   const clampedY = Math.min(Math.max(topRect.top + inset, y), botRect.bottom - inset)
+ 
+   const epsilon = 0.5
+diff --git a/src/helpers/findBestDragTarget.ts b/src/helpers/findBestDragTarget.ts
+--- a/src/helpers/findBestDragTarget.ts
++++ b/src/helpers/findBestDragTarget.ts
+@@ -55,7 +55,8 @@
+   // ProseMirror expects { left, top } format for coordinates
+   const posInfo = view.posAtCoords({ left: coords.x, top: coords.y })
+ 
+-  if (!posInfo) {
++  // Editor background has no hovered node, even if the nearest caret is in a list item.
++  if (!posInfo || posInfo.inside < 0) {
+     return null
+   }
+ 

@@ -142,3 +142,53 @@ describe("opening another root", () => {
     expect(invoke).not.toHaveBeenCalledWith("discard_empty_note", expect.anything());
   });
 });
+
+describe("disk cache refresh", () => {
+  it("evicts changed background notes but retains the mounted editor's source for conflict handling", () => {
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, noteCache: { "open.md": note("open.md"), "background.md": note("background.md") } });
+    mountEditor("open.md");
+    useStore.getState().handleExternalChange({ path: "/notes/open.md", kind: "modified" });
+    useStore.getState().handleExternalChange({ path: "/notes/background.md", kind: "modified" });
+    expect(useStore.getState().noteCache["open.md"]).toBeDefined();
+    expect(useStore.getState().noteCache["background.md"]).toBeUndefined();
+    expect(Object.keys(useStore.getState().externalChanges)).toEqual(["/notes/open.md", "/notes/background.md"]);
+  });
+
+  it("refreshes tree, tags, folder cards and pins and expires cached background content", async () => {
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, noteCache: { "background.md": note("background.md") } });
+    await useStore.getState().refreshTree(true);
+    expect(useStore.getState().noteCache).toEqual({});
+    expect(invoke).toHaveBeenCalledWith("list_vault", { refresh: true });
+    for (const command of ["list_tags", "get_notes_in_folder", "get_pinned_notes"]) {
+      expect(invoke.mock.calls.some(([name]) => name === command)).toBe(true);
+    }
+  });
+
+  it("does not let a preview fetch revive stale content after a disk event", async () => {
+    useStore.setState({ target: { kind: "folder", path: "/notes" } });
+    let finish!: (value: ReturnType<typeof note>) => void;
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const fetching = useStore.getState().prefetchNote("a.md");
+    useStore.getState().handleExternalChange({ path: "/notes/a.md", kind: "modified" });
+    finish(note("a.md"));
+    await fetching;
+    expect(useStore.getState().noteCache["a.md"]).toBeUndefined();
+  });
+
+  it("does not restore old search results after a newer search or disk change", async () => {
+    const pending: ((value: ReturnType<typeof note>[]) => void)[] = [];
+    invoke.mockImplementation(() => new Promise((resolve) => { pending.push(resolve); }));
+    const old = useStore.getState().searchNotes("old");
+    const recent = useStore.getState().searchNotes("recent");
+    pending[1]([note("recent.md")]);
+    await recent;
+    pending[0]([note("old.md")]);
+    await old;
+    expect(useStore.getState().searchResults[0].path).toBe("recent.md");
+    const beforeDiskChange = useStore.getState().searchNotes("old");
+    useStore.getState().handleExternalChange({ path: "/notes/a.md", kind: "modified" });
+    pending[2]([note("old.md")]);
+    await beforeDiskChange;
+    expect(useStore.getState().searchResults[0].path).toBe("recent.md");
+  });
+});

@@ -9,12 +9,22 @@ import { Row, Section } from "@/components/SettingsParts";
 import type { AssistantStatus } from "@/lib/assistant";
 import { AGENT_NAMES, AGENTS_CHANGED, MODEL_HINTS, describeAgent, type AgentInfo, type AssistantConfig } from "@/lib/assistantAgents";
 import { AgentList } from "@/components/assistant/AgentList";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import { useAssistant } from "@/store/assistant";
+import type { ApprovalKind } from "@/lib/assistantEdits";
 
 type Check = { state: "idle" } | { state: "checking" } | { state: "ok" } | { state: "failed"; message: string };
 
 const EMPTY: AssistantConfig = { agent: "codex", executable: "", model: "" };
 
+const ALLOWED_LABELS: Record<ApprovalKind, string> = {
+  rename: "Renaming files and folders",
+  move: "Moving files and folders",
+  delete: "Deleting files and folders",
+};
+
 export function AssistantSettings() {
+  const alwaysAllowed = useAssistant((s) => s.alwaysAllowed);
   const [config, setConfig] = useState<AssistantConfig>(EMPTY);
   const [saved, setSaved] = useState<AssistantConfig>(EMPTY);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
@@ -48,6 +58,18 @@ export function AssistantSettings() {
       setError(String(cause));
       setConfig(saved);
     }
+  }
+
+  const [cleared, setCleared] = useState(false);
+  async function clearChats() {
+    const yes = await confirmDialog({
+      title: "Delete all chats?",
+      message: "Every saved assistant chat, in every folder, is deleted from this device. This cannot be undone. Your notes are not affected.",
+      confirmLabel: "Delete all chats",
+    });
+    if (!yes) return;
+    try { await useAssistant.getState().clearChats(); setCleared(true); }
+    catch (cause) { setError(String(cause)); }
   }
 
   async function checkConnection() {
@@ -90,6 +112,22 @@ export function AssistantSettings() {
       </Row>
     </Section>
 
+    <Section heading="Changes to files and folders">
+      {alwaysAllowed.length ? alwaysAllowed.map((kind) => (
+        <Row key={kind} label={ALLOWED_LABELS[kind]} hint="Allowed in every chat without asking.">
+          <Button variant="outline" size="sm" onClick={() => useAssistant.getState().revokeAlwaysAllowed(kind)}>Ask again</Button>
+        </Row>
+      )) : (
+        <Row label="Asks first" hint="The assistant asks before it renames, moves or deletes files and folders. Text edits and title changes apply right away, with Undo." />
+      )}
+    </Section>
+
+    <Section heading="Chat history">
+      <Row label="Saved chats" hint={cleared ? "All chats were deleted." : "Kept on this device, per folder. Open them from the history button in the assistant."}>
+        <Button variant="outline" size="sm" onClick={() => void clearChats()}>Clear all…</Button>
+      </Row>
+    </Section>
+
     <Collapsible className="pt-3">
       <CollapsibleTrigger className="group flex items-center gap-1 py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
         <ChevronRight className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-90" />Advanced
@@ -110,6 +148,6 @@ export function AssistantSettings() {
     </Collapsible>
 
     {error && <p role="alert" className="mt-3 text-[12px] text-destructive whitespace-pre-wrap">{error}</p>}
-    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">Text you attach is sent through the agent's own model service and account. Each run gets a private, sandboxed home with only that agent's sign-in, never your notes folder. Notes change only when you keep a draft. Chat history stays on this device.</p>
+    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">Text you attach is sent through the agent's own model service and account. Each run gets a private, sandboxed home with only that agent's sign-in, never your notes folder. Chats are saved on this device only.</p>
   </div>;
 }

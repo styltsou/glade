@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as T from "@/lib/tabs";
+import { registerEditor } from "@/lib/fileChanges";
 
 const invoke = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
@@ -56,6 +57,34 @@ describe("note files", () => {
 		expect(s.expandedFolders).toEqual(["new", "older"]);
 	});
 
+	it("follows a rename another program made, without writing the old path back", async () => {
+		await useStore.getState().openNote("projects/plan.md");
+		useStore.setState({ noteEditMode: { "projects/plan.md": true }, noteScrollPositions: { "projects/plan.md": 480 } });
+		// An open editor with typing not yet saved.
+		const followed: string[] = [];
+		const unregister = registerEditor({
+			path: () => followed[followed.length - 1] ?? "projects/plan.md",
+			content: () => "# Plan\n\nTyped just now",
+			unsaved: () => true,
+			blocked: () => false,
+			markSaved: () => () => {},
+			follow: (to) => followed.push(to),
+		});
+		invoke.mockClear();
+		await useStore.getState().followExternalMove("projects", "work");
+		unregister();
+		const s = useStore.getState();
+		expect(followed).toEqual(["work/plan.md"]);
+		expect(T.activeTab(s.tabsState).path).toBe("work/plan.md");
+		expect(s.activeNote?.path).toBe("work/plan.md");
+		// What was typed stays with the note at its new path.
+		expect(s.activeNote?.body).toBe("# Plan\n\nTyped just now");
+		expect(s.noteEditMode).toEqual({ "work/plan.md": true });
+		expect(s.noteScrollPositions).toEqual({ "work/plan.md": 480 });
+		const writes = invoke.mock.calls.filter(([cmd]) => cmd === "write_note");
+		expect(writes).toEqual([]);
+	});
+
 	it("renaming a note that isn't open leaves the active tab alone", async () => {
 		await useStore.getState().openNote("reading.md");
 		await useStore.getState().renameFile("other.md", "Renamed");
@@ -92,6 +121,27 @@ describe("note files", () => {
 		expect(commands).toContain("set_note_title");
 		expect(commands).not.toContain("name_untitled_note");
 		expect(commands).not.toContain("rename_note_file");
+	});
+
+	it.each(["file", "folder"])("waits for automatic link updates on a chat %s rename", async (kind) => {
+		const base = invoke.getMockImplementation()!;
+		let finishLinks!: () => void;
+		invoke.mockImplementation(async (cmd: string, args: any) => {
+			if (cmd === "preview_link_updates") return { links: 2, files: 1 };
+			if (cmd === "apply_link_updates") return new Promise<void>((resolve) => { finishLinks = resolve; });
+			return base(cmd, args);
+		});
+		vi.mocked(ask).mockClear();
+		const renamed = vi.fn();
+		let finished = false;
+		const action = kind === "file" ? useStore.getState().renameFile : useStore.getState().renameFolder;
+		const pending = action("old", "new", renamed, true).then(() => { finished = true; });
+		await vi.waitFor(() => expect(finishLinks).toBeTypeOf("function"));
+		expect(finished).toBe(false);
+		expect(ask).not.toHaveBeenCalled();
+		finishLinks();
+		await pending;
+		expect(renamed).toHaveBeenCalledWith(kind === "file" ? "Renamed.md" : "new");
 	});
 
 	it("asks before updating links after Rename file", async () => {

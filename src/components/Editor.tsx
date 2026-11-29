@@ -110,7 +110,9 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
   const [conflict, setConflict] = useState<null | { kind: "modified" | "removed" }>(null);
   const conflictRef = useRef(false);
   conflictRef.current = conflict !== null;
-  const externalEvent = useStore((state) => state.externalEvent);
+  const externalPath = isAbsolutePath(path) ? path : `${target?.path ?? ""}/${path}`;
+  const externalEvent = useStore((state) => state.externalChanges[externalPath]);
+  const filesVersion = useStore((state) => state.filesVersion);
   const reloadNote = useStore((state) => state.reloadNote);
 
   const { saveStatus, setSaveStatusWithRef, saveNow, scheduleAutosave } = useSaveNote({
@@ -143,6 +145,15 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
         },
         follow: (to) => {
           currentPathRef.current = to;
+        },
+        externalChange: (kind) => {
+          if (kind === "removed" || latestContentRef.current !== lastSavedContentRef.current) {
+            conflictRef.current = true;
+            setConflict({ kind });
+          } else if (conflictRef.current) {
+            conflictRef.current = false;
+            setConflict(null);
+          }
         },
       }),
     [setSaveStatusWithRef],
@@ -688,10 +699,16 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
       return;
     }
     const dirty = latestContentRef.current !== lastSavedContentRef.current;
-    if (dirty) setConflict({ kind: "modified" });
-    else reloadNote(activeNote.path); // nothing unsaved: show the new content silently
+    if (dirty) { conflictRef.current = true; setConflict({ kind: "modified" }); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalEvent]);
+
+  // A folder move or an app-owned write may only announce a tree change.
+  useEffect(() => {
+    if (activeNote && editor && !conflictRef.current && latestContentRef.current === lastSavedContentRef.current) {
+      void reloadNote(activeNote.path);
+    }
+  }, [filesVersion]);
 
   useEffect(() => {
     setConflict(null);
@@ -703,6 +720,7 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
     const previous = lastSavedContentRef.current;
     latestContentRef.current = markdown;
     lastSavedContentRef.current = markdown;
+    conflictRef.current = false;
     setConflict(null);
     try {
       await saveNote(activeNote.path, markdown, true);
@@ -717,6 +735,7 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
     if (!activeNote) return;
     // Discard local edits: mark clean so nothing is written back on reload.
     lastSavedContentRef.current = latestContentRef.current;
+    conflictRef.current = false;
     setConflict(null);
     await reloadNote(activeNote.path);
   }, [activeNote, reloadNote]);

@@ -13,7 +13,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BlockDragHandle } from "./blockDragHandle";
-import { isBetweenListItems } from "./blockHover";
+import { forwardBlockHover, isBetweenListItems, retargetListHover } from "./blockHover";
 import { blockText, deleteBlock, duplicateBlock, selectBlock } from "./blockActions";
 
 /**
@@ -79,18 +79,17 @@ export function BlockHandles({ editor, blockControls }: { editor: Editor; blockC
 			const moved =
 				pointerAtScroll && (event.clientX !== pointerAtScroll.x || event.clientY !== pointerAtScroll.y);
 			pointer = { x: event.clientX, y: event.clientY };
-			if (!suppressed) {
-				if (isBetweenListItems(editor.view.dom, event)) event.stopPropagation();
-				return;
-			}
-			if (!moved) {
+			if (suppressed && !moved) {
 				pointerAtScroll ??= pointer;
 				if (event.target instanceof Node && editor.view.dom.contains(event.target)) event.stopPropagation();
 				return;
 			}
-			suppressed = false;
-			editor.commands.setMeta("hideDragHandle", true);
-			delete blockControls.controls.dataset.scrollSuppressed;
+			if (suppressed) {
+				suppressed = false;
+				editor.commands.setMeta("hideDragHandle", true);
+				delete blockControls.controls.dataset.scrollSuppressed;
+			}
+			if (isBetweenListItems(editor.view.dom, event) || retargetListHover(editor.view.dom, event)) event.stopPropagation();
 		};
 
 		const rememberPointer = (event: MouseEvent) => {
@@ -101,21 +100,9 @@ export function BlockHandles({ editor, blockControls }: { editor: Editor; blockC
 		// margins beside a line should still reveal that line's handles. Forward
 		// such moves to the editor as if the pointer were just inside its edge.
 		const scroller = editor.view.dom.closest<HTMLElement>(".note-scroll");
-		let forwardFrame = 0;
 		const onScrollerMove = (event: MouseEvent) => {
 			if (!event.isTrusted || suppressed) return;
-			const target = event.target;
-			if (!(target instanceof Node) || editor.view.dom.contains(target) || blockControls.controls.contains(target)) return;
-			if (target instanceof Element && target.closest("[data-slot], button, input, [role=dialog]")) return;
-			const rect = editor.view.dom.getBoundingClientRect();
-			if (event.clientY < rect.top || event.clientY > rect.bottom) return;
-			if (event.clientX >= rect.left && event.clientX <= rect.right) return;
-			const clientX = event.clientX < rect.left ? rect.left + 4 : rect.right - 4;
-			const clientY = event.clientY;
-			cancelAnimationFrame(forwardFrame);
-			forwardFrame = requestAnimationFrame(() => {
-				editor.view.dom.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX, clientY }));
-			});
+			forwardBlockHover(editor.view.dom, blockControls.controls, event);
 		};
 		scroller?.addEventListener("mousemove", onScrollerMove);
 
@@ -125,7 +112,6 @@ export function BlockHandles({ editor, blockControls }: { editor: Editor; blockC
 		window.addEventListener("scroll", onScroll, true);
 		return () => {
 			scroller?.removeEventListener("mousemove", onScrollerMove);
-			cancelAnimationFrame(forwardFrame);
 			document.removeEventListener("mousemove", onMouseMove, true);
 			document.removeEventListener("mousedown", rememberPointer, true);
 			document.removeEventListener("wheel", rememberPointer, true);

@@ -2,11 +2,12 @@ import { StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { offerLinkUpdates } from "@/lib/linkUpdates";
-import { changeFiles, isWithin, relocatePath, scheduleWrite } from "@/lib/fileChanges";
+import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } from "@/lib/fileChanges";
 import * as T from "@/lib/tabs";
 import { isAbsolutePath } from "@/lib/links";
 import { isUntitled } from "@/lib/paths";
 import { splitNoteTitle } from "@/lib/noteTitle";
+import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
 
 export interface MissingLink {
@@ -27,6 +28,11 @@ export interface NoteSlice {
   /** Load a note into the cache and make it the active note (tab state is set by the caller). */
   loadNote: (path: string, partial?: Partial<NoteData>) => Promise<void>;
   saveNote: (path: string, content: string, force?: boolean) => Promise<void>;
+  /**
+   * Counts Glade's own saves. The watcher stays quiet about them (no rescan), so views that depend
+   * on other notes' content, such as backlinks, follow this instead.
+   */
+  savedVersion: number;
   /** Re-read a note from disk and replace what is shown (body included). */
   reloadNote: (path: string) => Promise<void>;
   createNote: (folder?: string) => Promise<void>;
@@ -37,7 +43,7 @@ export interface NoteSlice {
    * Set a note's title (its H1; null leaves it as it is). An untitled note's
    * file is then named after it, that once. Resolves to whether it was saved.
    */
-  commitTitle: (path: string, title: string | null) => Promise<boolean>;
+  commitTitle: (path: string, title: string | null, onRenamed?: (to: string) => void) => Promise<boolean>;
   /**
    * An editor stopped showing a note (its tab closed or went to another note),
    * once `saved` has written what it held. A note made in this session and left
@@ -45,14 +51,21 @@ export interface NoteSlice {
    * that got a title in its body is named after it.
    */
   leaveNote: (path: string, content: string, saved?: Promise<unknown> | null) => Promise<void>;
-  /** Rename only the file. Resolves to what went wrong, or null. */
-  renameFile: (path: string, name: string) => Promise<string | null>;
-  renameFolder: (path: string, newName: string) => Promise<string | null>;
+  /** Rename and report the new path. Chat waits for link updates without a separate prompt. */
+  /**
+   * Another program renamed or moved a note or folder: tabs, editors, chats and references
+   * follow it as they would a rename made in Glade. Links in other notes are left as they are.
+   */
+  followExternalMove: (from: string, to: string) => Promise<void>;
+  renameFile: (path: string, name: string, onRenamed?: (to: string) => void, updateLinks?: boolean) => Promise<string | null>;
+  renameFolder: (path: string, newName: string, onRenamed?: (to: string) => void, updateLinks?: boolean) => Promise<string | null>;
   duplicateNote: (path: string) => Promise<void>;
-  deleteEntry: (path: string) => Promise<void>;
+  /** Moves it to the system trash. Resolves to an error message, or null. */
+  deleteEntry: (path: string) => Promise<string | null>;
   createFolder: (path: string) => Promise<void>;
   updateNoteTags: (tags: string[], path?: string) => Promise<void>;
-  moveEntry: (fromPath: string, toPath: string) => Promise<void>;
+  /** Resolves to an error message, or null. `updateLinks` fixes links without asking. */
+  moveEntry: (fromPath: string, toPath: string, updateLinks?: boolean) => Promise<string | null>;
   tocOpen: Record<string, boolean>;
   toggleToc: (path: string) => void;
   tocInitialized: Record<string, boolean>;
@@ -139,21 +152,30 @@ function createFileOps(set: SetState, get: GetState) {
   const writeNote = async (path: string, content: string, force = false) => {
     await invoke("write_note", { path, content, force });
     const note = await readNote(path);
+    const before = get().noteCache[path] ?? (get().activeNote?.path === path ? get().activeNote : null);
+    const tagsChanged = !!before && (before.tags ?? []).join("\u0000") !== (note.tags ?? []).join("\u0000");
     set((state: StoreState) => ({
       activeNote: state.activeNote?.path === path ? note : state.activeNote,
       noteCache: { ...state.noteCache, [path]: note },
       vaultError: null,
+      savedVersion: state.savedVersion + 1,
+      // Only this note's sidebar entry needs its tags; nothing else is rescanned.
+      ...(tagsChanged ? { entries: updateEntryInTree(state.entries, path, { tags: note.tags }) } : {}),
     }));
+    if (tagsChanged) void get().loadTags();
   };
 
   /** Change files without losing or undoing what open editors hold. */
-  const changeOpenFiles = (scope: string | null, apply: () => Promise<string | null>) =>
-    changeFiles<NoteData>({
+  const changeOpenFiles = (scope: string | null, apply: () => Promise<string | null>, alreadyMoved = false) => {
+    const target = get().target;
+    const assistantScope = target ? `${target.kind}:${target.path}` : "";
+    return changeFiles<NoteData>({
       scope,
       apply,
+      alreadyMoved,
       save: writeNote,
       read: readNote,
-      commit: (to, notes) =>
+      commit: (to, notes) => {
         set((state: StoreState) => {
           // Cached copies of what changed are stale; only the re-read ones stay.
           // So is anything cached for a name the moved file now has.
@@ -171,8 +193,11 @@ function createFileOps(set: SetState, get: GetState) {
             activeNote = notes.get(path) ?? { ...activeNote, id: path, path };
           }
           return { ...(moved ? movedState(state, scope, to) : {}), noteCache, activeNote };
-        }),
+        });
+        if (scope !== null && to !== null) notifyNoteMove({ scope: assistantScope, from: scope, to });
+      },
     });
+  };
 
   /**
    * After `from` became `to`: refresh the tree, then fix links to it, asking
@@ -213,6 +238,7 @@ const noteActions = (
   loadNote: async (path: string, partial?: Partial<NoteData>) => {
     latestSelect = path;
     const target = get().target;
+    const filesVersion = get().filesVersion;
     const { noteCache } = get();
     
     if (partial || noteCache[path]) {
@@ -236,7 +262,7 @@ const noteActions = (
 
     try {
       const note = await invoke<NoteData>("read_note", { path });
-      if (get().target !== target) return;
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       
       set((state: StoreState) => ({ 
         noteCache: { ...state.noteCache, [path]: note } 
@@ -249,7 +275,7 @@ const noteActions = (
         set({ activeNote: note, currentFolder: null, vaultError: null });
       }
     } catch (e) {
-      if (get().target !== target) return;
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
       if (!get().activeNote) {
         set({ vaultError: String(e) });
       }
@@ -257,16 +283,37 @@ const noteActions = (
   },
 
   reloadNote: async (path: string) => {
+    const blocked = () => openEditorsFor(path).some((editor) => editor.unsaved() || editor.blocked());
+    if (blocked()) return;
+    const { target, filesVersion } = get();
+    const previous = get().noteCache[path] ?? get().activeNote;
     try {
       const note = await invoke<NoteData>("read_note", { path });
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
+      if (blocked()) {
+        if (note.body !== previous?.body) {
+          const abs = isAbsolutePath(path) ? path : `${target?.path ?? ""}/${path}`;
+          get().handleExternalChange({ path: abs, kind: "modified" });
+        } else {
+          // A different file triggered this refresh; keep typing and adopt fresh properties only.
+          get().applyNoteMeta(note);
+        }
+        return;
+      }
       set((state: StoreState) => ({
         noteCache: { ...state.noteCache, [path]: note },
         activeNote: state.activeNote?.path === path ? note : state.activeNote,
       }));
-    } catch {
-      // Gone or unreadable; the external-change handling reports removal.
+    } catch (cause) {
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
+      if (String(cause).startsWith("Not found")) {
+        const abs = isAbsolutePath(path) ? path : `${target?.path ?? ""}/${path}`;
+        get().handleExternalChange({ path: abs, kind: "removed" });
+      }
     }
   },
+
+  savedVersion: 0,
 
   saveNote: (path: string, content: string, force?: boolean) =>
     scheduleWrite(path, async (current) => {
@@ -327,7 +374,7 @@ const noteActions = (
   focusTitlePath: null,
   clearFocusTitle: () => set({ focusTitlePath: null }),
 
-  commitTitle: async (path: string, title: string | null) => {
+  commitTitle: async (path: string, title: string | null, onRenamed?: (to: string) => void) => {
     if (title !== null) {
       set({ entries: updateEntryInTree(get().entries, path, { name: title }) });
       try {
@@ -353,7 +400,8 @@ const noteActions = (
         toast.error("Couldn't name the file", { description: errorText(e) });
       }
     }
-    if (to !== path) void afterMove(path, to, false);
+    onRenamed?.(to);
+    if (to !== path) await afterMove(path, to, false);
     else if (title !== null) void get().refreshTree();
     return true;
   },
@@ -396,21 +444,37 @@ const noteActions = (
     if (splitNoteTitle(content).heading) await get().commitTitle(path, null);
   },
 
-  renameFile: async (path: string, name: string) => {
+  followExternalMove: async (from: string, to: string) => {
+    try {
+      await changeOpenFiles(from, async () => to, true);
+    } finally {
+      await get().refreshTree();
+    }
+  },
+
+  renameFile: async (path: string, name: string, onRenamed?: (to: string) => void, updateLinks = false) => {
     try {
       const to = (await changeOpenFiles(path, () => invoke<string>("rename_note_file", { path, name })))!;
+      onRenamed?.(to);
       // Not awaited: the dialog closes before the question about links.
-      if (to !== path) void afterMove(path, to);
+      if (to !== path) {
+        if (updateLinks) await afterMove(path, to, false);
+        else void afterMove(path, to);
+      }
       return null;
     } catch (e) {
       return errorText(e);
     }
   },
 
-  renameFolder: async (path: string, newName: string) => {
+  renameFolder: async (path: string, newName: string, onRenamed?: (to: string) => void, updateLinks = false) => {
     try {
       const to = (await changeOpenFiles(path, () => invoke<string>("rename_folder", { path, newName })))!;
-      if (to !== path) void afterMove(path, to);
+      onRenamed?.(to);
+      if (to !== path) {
+        if (updateLinks) await afterMove(path, to, false);
+        else void afterMove(path, to);
+      }
       return null;
     } catch (e) {
       return errorText(e);
@@ -492,9 +556,11 @@ const noteActions = (
     try {
       await invoke("delete_entry", { path });
       get().loadFolderNotes();
+      return null;
     } catch (e) {
       await get().loadVault();
       set({ vaultError: String(e) });
+      return errorText(e);
     }
   },
 
@@ -543,7 +609,7 @@ const noteActions = (
     }
   },
 
-  moveEntry: async (fromPath: string, toPath: string) => {
+  moveEntry: async (fromPath: string, toPath: string, updateLinks = false) => {
     const originalEntries = get().entries;
     const newEntries = moveEntryInTree(originalEntries, fromPath, toPath);
     
@@ -557,9 +623,10 @@ const noteActions = (
     } catch (e) {
       set({ entries: originalEntries, vaultError: String(e) });
       toast.error(`Couldn't move "${fromPath.split("/").pop()}"`, { description: errorText(e) });
-      return;
+      return errorText(e);
     }
-    await afterMove(fromPath, toPath);
+    await afterMove(fromPath, toPath, !updateLinks);
+    return null;
   },
 
   tocOpen: {},

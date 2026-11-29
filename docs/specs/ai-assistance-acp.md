@@ -1,7 +1,9 @@
 # AI assistance through ACP
 
-Status: initial Codex/Linux implementation available for testing. Multi-provider support and the later phases below remain proposed.
+Status: ACP assistance is implemented on Linux with four agent integrations. The tool-based agentic workflow below remains planned.
 Reviewed: 2026-11-28.
+
+For the current checklist, latest verification and remaining work, see [AI feature progress](../ai-progress.md). This specification also contains historical proposals; they are not completion claims.
 
 ## Implemented slice
 
@@ -17,7 +19,14 @@ Reviewed: 2026-11-28.
 - The composer has equal 6px side/bottom insets, aligns with the pane bottom, uses the theme accent on focus, and has a square 28px send/stop control with a 7px radius. Context pills are removable and have no checkmarks or keyboard hints.
 - `@note` suggestions support arrows, Enter and Escape, and expand as an attached surface behind the composer. The + menu attaches explicitly selected UTF-8 text/source files and can restore the current-note attachment.
 - Selection Ask AI (`Cmd/Ctrl+J`) and the Write with AI slash action render pending output outside the document. Keep applies the captured range as one undoable transaction. Discard never changes the note; local edits, rename/root changes, raw mode and external conflicts prevent stale acceptance.
-- Chat history and recoverable inline drafts live in Glade's own webview storage. Glade supplies its transcript and fresh context explicitly to a new ACP session for each turn; native provider-session restoration is not implemented yet.
+- **Chats:** each chat is saved as a JSON file in Glade's app data (`assistant-chats/`), alongside a small index of titles, per folder or opened file.
+  - **History:** the panel reopens a folder's most recent chat, New chat keeps the previous one, and the history button lists them with Delete (two clicks).
+  - **Clear all:** Settings → AI → Clear all deletes every chat after a confirmation.
+  - **Older chats:** chats that lived in window storage move to app data once.
+  - **Inline drafts** still live in the window's own storage.
+- **Agent sessions:** Glade supplies its transcript and fresh context explicitly when an agent session starts; native provider-session restoration is not implemented.
+- **Chat edits:** each completed SEARCH/REPLACE pair applies while the answer streams. Stopping or cutting off an answer keeps completed edits, with chat Undo; unfinished replacements never apply.
+- **Chat renames:** note titles, file names and folders use the app's rename actions. File/folder renames wait for automatic link updates, including links created with `@`. Open tabs, chat attachments and references in saved chat history follow the new paths. Undo reverses the answer's changes in reverse order and leaves later text edits alone.
 - The agent process tree is restricted with Linux Landlock ABI 3 or newer to an isolated runtime, required platform/runtime reads and the exact system resolver targets. User notes are passed as explicit snapshots, not exposed as an agent workspace. Native tool permission requests are denied. Other platforms remain disabled until an equivalent boundary is implemented and verified.
 - **Settings and onboarding:** Settings → AI and an optional onboarding section show every known agent with what it needs next: In use or Ready, Install (with progress and Cancel), or Sign in. The settings tab also holds the selected agent's model, a live connection check and the runtime override, and the composer's agent menu switches between ready agents.
 - **Sign-in:** Glade reads the sign-in methods each agent announces over ACP:
@@ -30,10 +39,16 @@ Reviewed: 2026-11-28.
   - **Before:** every message started a new process; one message took over 2 minutes in a timing run.
   - **Now:** startup takes 33 s while the panel is open; then the first message takes 32 s and a follow-up 7.7 s.
 - **Note edits:** the agent changes notes by answering with `<glade-edit>` blocks of exact SEARCH/REPLACE text.
-  - **Applying:** when the answer finishes, Glade applies them to the notes the agent was shown. An open note changes as one undo step, with the changed blocks briefly highlighted; a note that isn't open is written to disk.
+  - **Applying:** Glade applies each completed SEARCH/REPLACE pair while the answer streams, only to notes attached to that message. Each pair is an editor undo step, with changed blocks briefly highlighted; chat Undo covers the answer. A note that isn't open is written to disk.
   - **In the chat:** the edit blocks never appear. The message shows a short summary and one line per edited note, with Undo and Redo that skip notes changed since.
   - **Failures:** an edit that can't be placed (text not found, or found more than once) changes nothing and says why.
   - **Live check:** OpenCode, using Glade's instructions, removed the checked items from a test list correctly.
+- **File actions:** the agent can rename titles, files and folders (`<glade-rename>`), move notes and folders into a folder (`<glade-move>`), and delete them to the system trash (`<glade-delete>`). It may act only on attached notes and folders containing them. These run in order once the answer is complete.
+  - **Approval:** file and folder renames, moves and deletes wait for one approval card per answer: Allow once, Allow for this chat, Always allow (revocable in Settings → AI) or Don't allow. Title changes and text edits do not wait.
+  - **Undo:** moves are undone by moving back, and deletes by restoring from the trash.
+- **Note identity:** a note is identified by its path; Glade writes no IDs into notes.
+  - **Outside renames:** the file watcher reports a rename by another program as one `external-move` event. Tabs, editors, chats and references then follow it, as they follow Glade's own moves.
+  - **Chat references:** they show a note's current title, and references to notes that are gone are marked as missing.
 - **Private home per run:** each run gets a private home that holds only that agent's sign-in data: Codex `auth.json`, Claude `.credentials.json`, or Gemini OAuth files plus its chosen sign-in method. User settings, MCP servers, hooks and history are never copied.
 - **Tool restrictions:** Codex is forced into its read-only mode. Claude Code gets a deny list for shell, edit, write and web tools, and OpenCode gets edit, bash and webfetch denied. Landlock is the actual boundary.
 - **Live checks:** Codex and OpenCode were run inside the sandbox on 2026-11-28, and Codex also through a registry install of codex-acp 2.12.1. The download, checksum and unpacking path is tested against a local server; downloading the 131 MB OpenCode build from GitHub timed out on the test connection. Claude Code and Gemini CLI are covered by tests of their launch and sign-in setup only.
@@ -183,7 +198,7 @@ Reviewed: 2026-11-28. Goal: the assistant can do real work in the open folder (e
 3. **Changes apply immediately, stay visible, and can be undone.** They are not queued for approval. Every turn is a checkpoint that one click reverses. Destructive or wide changes ask first.
 4. **Nothing extra on screen unless the assistant is in use.** No modes, badges or background agents.
 
-### Tools Glade exposes
+### Planned tools (not exposed yet)
 
 | Tool | Does | Notes |
 | --- | --- | --- |
@@ -275,7 +290,7 @@ The initial slice above covers the core of steps 1–3. The sequence below also 
 2. **Working side chat.** Add the shared service, typed events, conversation storage and right panel. Attach current unsaved note content, add New chat and Stop, and handle permissions/errors. Prove a real authenticated answer and follow-up inside Glade.
 3. **Inline writing and review.** Add Ask AI and Write with AI, captured targets, pending previews, follow-ups, Keep/Discard, one-step undo, draft persistence and draft-free save/export/copy behavior. Reuse the same proposals for Use in note from chat.
 4. **Context and compatibility.** Add `@note`, provider/model selection where advertised, explicit session restoration and additional validated providers. Add raw-mode application and richer mapped-range diffs when their correctness checks pass.
-5. **Agentic note work.** See "Agentic note work (proposed)" above for tools, activity, checkpoints and undo. Persisted summaries and keystroke autocomplete stay out of scope.
+5. **Agentic note work.** See "Agentic note work (partly built)" above for the planned tools, activity, checkpoints and undo. Current chat edits and renames use response blocks rather than agent tool calls. Persisted summaries and keystroke autocomplete stay out of scope.
 
 Required behavioral checks for the working slice:
 
