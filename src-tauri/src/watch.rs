@@ -108,15 +108,14 @@ pub struct Watchers(Mutex<HashMap<String, Watcher>>);
 
 const SKIPPED: [&str; 3] = [".git", "node_modules", "target"];
 
-fn is_ignored(root: &Path, path: &Path, gitignore: &ignore::gitignore::Gitignore) -> bool {
+/// Hidden paths and tool folders, which the folder scan never lists either. `.gitignore` is not
+/// consulted: people ignore folders to keep them out of a repository, not out of their notes.
+fn is_ignored(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else { return false };
-    if rel.components().any(|c| {
+    rel.components().any(|c| {
         let s = c.as_os_str().to_string_lossy();
         SKIPPED.contains(&s.as_ref()) || s.starts_with('.')
-    }) {
-        return true;
-    }
-    gitignore.matched_path_or_any_parents(path, path.is_dir()).is_ignore()
+    })
 }
 
 /// A rename someone else made inside the folder, as paths relative to it.
@@ -128,7 +127,7 @@ pub struct ExternalMove {
 
 /// The renames among `renames` (both sides seen by the watcher) that Glade should follow:
 /// another program's, inside the folder, of a note or a folder, and not into or out of ignored places.
-pub fn external_moves(root: &Path, gitignore: &ignore::gitignore::Gitignore, renames: &[(PathBuf, PathBuf)]) -> Vec<ExternalMove> {
+pub fn external_moves(root: &Path, renames: &[(PathBuf, PathBuf)]) -> Vec<ExternalMove> {
     let relative = |path: &Path| -> Option<String> {
         let rel = path.strip_prefix(root).ok()?;
         let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -137,7 +136,7 @@ pub fn external_moves(root: &Path, gitignore: &ignore::gitignore::Gitignore, ren
     renames
         .iter()
         .filter(|(from, to)| !was_own_move(from, to))
-        .filter(|(from, to)| !is_ignored(root, from, gitignore) && !is_ignored(root, to, gitignore))
+        .filter(|(from, to)| !is_ignored(root, from) && !is_ignored(root, to))
         .filter(|(from, to)| to.is_dir() || vault::is_markdown(to) || vault::is_markdown(from))
         .filter_map(|(from, to)| Some(ExternalMove { from: relative(from)?, to: relative(to)? }))
         .collect()
@@ -165,17 +164,12 @@ pub struct Outcome {
 /// Turn raw changed paths into what Glade should react to.
 pub fn process_paths(
     root: &Path,
-    gitignore: &ignore::gitignore::Gitignore,
     loose_file: Option<&Path>,
     paths: Vec<PathBuf>,
 ) -> Outcome {
     let mut out = Outcome { external: Vec::new(), tree_changed: false, assets_changed: false };
     for p in paths {
-        if p.file_name().is_some_and(|name| name == ".gitignore") {
-            out.tree_changed = true;
-            continue;
-        }
-        if is_ignored(root, &p, gitignore) {
+        if is_ignored(root, &p) {
             continue;
         }
         if let Some(f) = loose_file {
@@ -209,7 +203,7 @@ pub fn process_paths(
 }
 
 /// (Re)start watching what `label`'s window shows. Failure is reported to the
-/// window so it can fall back to polling the open file.
+/// window so it can check for changes when it is focused instead.
 pub fn restart(app: &AppHandle, label: &str) {
     let watchers = app.state::<Watchers>();
     watchers.0.lock().unwrap().remove(label);
@@ -222,10 +216,6 @@ pub fn restart(app: &AppHandle, label: &str) {
             (parent.to_path_buf(), RecursiveMode::NonRecursive, parent.to_path_buf())
         }
     };
-
-    let mut builder = ignore::gitignore::GitignoreBuilder::new(&root);
-    let _ = builder.add(root.join(".gitignore"));
-    let mut gitignore = builder.build().unwrap_or_else(|_| ignore::gitignore::Gitignore::empty());
 
     let handle = app.clone();
     let window_label = label.to_string();
@@ -240,25 +230,20 @@ pub fn restart(app: &AppHandle, label: &str) {
         };
         // A folder window follows renames made by other programs, as it does its own.
         let renames = paired_renames(&events);
-        let moves = if loose_file.is_none() { external_moves(&root, &gitignore, &renames) } else { Vec::new() };
+        let moves = if loose_file.is_none() { external_moves(&root, &renames) } else { Vec::new() };
         let mut paths: Vec<PathBuf> = events.into_iter().flat_map(|e| e.event.paths).collect();
         paths.sort();
         paths.dedup();
         // Both sides of a followed move are neither someone's edit nor a deletion.
         let followed: Vec<(PathBuf, PathBuf)> = moves.iter().map(|m| (root.join(&m.from), root.join(&m.to))).collect();
         paths.retain(|p| !followed.iter().any(|(from, to)| p.starts_with(from) || p.starts_with(to)));
-        if paths.iter().any(|path| path.file_name().is_some_and(|name| name == ".gitignore")) {
-            let mut builder = ignore::gitignore::GitignoreBuilder::new(&root);
-            let _ = builder.add(root.join(".gitignore"));
-            gitignore = builder.build().unwrap_or_else(|_| ignore::gitignore::Gitignore::empty());
-        }
 
         if !root.exists() {
             let _ = handle.emit_to(window_label.as_str(), "root-removed", ());
             return;
         }
 
-        let mut outcome = process_paths(&root, &gitignore, loose_file.as_deref(), paths);
+        let mut outcome = process_paths(&root, loose_file.as_deref(), paths);
         if !moves.is_empty() {
             vault::invalidate_vault_cache();
             outcome.tree_changed = true;
@@ -360,8 +345,7 @@ mod tests {
                 paths.extend(events.into_iter().flat_map(|e| e.event.paths));
             }
         }
-        let gi = ignore::gitignore::Gitignore::empty();
-        let outcome = process_paths(&root, &gi, None, paths);
+        let outcome = process_paths(&root, None, paths);
         assert!(outcome.tree_changed);
         assert!(outcome.external.iter().any(|(p, k)| p.ends_with("new.md") && *k == "modified"));
         assert!(!outcome.external.iter().any(|(p, _)| p.to_string_lossy().contains("node_modules")));
@@ -390,8 +374,7 @@ mod tests {
                 renames.extend(paired_renames(&events));
             }
         }
-        let gi = ignore::gitignore::Gitignore::empty();
-        assert_eq!(external_moves(&root, &gi, &renames), [ExternalMove { from: "projects/old.md".into(), to: "projects/new.md".into() }]);
+        assert_eq!(external_moves(&root, &renames), [ExternalMove { from: "projects/old.md".into(), to: "projects/new.md".into() }]);
     }
 
     #[test]
@@ -405,16 +388,15 @@ mod tests {
         std::fs::write(root.join("notes/c.md"), "x").unwrap();
         std::fs::write(root.join("notes/picture.png"), "x").unwrap();
         let pair = |from: &str, to: &str| (root.join(from), root.join(to));
-        let gi = ignore::gitignore::Gitignore::empty();
 
         // A folder, and a note, renamed by someone else.
-        assert_eq!(external_moves(&root, &gi, &[pair("old-archive", "archive"), pair("notes/a.md", "notes/b.md")]), [
+        assert_eq!(external_moves(&root, &[pair("old-archive", "archive"), pair("notes/a.md", "notes/b.md")]), [
             ExternalMove { from: "old-archive".into(), to: "archive".into() },
             ExternalMove { from: "notes/a.md".into(), to: "notes/b.md".into() },
         ]);
         // Glade's own move, other files, and moves into ignored folders are not followed.
         record_moved(&root.join("notes/x.md"), &root.join("notes/c.md"));
-        assert!(external_moves(&root, &gi, &[pair("notes/x.md", "notes/c.md"), pair("notes/pic.png", "notes/picture.png"), pair("notes/b.md", "node_modules/b.md")]).is_empty());
+        assert!(external_moves(&root, &[pair("notes/x.md", "notes/c.md"), pair("notes/pic.png", "notes/picture.png"), pair("notes/b.md", "node_modules/b.md")]).is_empty());
     }
 
     #[test]
@@ -430,13 +412,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let file = root.join("progress.md");
-        let gitignore = ignore::gitignore::Gitignore::empty();
 
         // The sidebar has already loaded this folder before another program adds a note.
         assert!(vault::build_vault_tree(root).unwrap().is_empty());
         vault::set_tags_cache(root, vec![]);
         std::fs::write(&file, "# AI progress\n").unwrap();
-        let outcome = process_paths(root, &gitignore, None, vec![file.clone()]);
+        let outcome = process_paths(root, None, vec![file.clone()]);
         assert!(outcome.tree_changed);
         let entries = vault::build_vault_tree(root).unwrap();
         assert_eq!(entries.len(), 1);
@@ -444,11 +425,11 @@ mod tests {
         assert!(vault::get_tags_cache(root).is_none());
 
         std::fs::write(&file, "# Updated progress\n").unwrap();
-        process_paths(root, &gitignore, None, vec![file.clone()]);
+        process_paths(root, None, vec![file.clone()]);
         assert_eq!(vault::build_vault_tree(root).unwrap()[0].name, "Updated progress");
 
         std::fs::remove_file(&file).unwrap();
-        process_paths(root, &gitignore, None, vec![file]);
+        process_paths(root, None, vec![file]);
         assert!(vault::build_vault_tree(root).unwrap().is_empty());
     }
 
@@ -458,7 +439,7 @@ mod tests {
         let file = dir.path().join("preview.md");
         std::fs::write(&file, "changed elsewhere").unwrap();
         record_known(&file, b"changed elsewhere");
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![file.clone()]);
+        let outcome = process_paths(dir.path(), None, vec![file.clone()]);
         assert_eq!(outcome.external, vec![(file, "modified")]);
     }
 
@@ -467,22 +448,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.md");
         write_file(&file, "saved by Glade").unwrap();
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![file.clone()]);
+        let outcome = process_paths(dir.path(), None, vec![file.clone()]);
         // Every autosave would otherwise rescan the whole folder.
         assert!(!outcome.tree_changed && !outcome.assets_changed);
         assert!(outcome.external.is_empty());
         // Someone else's write to the same note is still reported.
         std::fs::write(&file, "theirs").unwrap();
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![file]);
+        let outcome = process_paths(dir.path(), None, vec![file]);
         assert!(outcome.tree_changed);
         assert_eq!(outcome.external.len(), 1);
-    }
-
-    #[test]
-    fn gitignore_changes_refresh_the_tree() {
-        let dir = tempfile::tempdir().unwrap();
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![dir.path().join(".gitignore")]);
-        assert!(outcome.tree_changed);
     }
 
     #[test]
@@ -490,29 +464,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("picture.png");
         std::fs::write(&image, b"image").unwrap();
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![image.clone()]);
+        let outcome = process_paths(dir.path(), None, vec![image.clone()]);
         // Images refresh what shows them, without rescanning the folder.
         assert!(outcome.assets_changed && !outcome.tree_changed);
         assert!(outcome.external.is_empty());
         std::fs::remove_file(&image).unwrap();
-        let outcome = process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![image]);
+        let outcome = process_paths(dir.path(), None, vec![image]);
         assert!(outcome.assets_changed && !outcome.tree_changed);
         // A new folder still refreshes the tree.
         std::fs::create_dir(dir.path().join("new")).unwrap();
-        assert!(process_paths(dir.path(), &ignore::gitignore::Gitignore::empty(), None, vec![dir.path().join("new")]).tree_changed);
+        assert!(process_paths(dir.path(), None, vec![dir.path().join("new")]).tree_changed);
     }
 
     #[test]
-    fn ignore_rules_apply_to_events() {
+    fn only_hidden_and_tool_folders_are_skipped_whatever_gitignore_says() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        std::fs::write(root.join(".gitignore"), "dist/\n").unwrap();
-        let mut b = ignore::gitignore::GitignoreBuilder::new(root);
-        let _ = b.add(root.join(".gitignore"));
-        let gi = b.build().unwrap();
-        assert!(is_ignored(root, &root.join("node_modules/p/R.md"), &gi));
-        assert!(is_ignored(root, &root.join(".git/x.md"), &gi));
-        assert!(is_ignored(root, &root.join("dist/a.md"), &gi));
-        assert!(!is_ignored(root, &root.join("docs/a.md"), &gi));
+        std::fs::write(root.join(".gitignore"), "private/\n").unwrap();
+        assert!(is_ignored(root, &root.join("node_modules/p/R.md")));
+        assert!(is_ignored(root, &root.join(".git/x.md")));
+        assert!(is_ignored(root, &root.join(".obsidian/x.md")));
+        assert!(!is_ignored(root, &root.join("private/a.md")));
+        let outcome = process_paths(root, None, vec![root.join("private/a.md")]);
+        assert!(outcome.tree_changed && outcome.external.len() == 1);
     }
 }

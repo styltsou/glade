@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 This is the implementation checklist and handoff record for Glade's AI features. The [ACP specification](specs/ai-assistance-acp.md) holds design details and future proposals. A proposal in that file does not mean the feature ships.
 
@@ -33,7 +33,8 @@ This is the implementation checklist and handoff record for Glade's AI features.
   - Images reload only when non-note files change (`assets-changed`).
   - Bursts of changes are applied together.
   - The no-watcher fallback checks on window focus, with no polling.
-- [x] Notes in hidden or git-ignored folders are no longer called deleted because the sidebar tree leaves them out. Both refresh and chat references check disk.
+- [x] Notes in hidden folders (or past the scan cap) are no longer called deleted because the sidebar tree leaves them out. Both refresh and chat references check disk.
+- [x] The folder scan and watcher no longer honor `.gitignore` or other ignore files; they skip only hidden paths, `node_modules` and `target`.
 
 These checkboxes describe source code present now, not an installed desktop release or live verification of every agent.
 
@@ -43,7 +44,7 @@ These checkboxes describe source code present now, not an installed desktop rele
 | --- | --- |
 | TypeScript typecheck | Passed |
 | Full frontend suite (after the review fixes) | 759 passed |
-| Full Rust suite (after the review fixes) | 127 passed; 6 live/benchmark tests intentionally ignored |
+| Full Rust suite (after dropping `.gitignore`, 2026-11-29) | 126 passed; 6 live/benchmark tests intentionally ignored |
 | Folder tree rebuild, 5,000 notes, debug build | About 475 ms; this used to run after every autosave and now doesn't |
 | Real filesystem watcher pairs a rename into one followed move (Linux inotify) | Passed |
 | Restore from the real system trash, refusing to overwrite a newer file | Passed |
@@ -68,6 +69,10 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-29 — stop honoring `.gitignore`
+
+The folder scan used the `ignore` crate's standard filters, so `.gitignore`, `.ignore` and global git excludes hid notes. People ignore folders like `drafts/` or `private/` to keep them out of a repository, and Glade silently hid those notes. The scan now uses only the hidden-path filter plus the `.git`, `node_modules` and `target` skips. The watcher no longer loads or reloads ignore rules, and a `.gitignore` edit no longer triggers a rescan. Tests: the scan lists notes that `.gitignore` and `.ignore` exclude but not `.obsidian`; the watcher skips hidden and tool folders and reports a note in a git-ignored folder. Not live-checked in the desktop app.
 
 ### 2026-11-28 — review of the file-watching and refresh work; performance fixes
 

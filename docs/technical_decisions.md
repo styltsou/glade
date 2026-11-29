@@ -6,7 +6,7 @@ Rationale for the key choices in Glade.
 
 - **Security**: Rust's memory safety and Tauri's capability system suit an app that reads and writes user files.
 - **Footprint**: Small binary and low RAM/CPU use, thanks to the system webview.
-- **Rust ecosystem**: Fast `.gitignore`-aware scanning, file watching and search in the backend.
+- **Rust ecosystem**: Fast folder scanning, file watching and search in the backend.
 
 ## Why TipTap (ProseMirror)?
 

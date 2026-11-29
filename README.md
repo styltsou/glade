@@ -106,7 +106,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 Glade leverages the power of **Tauri v2** to combine a performant Rust backend with a flexible React frontend.
 
 - **Frontend**: Built with React 18, Tailwind CSS v4, and Shadcn/ui for a premium, responsive interface.
-- **Backend**: Rust handles the heavy lifting—filesystem operations, `.gitignore`-aware scanning, file watching, link resolution, and full-text search.
+- **Backend**: Rust handles the heavy lifting—filesystem operations, folder scanning, file watching, link resolution, and full-text search.
 - **Local-First**: Notes are standard `.md` files wherever you keep them. App state lives in Glade's own config directory (`~/.config/glade` on Linux), keyed by folder path.
 - **No sync layer**: Version control and sync are left to the tools you already use (git, Syncthing, a cloud drive).
 

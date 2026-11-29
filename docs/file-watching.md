@@ -46,9 +46,9 @@ Images and other non-note files send a lighter `assets-changed` event. It update
 
 Each changed note arrives as its own `external-change` event. Events within 30 ms are applied together, so a git checkout of many files costs one render and one round of reloads.
 
-The sidebar tree leaves out hidden and ignored folders. An open note it doesn't list is checked on disk before Glade calls it deleted.
+The folder scan and the watcher skip hidden paths (anything starting with a dot, such as `.git`, `.obsidian` or `.trash`) and the tool folders `node_modules` and `target`, whose thousands of README files are not notes. Ignore files (`.gitignore`, `.ignore`, global git excludes) are not honored: people ignore folders like `drafts/` or `private/` to keep them out of a repository, not out of their notes.
 
-Hidden paths, `.git`, `node_modules`, `target` and ignored paths retain their existing filtering. Changing `.gitignore` refreshes the tree and reloads the root ignore rules.
+The sidebar tree can still leave out a note that is open, for example one in a hidden folder opened through a link, or one past the 20,000-note scan cap. An open note the tree doesn't list is checked on disk before Glade calls it deleted.
 
 If watching fails at startup or reports a runtime error, Glade checks for changes when its window is focused or shown again. Each check forces one fresh backend scan and checks the open note. There is no polling: nothing runs while Glade is in the background.
 

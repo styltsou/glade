@@ -67,7 +67,7 @@ Each finding below was confirmed with code reading, a failing test, or a measure
 
 | # | Finding | Effect | Fix |
 | --- | --- | --- | --- |
-| 1 | `refreshTree` treated an open note missing from the sidebar tree as deleted. The tree leaves out hidden folders, `node_modules` and git-ignored paths. | A note in such a folder, opened through a link or the command line, got a "deleted" conflict on every refresh, including after its own autosave. Autosave then stopped. | Open notes the tree doesn't list are checked on disk (`paths_exist`) before being called deleted. |
+| 1 | `refreshTree` treated an open note missing from the sidebar tree as deleted. The tree leaves out hidden folders, `node_modules`, notes past the 20,000-note scan cap and, at the time, git-ignored paths. | A note in such a folder, opened through a link or the command line, got a "deleted" conflict on every refresh, including after its own autosave. Autosave then stopped. | Open notes the tree doesn't list are checked on disk (`paths_exist`) before being called deleted. |
 | 2 | The watcher marked the folder tree changed for every path, including Glade's own saves. | Every autosave (1 s after typing stops) caused a full folder rescan: about 475 ms per rebuild for 5,000 notes in a debug build, measured. It also reloaded tags, cards, pinned notes and Home, dropped cached background notes, re-read the open note, and re-ran backlinks, link styling and search. | Own saves are silent. Saves bump `savedVersion` for backlinks, and a save that changes tags updates that note's sidebar entry and the tag list only. |
 | 3 | Local image URLs carried `filesVersion`. | Every save or refresh changed every image URL, so all local images were fetched again (and could flicker) while typing. | Image URLs follow `assetsVersion`, which changes only when a non-note file changes. |
 | 4 | The watcher fallback polled every 2 s. | A forced full rescan and a refresh of every view every 2 s, whether or not anything changed. | Removed. Glade checks on window focus or when the window is shown again. |
@@ -83,6 +83,14 @@ Watcher and refresh behavior that was correct and was kept:
 - **Stale reads:** a read superseded by typing or a newer event is discarded.
 - **Non-Markdown link targets:** these still refresh link styling.
 - **Runtime watcher errors:** they switch to the fallback.
+
+## Folders Glade skips
+
+Glade only lists Markdown, but which folders it walks into still matters:
+
+- **Hidden folders** (`.git`, `.obsidian`, `.trash`) hold app internals. Obsidian's `.trash` holds deleted notes that would otherwise show up as real ones.
+- **`node_modules` and `target`** appear when someone opens a project's docs or a repository. One `node_modules` can hold thousands of `README.md` files, which would flood the sidebar and slow every scan.
+- **`.gitignore` is not honored** (changed 2026-11-29). It used to hide notes in folders such as `drafts/` or `private/` that people keep out of git for privacy, not to hide them from their editor. Obsidian doesn't honor it either. If people want to hide folders, the planned answer is an "Excluded folders" setting.
 
 ## Approaches with known trade-offs
 

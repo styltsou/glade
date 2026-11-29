@@ -63,7 +63,7 @@ pub fn build_vault_tree(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError> 
     Ok(entries)
 }
 
-/// Directory names never indexed, whatever `.gitignore` says.
+/// Tool folders never indexed (hidden folders are skipped too).
 const ALWAYS_SKIPPED: [&str; 3] = [".git", "node_modules", "target"];
 /// Safety cap so opening something like `~` stays responsive.
 pub const MAX_MARKDOWN_FILES: usize = 20_000;
@@ -83,13 +83,16 @@ pub struct Scan {
     pub dirs: Vec<PathBuf>,
 }
 
-/// Walk a root honoring `.gitignore` rules and the always-skipped directories.
+/// Walk a root, skipping hidden paths and the always-skipped directories.
+///
+/// Ignore files (`.gitignore`, `.ignore`, global git excludes) are deliberately not honored:
+/// people ignore folders like `drafts/` to keep them out of a repository, not out of their notes.
 pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
     use std::collections::HashSet;
 
     let walker = ignore::WalkBuilder::new(root)
+        .standard_filters(false)
         .hidden(true)
-        .require_git(false)
         .filter_entry(|e| {
             !(e.file_type().map_or(false, |t| t.is_dir())
                 && ALWAYS_SKIPPED.iter().any(|n| e.file_name() == *n))
@@ -367,15 +370,19 @@ mod tests {
     }
 
     #[test]
-    fn respects_gitignore_without_a_git_repo() {
+    fn lists_notes_that_ignore_files_exclude() {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         touch(r, ".gitignore");
-        fs::write(r.join(".gitignore"), "dist/\n").unwrap();
-        touch(r, "dist/notes.md");
+        fs::write(r.join(".gitignore"), "private/\n").unwrap();
+        fs::write(r.join(".ignore"), "drafts/\n").unwrap();
+        touch(r, "private/journal.md");
+        touch(r, "drafts/idea.md");
+        touch(r, ".obsidian/workspace.md");
         touch(r, "keep.md");
-        let scan = scan_root(r).unwrap();
-        assert_eq!(names(&scan.files), ["keep.md"]);
+        let mut files = names(&scan_root(r).unwrap().files);
+        files.sort();
+        assert_eq!(files, ["drafts/idea.md", "keep.md", "private/journal.md"]);
     }
 
     #[test]
