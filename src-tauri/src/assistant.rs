@@ -334,7 +334,7 @@ pub async fn assistant_prompt(
     let next = if next.trim().is_empty() { prompt.clone() } else { next };
     hosts.send(
         window.label(),
-        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window) },
+        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window), file: open_file(&window) },
         assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
@@ -348,7 +348,7 @@ pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, Agent
         .await
         .map_err(|_| "Could not check the assistant".to_owned())?;
     let Some(path) = path else { return Ok(false) };
-    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window) })
+    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window), file: open_file(&window) })
 }
 
 /// Where the agent works: the open notes folder, which its own tools read and change. A window
@@ -358,6 +358,21 @@ fn agent_folder(window: &tauri::Window) -> Option<PathBuf> {
         crate::workspace::Target::Folder(folder) => Some(folder),
         crate::workspace::Target::File(_) => None,
     }
+}
+
+/// The file a single-file window shows, which the agent may read and write through Glade.
+fn open_file(window: &tauri::Window) -> Option<PathBuf> {
+    match window.state::<Workspaces>().target(window.label())? {
+        crate::workspace::Target::File(file) => Some(file),
+        crate::workspace::Target::Folder(_) => None,
+    }
+}
+
+/// An open editor's text for a file the agent reads (its body, without frontmatter), or none to
+/// read it from disk. Returns false when the read no longer waits.
+#[tauri::command]
+pub fn assistant_fs_reply(request: String, content: Option<String>) -> bool {
+    assistant_host::answer_permission(&request, content)
 }
 
 /// The user's answer to an agent's permission request: one of the options it offered, or none
@@ -970,7 +985,7 @@ mod tests {
     fn a_warm_agent_keeps_one_session_per_conversation() {
         let (_parent, _directory, script) = fixture_directory();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut stops = Vec::new();
         let mut turn = |conversation: &str, message: &str| {
@@ -1015,7 +1030,7 @@ mod tests {
         let (_parent, _directory, script) = fixture_directory();
         let notes = tempfile::tempdir().unwrap();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.path().to_path_buf()) };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let turn = |conversation: &str, message: &str, choice: Option<&'static str>| {
             let (reply, answer) = tokio::sync::oneshot::channel();
@@ -1080,6 +1095,42 @@ mod tests {
         assert_eq!(tool, serde_json::json!({ "id": "t1", "status": "completed" }));
         assert!(normalize_update(&serde_json::json!({ "sessionUpdate": "tool_call" })).is_none());
         assert_eq!(clip("ééé", 3), "é…");
+    }
+
+    /// Reads and writes through Glade: an open editor's unsaved body comes back under the file's
+    /// frontmatter, writes land on disk, and paths outside the folder are refused.
+    #[test]
+    fn a_warm_agent_reads_and_writes_through_glade_inside_the_folder() {
+        let (_parent, _directory, script) = fixture_directory();
+        let outer = tempfile::tempdir().unwrap();
+        let notes = outer.path().join("notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        std::fs::write(notes.join("plan.md"), "---\ntags: [work]\n---\n# Plan\n\nsaved\n").unwrap();
+        let hosts = AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.clone()), file: None };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let text = Arc::new(Mutex::new(String::new()));
+        let sink = text.clone();
+        let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+            match event.kind {
+                "text" => sink.lock().unwrap().push_str(&event.text),
+                // The note is open with unsaved text: the frontend answers with the editor's body.
+                "fs_read" => {
+                    let read: serde_json::Value = serde_json::from_str(&event.text).unwrap();
+                    assert!(read["path"].as_str().unwrap().ends_with("plan.md"));
+                    assert!(assistant_host::answer_permission(read["id"].as_str().unwrap(), Some("# Plan\n\nunsaved\n".into())));
+                }
+                _ => {}
+            }
+            Ok(())
+        });
+        let (_stop, receiver) = watch::channel(false);
+        hosts.send("window", key, assistant_host::Turn { conversation: "fs".into(), full: "fs:".into(), next: "fs:".into(), emit, stop: receiver, reply }).unwrap();
+        assert_eq!(runtime.block_on(answer).unwrap().unwrap().stop_reason, "end_turn");
+        assert_eq!(text.lock().unwrap().as_str(), "outside:refused");
+        assert_eq!(std::fs::read_to_string(notes.join("new/copy.md")).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nunsaved\n");
+        assert!(!outer.path().join("escape.md").exists());
     }
 
     #[test]
@@ -1178,7 +1229,7 @@ mod tests {
     fn live_warm_agent() {
         let provider = Provider::from_id(&std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into())).unwrap();
         let entry = assistant_launch::locate(provider, None, std::env::var("GLADE_LIVE_ENTRY").ok().as_deref()).expect("installed agent");
-        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default(), folder: None };
+        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default(), folder: None, file: None };
         let hosts = AgentHosts::default();
         let started = std::time::Instant::now();
         while !hosts.warm("live", key.clone()).unwrap() {

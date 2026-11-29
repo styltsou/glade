@@ -1,6 +1,6 @@
 # Planned: agents work with their own tools (the Zed route)
 
-**Status: steps 1 and 2 implemented (2026-11-30, not checked live with a real agent); steps 3–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+**Status: steps 1–4 implemented (2026-11-30, not checked live with a real agent); steps 5–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
 
 ## Start here (for coding agents)
 
@@ -64,8 +64,8 @@ ACP has no methods for creating folders, deleting, moving or renaming. Agents do
 
 ### Client capabilities Glade offers
 
-- **`fs/read_text_file`:** answers from the open editor (unsaved text included), else disk. Refuses paths outside the folder.
-- **`fs/write_text_file`:** writes through the open editor as one undo step (the existing `applySource`), else to disk. Refuses paths outside the folder and Glade's own files; asks before writing control files (`.git`, `.obsidian`, agent settings, MCP config), as ACP recommends.
+- **`fs/read_text_file`:** answers from the open editor (its unsaved body under the frontmatter on disk), else disk. Refuses paths outside the folder.
+- **`fs/write_text_file`:** a plain write to disk after the path checks, as an agent writing directly would make; the watcher then reloads open editors (or offers "Keep mine / Load theirs" for unsaved text). Refuses paths outside the folder, hidden paths (so `.git`, `.obsidian` and agent settings are never written) and text over 5 MB. *(Changed from the first plan, which routed writes through the open editor: a disk write keeps the turn checkpoint correct, since editor saves count as the user's, and behaves like every other agent.)*
 - **`session/request_permission`:** the existing approval card, with the agent's own options (allow once, allow always, reject once, reject always). Today Glade cancels every request.
 - **Not offered at first:** `terminal/*`. Agents use their own shell, under their own sandbox and approvals; the card shows the command.
 
@@ -108,8 +108,8 @@ Agents change files without Glade's involvement, so per-action undo records can'
 
 1. **Run agents in the folder with their own tools.** Remove the sandbox and deny lists, set safe defaults, wire `session/request_permission` to the approval card, save open notes before each turn. Drop the `<glade-*>` instructions. **Done 2026-11-30** (see the change log in [ai-progress.md](../ai-progress.md)). Interim choices made there, still open below: Landlock is not applied anywhere; the default lets edits inside the folder go ahead; a single open file gives the agent an empty folder of its own and the file's path.
 2. **Show tool calls** as activity lines with diffs and file links. **Done 2026-11-30.**
-3. **Checkpoints and turn Undo/Redo.**
-4. **`fs/read_text_file` and `fs/write_text_file`** through open editors (helps Gemini CLI, and any agent that adopts them).
+3. **Checkpoints and turn Undo/Redo.** **Done 2026-11-30.** Notes Glade saved during the turn count as the user's and are left out; non-Markdown files aren't covered.
+4. **`fs/read_text_file` and `fs/write_text_file`** (helps Gemini CLI, and any agent that adopts them). **Done 2026-11-30.** Reads come from the open editor (its unsaved body under the frontmatter on disk), else disk; writes go to disk, so the checkpoint counts them as the agent's.
 5. **Mode picker** and link updates for agent moves.
 6. **Live checks on Linux, Windows and macOS** with each agent: edit, create, rename, move, delete, a shell command, a refused permission, Undo/Redo, and an open note with unsaved text. Then remove the release gate.
 

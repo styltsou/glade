@@ -205,3 +205,8 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-edit[data-status="declined"] { color: hsl(var(--muted-foreground)); }
 [data-mode="dark"] .assistant-tool-counts [data-kind="added"],
 [data-mode="dark"] .assistant-tool-lines [data-kind="added"] { color: hsl(142 50% 62%); }
+.assistant-checkpoint { margin-top: 8px; font-size: 13px; line-height: 20px; }
+.assistant-checkpoint > details > summary { cursor: pointer; color: hsl(var(--muted-foreground)); list-style-position: inside; }
+.assistant-checkpoint-list { margin-top: 4px; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.assistant-checkpoint-note { margin-top: 4px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
+.assistant-checkpoint-note[data-error] { color: hsl(var(--destructive)); }

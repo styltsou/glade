@@ -76,6 +76,13 @@ pub fn write_file(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a file's content is what Glade itself last wrote there (a save of the user's typing).
+pub fn saved_by_glade(path: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else { return false };
+    let written = WRITTEN.lock().unwrap().as_ref().and_then(|hashes| hashes.get(path).copied());
+    written == Some(content_hash(&bytes))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum DiskState {
     /// Same as what Glade last saw (or never seen).

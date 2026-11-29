@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanTitle, fitAssistantWidth, instructionsFor, isRealTitle, maxAssistantWidth, mergeTool, useAssistant, type Conversation } from "./assistant";
 import { assistantEditorFor, runAssistant, type AssistantEditor, type AssistantSnapshot } from "@/lib/assistant";
 import { notifyNoteMove } from "@/lib/noteMoves";
@@ -19,6 +19,11 @@ const store = vi.hoisted(() => ({
 }));
 vi.mock("@/store", () => ({ useStore: { getState: () => store } }));
 
+// What the checkpoint commands answer in these tests.
+const checkpoints = vi.hoisted(() => ({
+  summary: { changed: [] as string[], created: [] as string[], deleted: [] as string[], moved: [] as [string, string][], yours: [] as string[] },
+  outcome: { restored: [] as string[], skipped: [] as [string, string][] },
+}));
 // Saved chats live in Glade's app data; here, in memory.
 const saved = vi.hoisted(() => new Map<string, Conversation & { scope: string; title: string; updated: number }>());
 vi.mock("@tauri-apps/api/core", () => ({
@@ -33,6 +38,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "read_note": return { body: assistantEditorFor(args.path)?.snapshot()?.content ?? "" };
       case "restore_entry": return null;
       case "assistant_permission": return true;
+      case "assistant_fs_reply": return true;
+      case "checkpoint_create": return "cp1";
+      case "checkpoint_finish": return checkpoints.summary;
+      case "checkpoint_restore": return checkpoints.outcome;
       default: throw new Error(`Unexpected command ${command}`);
     }
   }),
@@ -339,6 +348,19 @@ describe("the agent's permission requests", () => {
     expect(useAssistant.getState().chats.notes.messages[1].permissions?.[0].answer).toEqual({ name: "Declined", allowed: false });
   });
 
+  it("answers the agent's reads through Glade, even from a chat that was left", async () => {
+    let emit: Parameters<typeof runAssistant>[2] | undefined;
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
+    const sending = useAssistant.getState().send("notes", "Read the plan", []);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    useAssistant.getState().newChat("notes");
+    emit!({ kind: "fs_read", text: JSON.stringify({ id: "f1", path: "/notes/plan.md" }) });
+    await vi.waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("assistant_fs_reply", { request: "f1", content: null }));
+    finish({ stopReason: "end_turn" });
+    await sending;
+  });
+
   it("tells the agent no when its chat was left", async () => {
     let emit: Parameters<typeof runAssistant>[2] | undefined;
     let finish!: (value: { stopReason: string }) => void;
@@ -380,5 +402,50 @@ describe("the agent's tool calls", () => {
     const answer = useAssistant.getState().chats.notes.messages[1];
     expect(answer.text).toBe("Tidying it. Done.");
     expect(answer.tools).toEqual([{ id: "t1", title: "Edit Plan.md", kind: "edit", status: "completed", at: 12 }]);
+  });
+});
+
+describe("turn checkpoints", () => {
+  beforeEach(() => {
+    store.target = { kind: "folder", path: "/notes" };
+    checkpoints.summary = { changed: ["plan.md"], created: ["ideas/new.md"], deleted: [], moved: [["a.md", "b.md"]], yours: ["mine.md"] };
+    checkpoints.outcome = { restored: ["ideas/new.md", "plan.md"], skipped: [["a.md", "changed since, so it was left as is"]] };
+    vi.mocked(flushOpenEditors).mockClear();
+  });
+  afterEach(() => { store.target = null; });
+
+  it("snapshots the folder before the agent runs and records what the turn changed", async () => {
+    vi.mocked(invoke).mockClear();
+    await useAssistant.getState().send("notes", "Tidy the plan", []);
+    const calls = vi.mocked(invoke).mock.calls.map(([command]) => command);
+    expect(calls.indexOf("checkpoint_create")).toBeLessThan(calls.indexOf("checkpoint_finish"));
+    expect(vi.mocked(invoke).mock.invocationCallOrder[calls.indexOf("checkpoint_create")]).toBeLessThan(vi.mocked(runAssistant).mock.invocationCallOrder[0]);
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_finish", { id: "cp1" });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toEqual({ id: "cp1", state: "applied", summary: checkpoints.summary });
+  });
+
+  it("keeps no checkpoint for a turn that changed nothing, or outside a folder", async () => {
+    checkpoints.summary = { changed: [], created: [], deleted: [], moved: [], yours: [] };
+    await useAssistant.getState().send("notes", "Just a question", []);
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toBeUndefined();
+    store.target = { kind: "file", path: "/elsewhere/a.md" };
+    vi.mocked(invoke).mockClear();
+    await useAssistant.getState().send("notes", "And another", []);
+    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "checkpoint_create")).toBe(false);
+  });
+
+  it("undoes and redoes the whole turn, saving open notes first and listing what it left alone", async () => {
+    await useAssistant.getState().send("notes", "Tidy the plan", []);
+    const id = useAssistant.getState().chats.notes.messages[1].id;
+    vi.mocked(flushOpenEditors).mockClear();
+    await useAssistant.getState().toggleEdits("notes", id);
+    expect(vi.mocked(flushOpenEditors)).toHaveBeenCalled();
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: true });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "undone", skipped: [["a.md", "changed since, so it was left as is"]] });
+    expect(store.refreshTree).toHaveBeenCalled();
+    checkpoints.outcome = { restored: ["plan.md"], skipped: [] };
+    await useAssistant.getState().toggleEdits("notes", id);
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: false });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", skipped: [] });
   });
 });

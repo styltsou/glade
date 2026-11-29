@@ -129,18 +129,41 @@ it("places tool calls where they happened, with file links and the changed lines
       { id: "r", title: "Read Plan.md", kind: "read", status: "completed", locations: ["/notes/Plan.md"], at: 15 },
       { id: "e", title: "Edit Plan.md", kind: "edit", status: "completed", diffs: [{ path: "/notes/Plan.md", old: "- one\n", new: "- one\n- two\n" }], at: 30 },
       { id: "x", title: "Run git push", kind: "execute", status: "failed", output: "rejected", at: 30 },
+      { id: "p", title: "Run rm old.md", kind: "execute", status: "pending", at: 39 },
     ],
   };
   await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
   const answer = host.querySelector(".assistant-answer")!;
   // Text, the read, more text, then both later calls together, then the rest.
-  expect([...answer.children].map((el) => el.className)).toEqual(["assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-answer-actions"]);
+  expect([...answer.children].map((el) => el.className)).toEqual(["assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-answer-actions"]);
   const tools = [...host.querySelectorAll(".assistant-tool")];
-  expect(tools.map((t) => t.getAttribute("data-status"))).toEqual(["completed", "completed", "failed"]);
+  expect(tools.map((t) => t.getAttribute("data-status"))).toEqual(["completed", "completed", "failed", "pending"]);
+  expect(tools[3].textContent).toBe("Run rm old.md · not finished");
   expect(tools[1].textContent).toContain("+1 −0");
   expect(tools[1].querySelector(".assistant-tool-lines")?.textContent).toContain("+ - two");
   expect(tools[2].textContent).toContain("failed");
+  // Nothing spins in a finished answer.
+  expect(host.querySelector("[data-spin]")).toBeNull();
   // A note inside the open folder opens by its path there.
   await act(async () => tools[0].querySelector<HTMLButtonElement>(".assistant-edit-note")!.click());
   expect(openNote).toHaveBeenCalledWith("Plan.md");
+});
+
+it("lists what a turn changed, offers Undo for all of it, and says what Undo left alone", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  const onToggleEdits = vi.fn();
+  const summary = { changed: ["plan.md"], created: ["ideas/new.md"], deleted: ["old.md"], moved: [["a.md", "b.md"]] as [string, string][], yours: ["mine.md"] };
+  const render = (checkpoint: ChatMessage["checkpoint"]) => act(async () => root.render(<AssistantAnswer message={{ id: "turn", role: "assistant", text: "Tidied up.", state: "complete", checkpoint }} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={onToggleEdits} />));
+  await render({ id: "cp1", state: "applied", summary });
+  const view = host.querySelector(".assistant-checkpoint")!;
+  expect(view.querySelector("summary")?.textContent).toBe("Changed 4 files");
+  expect([...view.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["plan.md · edited", "ideas/new.md · created", "old.md · deleted", "b.md moved from a.md · moved"]);
+  expect(view.textContent).toContain("You edited mine.md during the answer");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Undo changes"]')!.click());
+  expect(onToggleEdits).toHaveBeenCalledOnce();
+  await render({ id: "cp1", state: "undone", summary, skipped: [["plan.md", "changed since, so it was left as is"]] });
+  expect(host.querySelector(".assistant-checkpoint summary")?.textContent).toBe("Undid changes to 4 files");
+  expect(host.querySelector('button[aria-label="Redo changes"]')).not.toBeNull();
+  expect(host.textContent).toContain("Left plan.md as is: changed since, so it was left as is.");
 });

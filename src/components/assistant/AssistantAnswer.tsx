@@ -7,6 +7,7 @@ import { exactTime, useMinuteClock, whenUpdated } from "@/lib/relativeTime";
 import { useStore } from "@/store";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
 import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage, type ToolCall } from "@/store/assistant";
+import { changedAnything, type TurnCheckpoint } from "@/lib/checkpoints";
 import type { ToolDiff } from "@/lib/assistant";
 import { diffCounts, lineDiff } from "@/lib/lineDiff";
 import { relativeTo } from "@/lib/paths";
@@ -178,9 +179,14 @@ function ToolDiffView({ diff }: { diff: ToolDiff }) {
   );
 }
 
-/** What a tool call did, where it happened in the answer: its title, the files it touched or changed, and any output. */
-function ToolLine({ tool }: { tool: ToolCall }) {
-  const running = tool.status === "pending" || tool.status === "in_progress";
+/**
+ * What a tool call did, where it happened in the answer: its title, the files it touched or
+ * changed, and any output. A call still unfinished when the answer ended (declined, or the turn
+ * was stopped) no longer spins.
+ */
+function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
+  const unfinished = tool.status === "pending" || tool.status === "in_progress" || !tool.status;
+  const running = live && unfinished;
   const Icon = running ? Loader2 : tool.status === "failed" ? CircleAlert : TOOL_ICONS[tool.kind ?? ""] ?? Wrench;
   const changed = new Set((tool.diffs ?? []).map((d) => d.path));
   const touched = (tool.locations ?? []).filter((path) => !changed.has(path));
@@ -188,7 +194,7 @@ function ToolLine({ tool }: { tool: ToolCall }) {
     <li className="assistant-tool" data-status={tool.status ?? "pending"}>
       <Icon className="assistant-edit-icon" data-spin={running ? "" : undefined} aria-hidden />
       <div className="min-w-0 flex-1">
-        <span><ToolTitle title={tool.title || "Used a tool"} file={touched.length === 1 ? touched[0] : undefined} />{tool.status === "failed" && <span className="text-muted-foreground"> · failed</span>}</span>
+        <span><ToolTitle title={tool.title || "Used a tool"} file={touched.length === 1 ? touched[0] : undefined} />{tool.status === "failed" && <span className="text-muted-foreground"> · failed</span>}{unfinished && !live && <span className="text-muted-foreground"> · not finished</span>}</span>
         {(touched.length > 1 || (touched.length === 1 && !namesFile(tool.title, touched[0]))) && <div className="assistant-tool-files">{touched.map((path) => <ToolFile key={path} path={path} />)}</div>}
         {tool.diffs?.map((diff) => <ToolDiffView key={diff.path} diff={diff} />)}
         {tool.output && (
@@ -202,8 +208,44 @@ function ToolLine({ tool }: { tool: ToolCall }) {
   );
 }
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** Everything the turn changed in the folder, which Undo reverses as one, and what Undo left alone. */
+function CheckpointView({ checkpoint }: { checkpoint: TurnCheckpoint }) {
+  const { summary, state, skipped, error } = checkpoint;
+  const rows: { path: string; to?: string; what: string }[] = [
+    ...summary.changed.map((path) => ({ path, what: "edited" })),
+    ...summary.created.map((path) => ({ path, what: "created" })),
+    ...summary.deleted.map((path) => ({ path, what: "deleted" })),
+    ...summary.moved.map(([path, to]) => ({ path, to, what: "moved" })),
+  ];
+  const total = rows.length;
+  return (
+    <div className="assistant-checkpoint" data-state={state}>
+      {total > 0 && (
+        <details>
+          <summary>{state === "undone" ? `Undid changes to ${plural(total, "file")}` : `Changed ${plural(total, "file")}`}</summary>
+          <ul className="assistant-checkpoint-list">
+            {rows.map((row) => (
+              <li key={`${row.what}:${row.path}`}>
+                {row.what === "moved" ? <><ToolFile path={state === "undone" ? row.path : row.to!} /> <span className="text-muted-foreground">moved from {state === "undone" ? row.to : row.path}</span></>
+                  : row.what === "deleted" || (row.what === "created" && state === "undone") ? <span className="assistant-tool-path">{row.path}</span>
+                  : <ToolFile path={row.path} />}
+                <span className="text-muted-foreground"> · {row.what}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {summary.yours.length > 0 && <p className="assistant-checkpoint-note">You edited {summary.yours.join(", ")} during the answer; Undo leaves {summary.yours.length === 1 ? "it" : "them"} as you left {summary.yours.length === 1 ? "it" : "them"}.</p>}
+      {skipped?.map(([path, reason]) => <p key={path} className="assistant-checkpoint-note">Left {path} as is: {reason}.</p>)}
+      {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
+    </div>
+  );
+}
+
 /** The answer's text with its tool calls placed where they happened. */
-function Interleaved({ text, tools }: { text: string; tools: ToolCall[] }) {
+function Interleaved({ text, tools, live }: { text: string; tools: ToolCall[]; live: boolean }) {
   const parts: ({ text: string } | { tools: ToolCall[] })[] = [];
   let cursor = 0;
   for (const tool of tools) {
@@ -215,7 +257,7 @@ function Interleaved({ text, tools }: { text: string; tools: ToolCall[] }) {
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor) });
   return <>{parts.map((part, i) => "tools" in part
-    ? <ul key={i} className="assistant-tools">{part.tools.map((tool) => <ToolLine key={tool.id} tool={tool} />)}</ul>
+    ? <ul key={i} className="assistant-tools">{part.tools.map((tool) => <ToolLine key={tool.id} tool={tool} live={live} />)}</ul>
     : part.text.trim() && <AssistantMarkdown key={i} text={part.text.trim()} />)}</>;
 }
 
@@ -232,13 +274,16 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   const now = useMinuteClock();
   const { display } = parseEdits(message.text);
   const edits = message.edits ?? [];
-  const undoable = edits.filter((e) => e.before !== undefined && e.after !== undefined && (e.status === "applied" || e.status === "undone"));
-  const applied = undoable.some((e) => e.status === "applied");
+  const checkpoint = message.checkpoint;
+  // A turn with a checkpoint undoes as one; older chats undo their recorded changes.
+  const undoable = checkpoint ? (changedAnything(checkpoint.summary) ? [checkpoint] : []) : edits.filter((e) => e.before !== undefined && e.after !== undefined && (e.status === "applied" || e.status === "undone"));
+  const applied = checkpoint ? checkpoint.state === "applied" : edits.some((e) => e.status === "applied" && e.before !== undefined && e.after !== undefined);
   return (
     <article className="assistant-answer min-w-0">
-      {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} /> : display && <AssistantMarkdown text={display} />}
+      {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} /> : display && <AssistantMarkdown text={display} />}
       {message.permissions?.map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
+      {checkpoint && <CheckpointView checkpoint={checkpoint} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}
       {message.state === "incomplete" && !running && <p className="mt-1.5 text-[13px] text-muted-foreground">Incomplete</p>}
       {(display || undoable.length > 0) && !running && (

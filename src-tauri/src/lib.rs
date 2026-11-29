@@ -13,6 +13,7 @@ mod launch;
 mod integration_tests;
 mod links;
 mod graph;
+mod checkpoint;
 mod migration;
 mod naming;
 mod relocate;
@@ -107,6 +108,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             graph::get_note_graph,
+            checkpoint::checkpoint_create,
+            checkpoint::checkpoint_finish,
+            checkpoint::checkpoint_restore,
             assistant::assistant_status,
             assistant::assistant_agents,
             assistant::assistant_install_agent,
@@ -128,6 +132,7 @@ pub fn run() {
             assistant::assistant_prompt,
             assistant::assistant_stop,
             assistant::assistant_permission,
+            assistant::assistant_fs_reply,
             initialize_app,
             list_vault,
             read_note,

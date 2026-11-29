@@ -5,7 +5,7 @@
 //! notes folder with its own tools; its permission requests go to the chat's approval card.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -51,6 +51,54 @@ pub struct HostKey {
     pub model: String,
     /// The notes folder the agent works in; none for a window showing a single file.
     pub folder: Option<PathBuf>,
+    /// The file a single-file window shows: the one file the agent may read and write through Glade.
+    pub file: Option<PathBuf>,
+}
+
+/// The largest file an agent may write through Glade.
+const MAX_WRITE: usize = 5 * 1024 * 1024;
+
+/// Where an agent may read and write through Glade's file methods: inside the notes folder (no
+/// hidden paths, no symlinks leading out), or the one file a single-file window shows.
+pub(crate) fn allowed_path(folder: Option<&Path>, file: Option<&Path>, path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("Glade needs an absolute path without ..".into());
+    }
+    if file.is_some_and(|file| file == path) {
+        return Ok(path.to_path_buf());
+    }
+    let folder = folder.ok_or("Only the open file can be read or changed here")?;
+    let base = folder.canonicalize().map_err(|_| "The notes folder is gone")?;
+    let rel = path.strip_prefix(folder).or_else(|_| path.strip_prefix(&base)).map_err(|_| "That path is outside the notes folder")?;
+    if rel.as_os_str().is_empty() || rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        return Err("Glade does not read or change hidden files and folders".into());
+    }
+    let full = base.join(rel);
+    // The nearest folder that exists must still be inside the notes folder once links are followed.
+    let existing = full.ancestors().find(|p| p.exists()).ok_or("That path is outside the notes folder")?;
+    if !existing.canonicalize().map_err(|_| "That path can't be checked")?.starts_with(&base) {
+        return Err("That path leads outside the notes folder".into());
+    }
+    Ok(full)
+}
+
+/// A file's text as the agent should see it: an open editor's unsaved body under the file's
+/// frontmatter from disk (editors hold only the body), or the file as it is on disk.
+pub(crate) fn file_text(path: &Path, editor_body: Option<String>, line: Option<u32>, limit: Option<u32>) -> Result<String, String> {
+    let disk = std::fs::read_to_string(path).map_err(|_| "That file can't be read as text")?;
+    let text = match editor_body {
+        Some(body) => {
+            let prefix = disk.len() - crate::frontmatter::body_of(&disk).len();
+            format!("{}{}", &disk[..prefix], body)
+        }
+        None => disk,
+    };
+    if line.is_none() && limit.is_none() {
+        return Ok(text);
+    }
+    let start = line.unwrap_or(1).saturating_sub(1) as usize;
+    let count = limit.map_or(usize::MAX, |l| l as usize);
+    Ok(text.split_inclusive('\n').skip(start).take(count).collect())
 }
 
 /// Permission requests waiting for the user, by request id: their session and where the answer goes.
@@ -61,7 +109,8 @@ fn waiting() -> &'static Waiting {
     WAITING.get_or_init(Default::default)
 }
 
-/// Delivers the user's choice (an option id, or none to decline). False when nothing waits for it.
+/// Delivers the frontend's answer to a waiting request: the user's choice for a permission (an
+/// option id, or none to decline), or an open editor's text for a read. False when nothing waits.
 pub fn answer_permission(request: &str, option: Option<String>) -> bool {
     let entry = waiting().lock().ok().and_then(|mut waiting| waiting.remove(request));
     entry.is_some_and(|(_, sender)| sender.send(option).is_ok())
@@ -185,7 +234,7 @@ fn start(key: HostKey) -> Result<Host, String> {
 type Sinks = Arc<Mutex<HashMap<String, (Emit, Arc<AtomicUsize>)>>>;
 
 async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>) -> Result<(), String> {
-    let HostKey { provider, entry, model, folder } = key;
+    let HostKey { provider, entry, model, folder, file } = key;
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), &model)?;
@@ -205,6 +254,9 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
     let sinks: Sinks = Arc::default();
     let updates = sinks.clone();
     let permissions = sinks.clone();
+    let reads = sinks.clone();
+    let (read_folder, read_file) = (folder.clone(), file.clone());
+    let (write_folder, write_file) = (folder.clone(), file.clone());
     let connection = Client.v1()
         .name("glade")
         .on_receive_notification(async move |notification: UntypedMessage, _| {
@@ -248,8 +300,53 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             });
             Ok(())
         }, agent_client_protocol::on_receive_request!())
+        .on_receive_request(async move |request: ReadTextFileRequest, responder, _| {
+            // An open editor may hold text not saved yet; the frontend answers with it, else disk.
+            let path = match allowed_path(read_folder.as_deref(), read_file.as_deref(), &request.path) {
+                Ok(path) => path,
+                Err(error) => return responder.respond_with_error(agent_client_protocol::Error::invalid_params().data(error)),
+            };
+            let session = request.session_id.0.to_string();
+            let sink = reads.lock().ok().and_then(|s| s.get(&session).cloned());
+            let (line, limit) = (request.line, request.limit);
+            let id = uuid::Uuid::new_v4().to_string();
+            let (sender, receiver) = oneshot::channel();
+            if let Ok(mut waiting) = waiting().lock() {
+                waiting.insert(id.clone(), (session, sender));
+            }
+            let asked = sink.is_some_and(|(emit, _)| emit(AssistantEvent { kind: "fs_read", text: serde_json::json!({ "id": id, "path": path }).to_string() }).is_ok());
+            if !asked {
+                answer_permission(&id, None);
+            }
+            tokio::task::spawn_local(async move {
+                let body = tokio::time::timeout(Duration::from_secs(3), receiver).await.ok().and_then(Result::ok).flatten();
+                let _ = match file_text(&path, body, line, limit) {
+                    Ok(content) => responder.respond(ReadTextFileResponse::new(content)),
+                    Err(error) => responder.respond_with_error(agent_client_protocol::Error::invalid_params().data(error)),
+                };
+            });
+            Ok(())
+        }, agent_client_protocol::on_receive_request!())
+        .on_receive_request(async move |request: WriteTextFileRequest, responder, _| {
+            // A plain write, as an agent writing to disk itself would make: the watcher reloads
+            // open editors, and the turn's checkpoint counts it as the agent's change.
+            let path = match allowed_path(write_folder.as_deref(), write_file.as_deref(), &request.path) {
+                Ok(path) if request.content.len() <= MAX_WRITE => path,
+                Ok(_) => return responder.respond_with_error(agent_client_protocol::Error::invalid_params().data("That text is too large to write")),
+                Err(error) => return responder.respond_with_error(agent_client_protocol::Error::invalid_params().data(error)),
+            };
+            let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, &request.content));
+            match written {
+                Ok(()) => responder.respond(WriteTextFileResponse::new()),
+                Err(error) => responder.respond_with_error(agent_client_protocol::Error::internal_error().data(error.to_string())),
+            }
+        }, agent_client_protocol::on_receive_request!())
         .connect_with(transport, async move |cx| {
+            // Reads and writes through Glade: agents that use them (Gemini CLI) see unsaved text and
+            // stay inside the notes folder.
+            let capabilities = ClientCapabilities::new().fs(FileSystemCapabilities::new().read_text_file(true).write_text_file(true));
             let hello = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)
+                .client_capabilities(capabilities)
                 .client_info(Implementation::new("glade", env!("CARGO_PKG_VERSION"))))
                 .block_task().await?;
             if hello.protocol_version != ProtocolVersion::V1 {
@@ -388,6 +485,39 @@ mod tests {
         assert_eq!(card["detail"], "rm old.md");
         assert_eq!(card["locations"], serde_json::json!(["/notes/old.md"]));
         assert_eq!(card["options"][1], serde_json::json!({ "id": "never", "name": "Reject", "kind": "reject_once" }));
+    }
+
+    #[test]
+    fn agents_read_and_write_only_inside_the_notes_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join("notes");
+        std::fs::create_dir_all(notes.join("sub")).unwrap();
+        std::fs::write(dir.path().join("secret.md"), "x").unwrap();
+        let ok = |path: &Path| allowed_path(Some(&notes), None, path);
+        assert_eq!(ok(&notes.join("sub/plan.md")).unwrap(), notes.canonicalize().unwrap().join("sub/plan.md"));
+        assert!(ok(&notes.join("new/deep/idea.md")).is_ok(), "new files in new folders are fine");
+        for bad in [dir.path().join("secret.md"), notes.join("../secret.md"), notes.join(".obsidian/app.json"), notes.join("sub/.hidden.md"), PathBuf::from("relative.md"), notes.clone()] {
+            assert!(ok(&bad).is_err(), "{}", bad.display());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.path(), notes.join("out")).unwrap();
+            assert!(ok(&notes.join("out/secret.md")).is_err(), "a link out of the folder");
+        }
+        // A single-file window: only that file.
+        let loose = dir.path().join("secret.md");
+        assert!(allowed_path(None, Some(&loose), &loose).is_ok());
+        assert!(allowed_path(None, Some(&loose), &dir.path().join("other.md")).is_err());
+    }
+
+    #[test]
+    fn reads_combine_the_frontmatter_on_disk_with_an_editors_unsaved_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("plan.md");
+        std::fs::write(&note, "---\ntags: [work]\n---\n# Plan\n\nsaved\n").unwrap();
+        assert_eq!(file_text(&note, None, None, None).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nsaved\n");
+        assert_eq!(file_text(&note, Some("# Plan\n\nunsaved\n".into()), None, None).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nunsaved\n");
+        assert_eq!(file_text(&note, None, Some(4), Some(2)).unwrap(), "# Plan\n\n");
     }
 
     #[test]

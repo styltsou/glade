@@ -78,13 +78,14 @@ if (new URLSearchParams(location.search).has("approval")) useAssistant.setState(
     ] } },
   ] } },
 });
-// `?tools` shows an agent using its own tools: calls placed in the text, a diff, and a permission card waiting.
+// `?tools` shows an agent using its own tools; `?tools=done` shows the finished turn with its checkpoint: calls placed in the text, a diff, and a permission card waiting.
+const done = new URLSearchParams(location.search).get("tools") === "done";
 const toolText = "I'll look at the roadmap first. Two items are done, so I ticked them. Now the drafts folder.";
 const after = (sentence: string) => toolText.indexOf(sentence) + sentence.length;
 if (new URLSearchParams(location.search).has("tools")) useAssistant.setState({
   chats: { [scope]: { id: "tools", messages: [
     { id: "tu", role: "user", text: "Tick off the done items in the roadmap and remove the old drafts folder" },
-    { id: "ta", role: "assistant", state: "incomplete", text: toolText, tools: [
+    { id: "ta", role: "assistant", state: done ? "complete" : "incomplete", ...(done ? { checkpoint: { id: "cp", state: "applied" as const, summary: { changed: ["roadmap.md"], created: ["ideas/launch.md"], deleted: ["old-drafts/first.md"], moved: [["inbox.md", "archive/inbox.md"]] as [string, string][], yours: ["meeting-notes.md"] } } } : {}), text: toolText, tools: [
       { id: "t1", title: "Read roadmap.md", kind: "read", status: "completed", locations: ["/component-preview/roadmap.md"], at: after("first.") },
       { id: "t2", title: "Edit roadmap.md", kind: "edit", status: "completed", at: after("ticked them."), diffs: [{ path: "/component-preview/roadmap.md", old: "# Roadmap\n\n- [ ] Graph view\n- [ ] Releases\n- [ ] Templates\n", new: "# Roadmap\n\n- [x] Graph view\n- [x] Releases\n- [ ] Templates\n" }] },
       { id: "t3", title: "Run git status", kind: "execute", status: "failed", output: "fatal: not a git repository", at: after("ticked them.") },
@@ -95,7 +96,7 @@ if (new URLSearchParams(location.search).has("tools")) useAssistant.setState({
       ] },
     ] },
   ] } },
-  runs: { [scope]: { id: "ta", conversation: "tools", activity: "Waiting for your approval…" } },
+  ...(done ? {} : { runs: { [scope]: { id: "ta", conversation: "tools", activity: "Waiting for your approval…" } } }),
 });
 const { applyToDOM } = await import("./store/slices/themeSlice");
 applyToDOM("claude", "dark");

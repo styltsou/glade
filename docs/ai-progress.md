@@ -12,6 +12,8 @@ This is the implementation checklist and handoff record for Glade's AI features.
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
 - [x] Agents work in the open notes folder with their own tools (Zed route step 1, 2026-11-30). The working directory is the notes folder (an empty private folder when a single file is open); `session/request_permission` goes to a chat card with the agent's own options; open notes are saved before each message; the prompt no longer teaches `<glade-*>` blocks and new answers' blocks are not applied. Defaults: edits inside the folder go ahead, commands, the web and anything outside the folder ask (Codex Workspace access mode, Claude Code `acceptEdits`, OpenCode edit allowed and bash/webfetch ask, Gemini default). No Glade sandbox, so no Linux-only requirement; each run still gets a private home with only sign-in data.
 - [x] The agent's tool calls show in its answer where they happened (Zed route step 2, 2026-11-30): an icon per kind, a spinner while running, "failed" when they fail, the files they touched (notes in the open folder open on click; a title naming its one file links that name), each changed file with `+added −removed` and its changed lines on demand, and command output on demand. The status line shows the running call's title.
+- [x] Agents can read and write through Glade (Zed route step 4, 2026-11-30): Glade offers ACP's `fs/read_text_file` and `fs/write_text_file`. A read of a note open in an editor gets its unsaved body under the frontmatter from disk; other reads, and line/limit ranges, come from disk. Writes go to disk plainly, so editors reload and the checkpoint counts them as the agent's. Both refuse paths outside the notes folder, hidden paths and symlinks leading out; a single-file window allows only that file. Gemini CLI uses these inside the project; Claude Code and Codex don't.
+- [x] Undo/Redo for a whole turn from folder checkpoints (Zed route step 3, 2026-11-30). Before and after each turn in a folder window, Glade records every note's path and content hash and stores each content once (`checkpoint.rs`, app data `assistant-checkpoints/`). The answer lists what the turn changed (edited, created, deleted, moved, with links); Undo puts back what is still as the turn left it (old text, deleted notes from the store, moves back, created notes to the trash, empty new folders removed) and Redo the reverse. Notes changed since are left alone and listed; notes the user edited during the turn (Glade's own saves) are left out and named. Markdown only; notes over 5 MB aren't kept; the newest 200 checkpoints within 30 days are kept.
 - [x] ~~Linux sandbox with explicit note snapshots and denied native tool permissions.~~ Replaced by the item above on 2026-11-30.
 - Note: the `<glade-*>` items below (edits, renames, moves, deletes, creating, their approval card and Undo) now apply only to chats from before 2026-11-30. Their parser and Undo stay so those chats display and undo correctly.
 - [x] Resizable side chat, streamed answers, Stop and New chat.
@@ -49,6 +51,11 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Zed route step 4 (2026-11-30): full frontend suite | 831 passed |
+| Zed route step 4 (2026-11-30): full Rust suite | 146 passed; 6 live/benchmark tests intentionally ignored |
+| Zed route step 3 (2026-11-30): full frontend suite | 828 passed |
+| Zed route step 3 (2026-11-30): full Rust suite | 143 passed; 6 live/benchmark tests intentionally ignored |
+| Zed route step 3 (2026-11-30): component preview (`?tools=done`) | Change list, "you edited" note, Undo button and "not finished" tool line checked visually |
 | Zed route step 2 (2026-11-30): full frontend suite | 824 passed |
 | Zed route step 2 (2026-11-30): full Rust suite | 139 passed; 6 live/benchmark tests intentionally ignored |
 | Zed route step 2 (2026-11-30): component preview (`/src/test-assistant.html?tools`, dark theme) | Tool lines, title link, diff and output checked visually |
@@ -77,8 +84,8 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [x] Zed route 1: run agents in the notes folder with their own tools; wire `session/request_permission` to the approval card; save open notes before each turn; drop the `<glade-*>` instructions. *(2026-11-30; automated tests only.)*
 - [ ] Live check of Zed route 1 with each agent: an edit, a create, a rename via shell, a delete, a refused permission, Stop while a card waits, an open note with unsaved text, and a single-file window.
 - [x] Zed route 2: tool-call activity lines with diffs and file links. *(2026-11-30; automated tests and the component preview, not a live agent.)*
-- [ ] Zed route 3: folder checkpoints with turn Undo/Redo.
-- [ ] Zed route 4: `fs/read_text_file` and `fs/write_text_file` through open editors.
+- [x] Zed route 3: folder checkpoints with turn Undo/Redo. *(2026-11-30; automated tests and the component preview, not a live agent.)*
+- [x] Zed route 4: `fs/read_text_file` and `fs/write_text_file`. *(2026-11-30; automated tests with a fake agent, not Gemini CLI live.)*
 - [ ] Zed route 5: mode picker; link updates for agent moves.
 - [ ] Zed route 6: live checks on Linux, Windows and macOS with each agent, then remove the release gate.
 - [ ] Live desktop check: edit a linked note, rename its title/file/parent folder, follow inbound and outbound links and chat references, then Undo/Redo and reopen saved history.
@@ -96,6 +103,24 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-30 — Zed route step 4: reads and writes through Glade
+
+- **Capabilities:** the warm host now advertises `fs.readTextFile` and `fs.writeTextFile`.
+- **Reads:** the host asks the frontend (`fs_read` event) for the body of the note if it is open in an editor, waits up to 3 s, and answers with that body under the file's frontmatter from disk (editors hold only the body), or the file from disk; `line` and `limit` select a range. The frontend answers through `assistant_fs_reply`, also for a chat that was left, since the agent is still waiting.
+- **Writes:** a plain write to disk after the path checks, up to 5 MB, creating folders as needed. Not through the editor, as first planned: the watcher reloads open editors, and the step 3 checkpoint counts the change as the agent's (editor saves would count as the user's and be left out of Undo).
+- **Path checks (`allowed_path`):** absolute, no `..`, inside the notes folder after following links, no hidden segments; a single-file window allows only that file. `HostKey` gained `file` for that case.
+- **Tests:** the fake ACP agent reads a note, writes a copy, and tries to write outside the folder; the warm-host test checks the unsaved body arrives under the frontmatter, the copy is written and the outside write refused. Unit tests for the path rules (including a symlink out) and for combining frontmatter and body; frontend tests for answering from an open editor and for a chat that was left.
+- **Not checked live** with Gemini CLI.
+
+### 2026-11-30 — Zed route step 3: checkpoints and turn Undo/Redo
+
+- **Backend (`src-tauri/src/checkpoint.rs`):** `checkpoint_create` snapshots the window's folder before a turn: each Markdown note's path and SHA-256, its content stored once per hash under `assistant-checkpoints/blobs/`, and the folder list. A size/mtime cache avoids re-reading unchanged notes. `checkpoint_finish` snapshots again and returns what changed (edited, created, deleted, moved, where a moved note is one that left a path and appeared elsewhere with the same content). Notes whose content is Glade's own last write (`watch::saved_by_glade`) are the user's typing and are taken out of the turn. `checkpoint_restore` undoes or redoes: only notes still in the other side's state change; moves are renamed back; removals go to the trash; restored text is written plainly so the watcher reloads open editors. New empty folders are removed and removed folders recreated. Pruning keeps the newest 200 checkpoints within 30 days and drops unused content.
+- **Frontend:** a folder turn saves open notes, then creates a checkpoint before the agent runs and finishes it when the turn ends (also after Stop or an error). The answer keeps it when anything changed; Undo/Redo on the answer saves open notes, then restores, and lists what was left alone. Types and `changedAnything` live in `src/lib/checkpoints.ts`.
+- **Fixed on the way:** a tool call still pending when the answer ended kept spinning; it now reads "not finished".
+- **Tests:** Rust tests for a turn with every kind of change undone and redone, the user's typing left out, a note changed after the turn left alone, a second Undo being harmless, checkpoints tied to their folder, and storage dedup. Store tests for the order of the calls, no checkpoint without changes or outside a folder, and Undo/Redo; an answer test for the change list and messages.
+- **Known limits:** non-Markdown files aren't covered; two turns at once in the same folder (two windows) would each see the other's changes. (Step 4 writes agent text to disk directly, so it isn't mistaken for Glade's own saves.)
+- **Not checked live** with a real agent.
 
 ### 2026-11-30 — Zed route step 2: tool calls in the answer
 

@@ -4,14 +4,16 @@ import { persist } from "zustand/middleware";
 import { AI_ENABLED } from "@/lib/features";
 import { useStore } from "@/store";
 import { invoke } from "@tauri-apps/api/core";
-import { answerPermission, assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot, type PermissionCard, type ToolUpdate } from "@/lib/assistant";
+import { answerPermission, answerRead, assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot, type PermissionCard, type ToolUpdate } from "@/lib/assistant";
 import { toggleChanges, type AppliedEdit, type ApprovalDecision, type ApprovalRequest } from "@/lib/assistantChanges";
 import { flushOpenEditors } from "@/lib/fileChanges";
+import { changedAnything, type CheckpointSummary, type TurnCheckpoint } from "@/lib/checkpoints";
 import type { ApprovalKind } from "@/lib/assistantEdits";
 import { relocateChat, type ChatReference } from "@/lib/assistantReferences";
 import { movedScope, onNoteMove, type NoteMove } from "@/lib/noteMoves";
 
 export type { AppliedEdit } from "@/lib/assistantChanges";
+export type { CheckpointSummary, TurnCheckpoint } from "@/lib/checkpoints";
 
 export interface ChatMessage {
   id: string;
@@ -29,6 +31,8 @@ export interface ChatMessage {
   permissions?: AnsweredPermission[];
   /** The agent's tool calls, in the order they started. */
   tools?: ToolCall[];
+  /** What the turn changed in the notes folder, for Undo and Redo of the whole turn. */
+  checkpoint?: TurnCheckpoint;
   /** When it was sent, or when the answer finished; milliseconds. */
   at?: number;
 }
@@ -386,6 +390,28 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   toggleEdits: async (scope, messageId) => {
     if (get().runs[scope] || toggling.has(messageId)) return;
     const message = get().chats[scope]?.messages.find((m) => m.id === messageId);
+    const checkpoint = message?.checkpoint;
+    if (checkpoint) {
+      toggling.add(messageId);
+      const setCheckpoint = (next: TurnCheckpoint) => set((s) => {
+        const chat = s.chats[scope];
+        return chat ? { chats: { ...s.chats, [scope]: { ...chat, messages: chat.messages.map((m) => m.id === messageId ? { ...m, checkpoint: next } : m) } } } : s;
+      });
+      try {
+        // What the user sees must be on disk, so typing since the turn counts as a change.
+        await flushOpenEditors(useStore.getState().saveNote);
+        const undo = checkpoint.state === "applied";
+        const outcome = await invoke<{ restored: string[]; skipped: [string, string][] }>("checkpoint_restore", { id: checkpoint.id, undo });
+        setCheckpoint({ ...checkpoint, state: undo ? "undone" : "applied", skipped: outcome.skipped, error: undefined });
+        await useStore.getState().refreshTree();
+      } catch (cause) {
+        setCheckpoint({ ...checkpoint, error: String(cause) });
+      } finally {
+        touch(scope);
+        toggling.delete(messageId);
+      }
+      return;
+    }
     if (!message?.edits) return;
     toggling.add(messageId);
     const unwatch = onNoteMove((move) => { scope = movedScope(scope, move); });
@@ -431,16 +457,25 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     touch(scope);
     let workspace = assistantScope();
     const unwatch = onNoteMove((move) => { scope = movedScope(scope, move); workspace = movedScope(workspace, move); });
+    let checkpoint: string | null = null;
     try {
       const isActive = () => get().runs[scope]?.id === id && get().chats[scope]?.id === conversation.id && assistantScope() === workspace;
       // The agent reads and changes files on disk, so it must see what the user sees.
       await flushOpenEditors(useStore.getState().saveNote);
+      // A snapshot of the folder's notes, so Undo can reverse whatever the agent does, shell included.
+      if (useStore.getState().target?.kind === "folder") checkpoint = await invoke<string>("checkpoint_create").catch(() => null);
       // Glade owns history. A new agent session gets the whole transcript; a warm one only the new message.
       const prompt = instructionsFor(useStore.getState().target) + JSON.stringify({
         conversation: [...conversation.messages.filter((m) => m.state !== "error"), user].map(({ role, text: content, snapshots }) => ({ role, content, attachedNotes: snapshots })),
       });
       const next = JSON.stringify({ newMessage: { role: "user", content: user.text, attachedNotes: user.snapshots } });
       const result = await runAssistant(id, prompt, (event) => {
+        // A read through Glade gets the open editor's text, even from a chat that was left.
+        if (event.kind === "fs_read") {
+          const read = JSON.parse(event.text) as { id: string; path: string };
+          void answerRead(read.id, read.path).catch(() => {});
+          return;
+        }
         if (!isActive()) {
           // A chat that was left can't answer; its agent is told no.
           if (event.kind === "permission") void answerPermission((JSON.parse(event.text) as PermissionCard).id, null);
@@ -485,6 +520,10 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     } catch (error) {
       update((m) => ({ ...m, text: m.text ? `${m.text}\n\n${String(error)}` : String(error), state: "error", permissions: declineUnanswered(m.permissions) }));
     } finally {
+      if (checkpoint) {
+        const summary = await invoke<CheckpointSummary>("checkpoint_finish", { id: checkpoint }).catch(() => null);
+        if (summary && (changedAnything(summary) || summary.yours.length)) update((m) => ({ ...m, checkpoint: { id: checkpoint!, state: "applied", summary } }));
+      }
       set((s) => s.runs[scope]?.id === id ? { runs: { ...s.runs, [scope]: undefined } } : s);
       if (get().chats[scope]?.id === conversation.id) touch(scope);
       unwatch();

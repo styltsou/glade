@@ -24,7 +24,7 @@ for line in sys.stdin:
     method = request.get("method")
     request_id = request.get("id")
     if method == "initialize":
-        assert not request["params"].get("clientCapabilities", {}).get("fs", {}).get("writeTextFile")
+        capabilities = request["params"].get("clientCapabilities", {})
         send({"id": request_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     elif method == "session/new":
         sessions += 1
@@ -43,6 +43,15 @@ for line in sys.stdin:
             # Where the agent was started, so tests can check it works in the notes folder.
             update("agent_message_chunk", os.getcwd(), session)
             send({"id": pending, "result": {"stopReason": "end_turn"}})
+            continue
+        if scenario.startswith("fs:"):
+            # Read a note through Glade, write a new one from it, then try a path outside the folder.
+            asking = session
+            if not capabilities.get("fs", {}).get("readTextFile"):
+                update("agent_message_chunk", "no fs", session)
+                send({"id": pending, "result": {"stopReason": "end_turn"}})
+                continue
+            send({"id": "read", "method": "fs/read_text_file", "params": {"sessionId": session, "path": os.path.join(os.getcwd(), "plan.md")}})
             continue
         if scenario.startswith("ask:"):
             # Ask before a tool runs, then say what the user chose.
@@ -75,6 +84,14 @@ for line in sys.stdin:
                 "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Write a note", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}, {"optionId": "deny", "name": "Reject once", "kind": "reject_once"}]
             }})
+    elif request_id == "read":
+        read = request["result"]["content"]
+        send({"id": "write", "method": "fs/write_text_file", "params": {"sessionId": asking, "path": os.path.join(os.getcwd(), "new", "copy.md"), "content": read}})
+    elif request_id == "write":
+        send({"id": "outside", "method": "fs/write_text_file", "params": {"sessionId": asking, "path": os.path.join(os.path.dirname(os.getcwd()), "escape.md"), "content": "x"}})
+    elif request_id == "outside":
+        update("agent_message_chunk", "outside:" + ("refused" if "error" in request else "written"), asking)
+        send({"id": pending, "result": {"stopReason": "end_turn"}})
     elif request_id == "ask":
         outcome = request["result"]["outcome"]
         update("agent_message_chunk", "chose:" + outcome.get("optionId", outcome["outcome"]), asking)

@@ -4,6 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { DOMParser } from "@tiptap/pm/model";
 import { useStore } from "@/store";
 import type { AgentId } from "@/lib/assistantAgents";
+import { baseName, relativeTo } from "@/lib/paths";
 
 export const ASK_AI_EVENT = "glade:ask-ai";
 export const MAX_ASSISTANT_INPUT = 160_000;
@@ -82,9 +83,10 @@ export function askAI(editor: Editor): void {
 export interface AssistantEvent {
   /**
    * `title` is a name the agent gave the session, when it does; `permission` carries a
-   * {@link PermissionCard} as JSON, and `tool` a {@link ToolUpdate}.
+   * {@link PermissionCard} as JSON, `tool` a {@link ToolUpdate}, and `fs_read` an agent reading a
+   * file through Glade (`{ id, path }`), answered with {@link answerRead}.
    */
-  kind: "text" | "activity" | "title" | "permission" | "tool";
+  kind: "text" | "activity" | "title" | "permission" | "tool" | "fs_read";
   text: string;
 }
 
@@ -115,6 +117,18 @@ export interface ToolUpdate {
   diffs?: ToolDiff[];
   /** A short excerpt of what it returned, such as a command's output. */
   output?: string;
+}
+
+/**
+ * Answers an agent's read of `path` (absolute): the body of the note open in an editor, unsaved
+ * text included, or null to read the file from disk. The backend adds the frontmatter from disk.
+ */
+export function answerRead(request: string, path: string): Promise<boolean> {
+  const target = useStore.getState().target;
+  const relative = target?.kind === "folder" ? relativeTo(target.path, path) : null;
+  const editor = [relative, path, baseName(path)].map((candidate) => (candidate ? assistantEditorFor(candidate) : undefined)).find(Boolean);
+  const body = editor?.snapshot()?.content ?? null;
+  return invoke<boolean>("assistant_fs_reply", { request, content: body });
 }
 
 /** Answers a permission request with one of its options, or none to decline. False when it no longer waits. */
