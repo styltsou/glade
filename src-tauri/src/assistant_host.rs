@@ -36,7 +36,12 @@ pub struct Turn {
     pub emit: Emit,
     pub stop: watch::Receiver<bool>,
     pub reply: oneshot::Sender<Result<AssistantResult, String>>,
+    /// The session mode the user chose for this agent; the session switches to it before the prompt.
+    pub mode: Option<String>,
 }
+
+/// The modes an agent offers (from its sessions), as the mode picker lists them.
+pub type Modes = Arc<Mutex<Option<serde_json::Value>>>;
 
 enum Command {
     Turn(Turn),
@@ -153,6 +158,7 @@ struct Host {
     commands: mpsc::UnboundedSender<Command>,
     alive: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
+    modes: Modes,
 }
 
 /// One warm agent per window.
@@ -196,6 +202,14 @@ impl AgentHosts {
         }
     }
 
+    /// The modes the window's agent offers, once it has opened a session: `{ current, available }`.
+    pub fn modes(&self, window: &str) -> Option<serde_json::Value> {
+        let hosts = self.0.lock().ok()?;
+        let host = hosts.get(window)?;
+        let modes = host.modes.lock().ok()?.clone();
+        modes
+    }
+
     fn provider(&self, window: &str) -> Option<Provider> {
         self.0.lock().ok()?.get(window).map(|h| h.key.provider)
     }
@@ -205,7 +219,8 @@ fn start(key: HostKey) -> Result<Host, String> {
     let (commands, receiver) = mpsc::unbounded_channel();
     let alive = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
-    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone() };
+    let modes: Modes = Arc::default();
+    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone(), modes: modes.clone() };
     std::thread::Builder::new()
         .name("glade-agent".into())
         .spawn(move || {
@@ -217,7 +232,7 @@ fn start(key: HostKey) -> Result<Host, String> {
                 }
             };
             let mut receiver = receiver;
-            let error = runtime.block_on(tokio::task::LocalSet::new().run_until(serve(key, &mut receiver, ready))).err();
+            let error = runtime.block_on(tokio::task::LocalSet::new().run_until(serve(key, &mut receiver, ready, modes))).err();
             alive.store(false, Ordering::Relaxed);
             // Turns that never reached the agent learn why.
             receiver.close();
@@ -233,7 +248,7 @@ fn start(key: HostKey) -> Result<Host, String> {
 
 type Sinks = Arc<Mutex<HashMap<String, (Emit, Arc<AtomicUsize>)>>>;
 
-async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>) -> Result<(), String> {
+async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>, offered: Modes) -> Result<(), String> {
     let HostKey { provider, entry, model, folder, file } = key;
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
@@ -355,19 +370,30 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             let open = {
                 let cx = cx.clone();
                 let workspace = workspace.clone();
+                let offered = offered.clone();
                 move || {
                     let cx = cx.clone();
                     let workspace = workspace.clone();
+                    let offered = offered.clone();
                     async move {
                         let session = cx.send_request(NewSessionRequest::new(workspace)).block_task().await?;
+                        let mut current = session.modes.as_ref().map(|m| m.current_mode_id.0.to_string());
                         if let Some(mode) = mode {
-                            let offered = session.modes.as_ref().is_some_and(|m| m.available_modes.iter().any(|m| m.id.0.as_ref() == mode));
-                            if !offered {
+                            let has = session.modes.as_ref().is_some_and(|m| m.available_modes.iter().any(|m| m.id.0.as_ref() == mode));
+                            if !has {
                                 return Err(agent_client_protocol::Error::internal_error());
                             }
                             cx.send_request(SetSessionModeRequest::new(session.session_id.clone(), mode)).block_task().await?;
+                            current = Some(mode.to_owned());
                         }
-                        Ok::<SessionId, agent_client_protocol::Error>(session.session_id)
+                        // What the mode picker offers: the agent's own modes and names.
+                        if let Some(modes) = &session.modes {
+                            let available: Vec<serde_json::Value> = modes.available_modes.iter().map(|m| serde_json::json!({ "id": m.id.0.to_string(), "name": m.name, "description": m.description })).collect();
+                            if let Ok(mut offered) = offered.lock() {
+                                *offered = Some(serde_json::json!({ "current": current, "available": available }));
+                            }
+                        }
+                        Ok::<(SessionId, Option<String>), agent_client_protocol::Error>((session.session_id, current))
                     }
                 }
             };
@@ -375,6 +401,8 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             let mut spare = Some(open().await?);
             ready.store(true, Ordering::Relaxed);
             let mut sessions: HashMap<String, SessionId> = HashMap::new();
+            // Each session's mode, so a turn switches only when the user chose another one.
+            let mut session_modes: HashMap<String, Option<String>> = HashMap::new();
             let running = Arc::new(AtomicUsize::new(0));
             loop {
                 let command = tokio::select! {
@@ -393,9 +421,9 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                 let session = match known.clone() {
                     Some(session) => session,
                     None => match spare.take() {
-                        Some(session) => session,
+                        Some((session, current)) => { session_modes.insert(session.0.to_string(), current); session }
                         None => match open().await {
-                            Ok(session) => session,
+                            Ok((session, current)) => { session_modes.insert(session.0.to_string(), current); session }
                             Err(_) => {
                                 let _ = turn.reply.send(Err(format!("{} could not open a session. Try again.", provider.name())));
                                 continue;
@@ -404,6 +432,19 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                     },
                 };
                 sessions.insert(turn.conversation.clone(), session.clone());
+                // The mode the user picked, if the agent offers it and the session isn't in it yet.
+                if let Some(wanted) = turn.mode.clone() {
+                    let offers = offered.lock().ok().and_then(|o| o.clone()).is_some_and(|o| o["available"].as_array().is_some_and(|all| all.iter().any(|m| m["id"] == wanted.as_str())));
+                    let current = session_modes.get(session.0.as_ref()).cloned().flatten();
+                    if offers && current.as_deref() != Some(wanted.as_str())
+                        && cx.send_request(SetSessionModeRequest::new(session.clone(), wanted.clone())).block_task().await.is_ok()
+                    {
+                        session_modes.insert(session.0.to_string(), Some(wanted.clone()));
+                        if let Ok(mut offered) = offered.lock() {
+                            if let Some(offered) = offered.as_mut() { offered["current"] = wanted.into(); }
+                        }
+                    }
+                }
                 let text = if known.is_some() { turn.next } else { turn.full };
                 if let Ok(mut sinks) = sinks.lock() {
                     sinks.insert(session.0.to_string(), (turn.emit.clone(), Arc::new(AtomicUsize::new(0))));

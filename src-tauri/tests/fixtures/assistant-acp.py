@@ -17,6 +17,7 @@ def update(kind, text, session="fixture"):
 
 pending = None
 mode_switched = False
+modes = {}
 sessions = 0
 scenario = ""
 for line in sys.stdin:
@@ -29,16 +30,23 @@ for line in sys.stdin:
     elif method == "session/new":
         sessions += 1
         send({"id": request_id, "result": {"sessionId": f"fixture-{sessions}", "modes": {
-            "currentModeId": "read-only", "availableModes": [{"id": "read-only", "name": "Read only"}]
+            "currentModeId": "read-only", "availableModes": [
+                {"id": "read-only", "name": "Read only"},
+                {"id": "write", "name": "Write", "description": "Edit files"}]
         }}})
     elif method == "session/set_mode":
-        assert request["params"]["modeId"] == "read-only"
+        assert request["params"]["modeId"] in ("read-only", "write")
         mode_switched = True
+        modes[request["params"]["sessionId"]] = request["params"]["modeId"]
         send({"id": request_id, "result": {}})
     elif method == "session/prompt":
         pending = request_id
         scenario = request["params"]["prompt"][0]["text"]
         session = request["params"]["sessionId"]
+        if scenario.startswith("mode:"):
+            update("agent_message_chunk", "mode:" + modes.get(session, "read-only"), session)
+            send({"id": pending, "result": {"stopReason": "end_turn"}})
+            continue
         if scenario.startswith("cwd:"):
             # Where the agent was started, so tests can check it works in the notes folder.
             update("agent_message_chunk", os.getcwd(), session)

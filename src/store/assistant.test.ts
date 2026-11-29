@@ -156,6 +156,7 @@ it("tells the agent to work in the folder with its own tools, or on the one open
   await useAssistant.getState().send("notes", "Find my plans", []);
   store.target = null;
   expect(chatCalls()[0][1]).toContain("Use your own tools");
+  expect(chatCalls()[0][1]).toContain("Prefer your file tools");
   expect(chatCalls()[0][1]).not.toContain("<glade-edit");
 });
 
@@ -393,15 +394,16 @@ describe("the agent's tool calls", () => {
     const sending = useAssistant.getState().send("notes", "Tidy Plan.md", []);
     await vi.waitFor(() => expect(emit).toBeDefined());
     emit!({ kind: "text", text: "Tidying it. " });
-    emit!({ kind: "tool", text: JSON.stringify({ id: "t1", title: "Edit Plan.md", kind: "edit", status: "in_progress" }) });
-    expect(useAssistant.getState().runs.notes?.activity).toBe("Edit Plan.md…");
+    emit!({ kind: "tool", text: JSON.stringify({ id: "t1", title: "sed -i s/a/b/ Plan.md", kind: "edit", status: "in_progress", locations: ["/notes/Plan.md"] }) });
+    // Plain words, never the command.
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Editing Plan.md…");
     emit!({ kind: "tool", text: JSON.stringify({ id: "t1", status: "completed" }) });
     emit!({ kind: "text", text: "Done." });
     finish({ stopReason: "end_turn" });
     await sending;
     const answer = useAssistant.getState().chats.notes.messages[1];
     expect(answer.text).toBe("Tidying it. Done.");
-    expect(answer.tools).toEqual([{ id: "t1", title: "Edit Plan.md", kind: "edit", status: "completed", at: 12 }]);
+    expect(answer.tools).toEqual([{ id: "t1", title: "sed -i s/a/b/ Plan.md", kind: "edit", status: "completed", locations: ["/notes/Plan.md"], at: 12 }]);
   });
 });
 
@@ -447,5 +449,20 @@ describe("turn checkpoints", () => {
     await useAssistant.getState().toggleEdits("notes", id);
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: false });
     expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", skipped: [] });
+  });
+});
+
+describe("agent modes", () => {
+  it("sends the mode chosen for the agent in use, and remembers it", async () => {
+    useAssistant.getState().setAgent("codex");
+    useAssistant.getState().setMode("codex", "read-only");
+    useAssistant.getState().setMode("claude", "plan");
+    await useAssistant.getState().send("notes", "Look but don't touch", []);
+    expect(chatCalls()[0][3]).toMatchObject({ mode: "read-only" });
+    expect(JSON.parse(localStorage.getItem("glade-assistant-v1")!).state.modes).toEqual({ codex: "read-only", claude: "plan" });
+    useAssistant.getState().setAgent("gemini");
+    await useAssistant.getState().send("notes", "Another", []);
+    expect(chatCalls()[1][3]?.mode).toBeUndefined();
+    useAssistant.setState({ agent: null, modes: {} });
   });
 });

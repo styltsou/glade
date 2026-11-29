@@ -12,6 +12,8 @@ This is the implementation checklist and handoff record for Glade's AI features.
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
 - [x] Agents work in the open notes folder with their own tools (Zed route step 1, 2026-11-30). The working directory is the notes folder (an empty private folder when a single file is open); `session/request_permission` goes to a chat card with the agent's own options; open notes are saved before each message; the prompt no longer teaches `<glade-*>` blocks and new answers' blocks are not applied. Defaults: edits inside the folder go ahead, commands, the web and anything outside the folder ask (Codex Workspace access mode, Claude Code `acceptEdits`, OpenCode edit allowed and bash/webfetch ask, Gemini default). No Glade sandbox, so no Linux-only requirement; each run still gets a private home with only sign-in data.
 - [x] The agent's tool calls show in its answer where they happened (Zed route step 2, 2026-11-30): an icon per kind, a spinner while running, "failed" when they fail, the files they touched (notes in the open folder open on click; a title naming its one file links that name), each changed file with `+added −removed` and its changed lines on demand, and command output on demand. The status line shows the running call's title.
+- [x] Plain-language chat (2026-11-30): steps show as plain lines while the agent works ("Reading *Roadmap*", "Working in your notes", never commands), then fold away; the finished answer keeps the checkpoint's summary ("Retitled … → …", "Edited", "Created", "Renamed", "Moved … to …", "Deleted", "Updated links in"). A Details toggle shows the raw steps, diffs and output. Permission cards ask in plain words with the command behind "Show command". The prompt asks agents to prefer file tools to the shell.
+- [x] Mode picker and link updates for agent moves (Zed route step 5, 2026-11-30). The composer shows the agent's own modes (Codex: Read-only, Workspace access, Auto review, Full access; whatever other agents offer) once its session is open; the choice is kept per agent and the session switches to it before the next message. When a turn moves notes (with its tools or its shell), Glade updates links to them in other notes and the relative links inside them as the turn ends; the answer says which notes got new links, and Undo moves the notes back and puts those links back.
 - [x] Agents can read and write through Glade (Zed route step 4, 2026-11-30): Glade offers ACP's `fs/read_text_file` and `fs/write_text_file`. A read of a note open in an editor gets its unsaved body under the frontmatter from disk; other reads, and line/limit ranges, come from disk. Writes go to disk plainly, so editors reload and the checkpoint counts them as the agent's. Both refuse paths outside the notes folder, hidden paths and symlinks leading out; a single-file window allows only that file. Gemini CLI uses these inside the project; Claude Code and Codex don't.
 - [x] Undo/Redo for a whole turn from folder checkpoints (Zed route step 3, 2026-11-30). Before and after each turn in a folder window, Glade records every note's path and content hash and stores each content once (`checkpoint.rs`, app data `assistant-checkpoints/`). The answer lists what the turn changed (edited, created, deleted, moved, with links); Undo puts back what is still as the turn left it (old text, deleted notes from the store, moves back, created notes to the trash, empty new folders removed) and Redo the reverse. Notes changed since are left alone and listed; notes the user edited during the turn (Glade's own saves) are left out and named. Markdown only; notes over 5 MB aren't kept; the newest 200 checkpoints within 30 days are kept.
 - [x] ~~Linux sandbox with explicit note snapshots and denied native tool permissions.~~ Replaced by the item above on 2026-11-30.
@@ -51,6 +53,12 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Plain-language chat (2026-11-30): full frontend suite | 837 passed |
+| Plain-language chat (2026-11-30): full Rust suite | 150 passed; 6 live/benchmark tests intentionally ignored |
+| Plain-language chat (2026-11-30): component preview | Live steps, permission card with "Show command", finished summary and the Details toggle checked |
+| Zed route step 5 (2026-11-30): full frontend suite | 832 passed |
+| Zed route step 5 (2026-11-30): full Rust suite | 149 passed; 6 live/benchmark tests intentionally ignored |
+| Zed route step 5 (2026-11-30): component preview | Mode menu lists Codex's modes with descriptions, fits the window, and a choice is saved per agent; "Updated links" line shown |
 | Zed route step 4 (2026-11-30): full frontend suite | 831 passed |
 | Zed route step 4 (2026-11-30): full Rust suite | 146 passed; 6 live/benchmark tests intentionally ignored |
 | Zed route step 3 (2026-11-30): full frontend suite | 828 passed |
@@ -86,7 +94,7 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [x] Zed route 2: tool-call activity lines with diffs and file links. *(2026-11-30; automated tests and the component preview, not a live agent.)*
 - [x] Zed route 3: folder checkpoints with turn Undo/Redo. *(2026-11-30; automated tests and the component preview, not a live agent.)*
 - [x] Zed route 4: `fs/read_text_file` and `fs/write_text_file`. *(2026-11-30; automated tests with a fake agent, not Gemini CLI live.)*
-- [ ] Zed route 5: mode picker; link updates for agent moves.
+- [x] Zed route 5: mode picker; link updates for agent moves. *(2026-11-30; automated tests and the component preview, not a live agent.)*
 - [ ] Zed route 6: live checks on Linux, Windows and macOS with each agent, then remove the release gate.
 - [ ] Live desktop check: edit a linked note, rename its title/file/parent folder, follow inbound and outbound links and chat references, then Undo/Redo and reopen saved history.
 - [ ] Live end-to-end checks for Claude Code and Gemini CLI.
@@ -103,6 +111,28 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-30 — plain-language chat
+
+The chat showed agents' raw steps (shell commands, tool titles, paths). It now reads like the `<glade-*>` era.
+
+- **Wording:** `src/lib/friendlyActivity.ts` turns tool calls, checkpoint summaries and permission requests into plain lines, naming notes by their current title (file name as a fallback) and never quoting commands.
+- **While working:** `FriendlyToolLine` shows each step in plain words, placed where it happened; the status line uses the same wording. Thinking steps are hidden.
+- **When done:** steps fold away and `CheckpointView` lists what changed, one line per note, with links. The backend now reports `retitled` notes (first heading changed; `edited` when more changed) so they read "Retitled … → …" rather than "Edited".
+- **Details:** a toggle on each answer brings back the step-by-step view with diffs and output.
+- **Permission cards:** "The agent wants to …" in plain words; the exact command or details behind a disclosure; answered cards leave "Allowed: …", "Always allowed: …", "Declined: …" or "Expired: …".
+- **Prompt:** agents are asked to prefer file tools to shell commands.
+- **Tests:** wording rules (titles, file names, folders, kinds, failures, "and N more", summaries, permission phrases), the live view never showing a command, the finished view, Details, the card, and a Rust test telling a title change from other edits.
+- **Not checked live** with a real agent; how well each agent's tool kinds and locations map to these lines is part of the live check.
+
+### 2026-11-30 — Zed route step 5: mode picker and link updates for agent moves
+
+- **Modes (backend):** the warm host records the modes an agent offers when it opens a session (`assistant_modes` returns `{ current, available }`), and before each prompt switches the session to the mode the turn asks for, if the agent offers it and the session isn't in it already. Codex's forced start mode stays as the default.
+- **Modes (frontend):** a Mode menu beside the agent menu, shown when the agent offers more than one mode, with the agent's own names and descriptions; the choice is saved per agent (`modes` in the panel's saved state) and sent with each message.
+- **Link updates:** `checkpoint_finish` now fixes links when the turn moved notes: links in other notes to the moved note (`apply_inbound_with`) and relative links inside it (`rewrite_moved_with`), written plainly so open editors reload. It then snapshots again, so the fixes are part of the turn. The checkpoint keeps the turn's moves, so Undo and Redo move a note back even though its own links changed. The summary lists notes that only got new links as `relinked`, not as edited.
+- **Fixed on the way:** the Mode menu first never appeared, because the agent's status arrived after its modes and cleared them; it now reloads modes when the agent changes.
+- **Tests:** Rust tests for link fixes on a move and their Undo/Redo, a moved note with its own links rewritten moving back, and a warm agent switching to the chosen mode (an unknown mode is ignored); store test for sending and saving the mode per agent; answer test for the "Updated links" line.
+- **Not checked live** with a real agent.
 
 ### 2026-11-30 — Zed route step 4: reads and writes through Glade
 

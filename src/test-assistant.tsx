@@ -31,6 +31,13 @@ mockIPC((command, args) => {
   ];
   if (command === "assistant_sign_in" || command === "assistant_refresh_registry") return new Promise((resolve) => setTimeout(() => resolve(null), 1500));
   if (command === "assistant_warm") return true;
+  // Codex's own modes, as its adapter offers them.
+  if (command === "assistant_modes") return { current: "workspace-write", available: [
+    { id: "read-only", name: "Read-only", description: "Requires approval to edit files and access the internet." },
+    { id: "workspace-write", name: "Workspace access", description: "Edit workspace files; ask before writing outside the workspace or accessing the network." },
+    { id: "agent", name: "Auto review", description: "Only ask for actions detected as potentially unsafe" },
+    { id: "agent-full-access", name: "Full access", description: "Unrestricted access to the internet and any file on your computer" },
+  ] };
   if (command === "assistant_forget") return null;
   if (command === "assistant_install_agent") return new Promise((resolve) => setTimeout(() => resolve(null), 4000));
   if (command === "assistant_get_config") return { agent: "codex", executable: "", model: "" };
@@ -85,7 +92,7 @@ const after = (sentence: string) => toolText.indexOf(sentence) + sentence.length
 if (new URLSearchParams(location.search).has("tools")) useAssistant.setState({
   chats: { [scope]: { id: "tools", messages: [
     { id: "tu", role: "user", text: "Tick off the done items in the roadmap and remove the old drafts folder" },
-    { id: "ta", role: "assistant", state: done ? "complete" : "incomplete", ...(done ? { checkpoint: { id: "cp", state: "applied" as const, summary: { changed: ["roadmap.md"], created: ["ideas/launch.md"], deleted: ["old-drafts/first.md"], moved: [["inbox.md", "archive/inbox.md"]] as [string, string][], yours: ["meeting-notes.md"] } } } : {}), text: toolText, tools: [
+    { id: "ta", role: "assistant", state: done ? "complete" : "incomplete", ...(done ? { checkpoint: { id: "cp", state: "applied" as const, summary: { changed: ["roadmap.md"], created: ["ideas/launch.md"], deleted: ["old-drafts/first.md"], moved: [["inbox.md", "archive/inbox.md"]] as [string, string][], yours: ["meeting-notes.md"], relinked: ["index.md"] } } } : {}), text: toolText, tools: [
       { id: "t1", title: "Read roadmap.md", kind: "read", status: "completed", locations: ["/component-preview/roadmap.md"], at: after("first.") },
       { id: "t2", title: "Edit roadmap.md", kind: "edit", status: "completed", at: after("ticked them."), diffs: [{ path: "/component-preview/roadmap.md", old: "# Roadmap\n\n- [ ] Graph view\n- [ ] Releases\n- [ ] Templates\n", new: "# Roadmap\n\n- [x] Graph view\n- [x] Releases\n- [ ] Templates\n" }] },
       { id: "t3", title: "Run git status", kind: "execute", status: "failed", output: "fatal: not a git repository", at: after("ticked them.") },

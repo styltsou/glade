@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { answerPermission, answerRead, assistantScope, contextFor, forgetConversation, runAssistant, stopAssistant, type AssistantSnapshot, type PermissionCard, type ToolUpdate } from "@/lib/assistant";
 import { toggleChanges, type AppliedEdit, type ApprovalDecision, type ApprovalRequest } from "@/lib/assistantChanges";
 import { flushOpenEditors } from "@/lib/fileChanges";
+import { describeTool, lineText } from "@/lib/friendlyActivity";
 import { changedAnything, type CheckpointSummary, type TurnCheckpoint } from "@/lib/checkpoints";
 import type { ApprovalKind } from "@/lib/assistantEdits";
 import { relocateChat, type ChatReference } from "@/lib/assistantReferences";
@@ -63,10 +64,12 @@ export function mergeTool(tools: ToolCall[] | undefined, update: ToolUpdate, at:
   return list.map((tool, i) => (i === index ? { ...tool, ...defined } : tool));
 }
 
-/** What the status line says while a tool runs. */
+/** What the status line says while a tool runs, in plain words ("Reading Roadmap…"); never a command. */
 function toolActivity(tool: ToolCall): string | null {
   if (tool.status === "completed" || tool.status === "failed") return "Working…";
-  return tool.title ? `${tool.title}…` : null;
+  const { target, noteCache } = useStore.getState();
+  const line = describeTool(tool, target?.kind === "folder" ? target.path : null, (path) => noteCache?.[path]?.title);
+  return line ? `${lineText(line)}…` : null;
 }
 
 /** A permission request in an answer; `answer` is set once the user chose, or it was declined. */
@@ -88,6 +91,11 @@ interface AssistantState {
   runs: Record<string, ChatRun | undefined>;
   /** Kinds of file action allowed without asking, in every chat, until revoked in Settings. */
   alwaysAllowed: ApprovalKind[];
+  /** The agent in use (from its status), and the mode chosen for each agent, by agent id. */
+  agent: string | null;
+  modes: Record<string, string>;
+  setAgent(agent: string | null): void;
+  setMode(agent: string, mode: string): void;
   /** Answers an approval card. */
   answerApproval(scope: string, messageId: string, decision: ApprovalDecision): void;
   /** Answers an agent's permission request with one of its options, or none to decline. */
@@ -133,7 +141,7 @@ const ROLE = "You are Glade's writing assistant, working in the user's Markdown 
  */
 export function instructionsFor(target: { kind: string; path: string } | null): string {
   const work = target?.kind === "folder"
-    ? `Your working directory is the user's notes folder. Use your own tools to find, read and search notes there, and to make the changes the user asks for: edit notes, and create, rename, move or delete notes and folders. Glade shows each change, saves open notes before every message, and asks the user before anything that needs permission. Keep notes as Markdown files, and do not create other files unless asked.`
+    ? `Your working directory is the user's notes folder. Use your own tools to find, read and search notes there, and to make the changes the user asks for: edit notes, and create, rename, move or delete notes and folders. Glade shows each change, saves open notes before every message, and asks the user before anything that needs permission. Keep notes as Markdown files, and do not create other files unless asked. Prefer your file tools (read, search, edit, write) to shell commands, and use the shell only when no file tool can do the job: the user sees your steps in plain words, and file tools describe themselves best.`
     : `A single file is open, not a folder: ${target?.path ?? "the attached note"}. Its current text is attached. To change it, edit that file; leave other files alone unless the user asks.`;
   return `${ROLE}
 
@@ -281,6 +289,10 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   history: {},
   runs: {},
   alwaysAllowed: [],
+  agent: null,
+  modes: {},
+  setAgent: (agent) => set({ agent }),
+  setMode: (agent, mode) => set((s) => ({ modes: { ...s.modes, [agent]: mode } })),
   answerApproval: (scope, messageId, decision) => {
     const resolve = pendingApprovals.get(messageId);
     if (!resolve) return;
@@ -510,7 +522,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
           const run = s.runs[scope];
           return run?.id === id ? { runs: { ...s.runs, [scope]: { ...run, activity: event.text } } } : s;
         });
-      }, { conversation: conversation.id, next });
+      }, { conversation: conversation.id, next, mode: get().agent ? get().modes[get().agent!] : undefined });
       const complete = result.stopReason === "end_turn";
       update((m) => ({ ...m, text: m.text || "No text was returned.", state: complete ? "complete" : "incomplete", at: Date.now(), permissions: declineUnanswered(m.permissions) }));
       // A new chat gets a name once its first answer is in, unless the agent already gave one.
@@ -534,7 +546,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   name: "glade-assistant-v1",
   version: 1,
   // Chats live in Glade's app data; the window only remembers the panel.
-  partialize: ({ open, width, alwaysAllowed }) => ({ open, width, alwaysAllowed }),
+  partialize: ({ open, width, alwaysAllowed, modes }) => ({ open, width, alwaysAllowed, modes }),
   // Version 0 kept chats in window storage. They move to app data once, then leave it.
   migrate: (persisted, version) => {
     const state = (persisted ?? {}) as { open?: boolean; width?: number; chats?: Record<string, Conversation> };

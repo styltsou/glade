@@ -92,7 +92,7 @@ it("lists created folders and notes, and opens a created note", async () => {
   expect(openNote).toHaveBeenCalledWith("Areas/Plan.md");
 });
 
-it("offers the agent's own choices while it waits, then shows one line per request", async () => {
+it("asks in plain words, keeps the command one click away, then shows one line per request", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(host);
   const onPermission = vi.fn();
@@ -100,26 +100,29 @@ it("offers the agent's own choices while it waits, then shows one line per reque
   const message: ChatMessage = {
     id: "asking", role: "assistant", text: "I'll delete it.", state: "incomplete",
     permissions: [
-      { id: "r0", title: "Edit plan.md", kind: "edit", locations: [], options, answer: { name: "Allow", allowed: true } },
-      { id: "r1", title: "Delete old.md", kind: "execute", detail: "rm old.md", locations: ["old.md"], options },
+      { id: "r0", title: "Edit plan.md", kind: "edit", locations: ["/notes/plan.md"], options, answer: { name: "Always Allow", allowed: true } },
+      { id: "r1", title: "rm old.md", kind: "execute", detail: "rm old.md", locations: [], options },
     ],
   };
   const render = (running: boolean) => act(async () => root.render(<AssistantAnswer message={message} running={running} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} onPermission={onPermission} />));
   await render(true);
-  expect(host.querySelector(".assistant-permission-done")?.textContent).toBe("Allow: Edit plan.md");
+  expect(host.querySelector(".assistant-permission-done")?.textContent).toBe("Always allowed: edit plan");
   const card = host.querySelector('[aria-label="Approve the agent\'s request"]')!;
-  expect(card.textContent).toContain("rm old.md");
+  expect(card.querySelector(".assistant-approval-title")?.textContent).toBe("The agent wants to run a command in your notes folder");
+  expect(card.querySelector("details summary")?.textContent).toBe("Show command");
+  expect(card.querySelector("details code")?.textContent).toBe("rm old.md");
   // Allowing first, refusing last, with the agent's own names.
-  const buttons = [...card.querySelectorAll("button")];
+  const buttons = [...card.querySelectorAll(".assistant-approval-actions button")];
   expect(buttons.map((b) => b.textContent)).toEqual(["Allow", "Always Allow", "Reject"]);
-  await act(async () => buttons[2].click());
+  await act(async () => (buttons[2] as HTMLButtonElement).click());
   expect(onPermission).toHaveBeenCalledWith("r1", "no");
   // A saved chat can't answer any more.
   await render(false);
-  expect([...host.querySelectorAll(".assistant-permission-done")].map((p) => p.textContent)).toEqual(["Allow: Edit plan.md", "Expired: Delete old.md"]);
+  expect([...host.querySelectorAll(".assistant-permission-done")].map((p) => p.textContent)).toEqual(["Always allowed: edit plan", "Expired: run a command in your notes folder"]);
 });
 
-it("places tool calls where they happened, with file links and the changed lines", async () => {
+
+it("shows each step where it happened, with file links and changed lines, under Details", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(host);
   openNote.mockClear();
@@ -134,6 +137,10 @@ it("places tool calls where they happened, with file links and the changed lines
   };
   await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
   const answer = host.querySelector(".assistant-answer")!;
+  // A finished answer reads as text: its steps stay out of the way until Details.
+  expect(host.querySelectorAll(".assistant-tool")).toHaveLength(0);
+  expect(answer.querySelector(".assistant-markdown")?.textContent).toContain("Looking first. Then editing. All done.");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Show details"]')!.click());
   // Text, the read, more text, then both later calls together, then the rest.
   expect([...answer.children].map((el) => el.className)).toEqual(["assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-answer-actions"]);
   const tools = [...host.querySelectorAll(".assistant-tool")];
@@ -153,17 +160,35 @@ it("lists what a turn changed, offers Undo for all of it, and says what Undo lef
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(host);
   const onToggleEdits = vi.fn();
-  const summary = { changed: ["plan.md"], created: ["ideas/new.md"], deleted: ["old.md"], moved: [["a.md", "b.md"]] as [string, string][], yours: ["mine.md"] };
+  const summary = { changed: ["plan.md"], created: ["ideas/new.md"], deleted: ["old.md"], moved: [["a.md", "b.md"]] as [string, string][], yours: ["mine.md"], relinked: ["index.md"] };
   const render = (checkpoint: ChatMessage["checkpoint"]) => act(async () => root.render(<AssistantAnswer message={{ id: "turn", role: "assistant", text: "Tidied up.", state: "complete", checkpoint }} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={onToggleEdits} />));
   await render({ id: "cp1", state: "applied", summary });
   const view = host.querySelector(".assistant-checkpoint")!;
-  expect(view.querySelector("summary")?.textContent).toBe("Changed 4 files");
-  expect([...view.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["plan.md · edited", "ideas/new.md · created", "old.md · deleted", "b.md moved from a.md · moved"]);
-  expect(view.textContent).toContain("You edited mine.md during the answer");
+  // One plain line per note, by title (here the file names stand in for titles).
+  expect([...view.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["Edited plan", "Created new", "Renamed a → b", "Deleted old", "Updated links in index"]);
+  expect(view.textContent).toContain("You edited mine while the agent worked");
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Undo changes"]')!.click());
   expect(onToggleEdits).toHaveBeenCalledOnce();
   await render({ id: "cp1", state: "undone", summary, skipped: [["plan.md", "changed since, so it was left as is"]] });
-  expect(host.querySelector(".assistant-checkpoint summary")?.textContent).toBe("Undid changes to 4 files");
+  expect([...host.querySelectorAll(".assistant-checkpoint li")].map((li) => li.textContent)[0]).toBe("Edited plan · undone");
   expect(host.querySelector('button[aria-label="Redo changes"]')).not.toBeNull();
-  expect(host.textContent).toContain("Left plan.md as is: changed since, so it was left as is.");
+  expect(host.textContent).toContain("Left plan as is: changed since, so it was left as is.");
+});
+
+it("shows plain steps while the agent works, naming notes and never quoting commands", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  const message: ChatMessage = {
+    id: "working", role: "assistant", text: "On it. ", state: "incomplete",
+    tools: [
+      { id: "r", title: "cat /notes/Plan.md", kind: "read", status: "completed", locations: ["/notes/Plan.md"], at: 7 },
+      { id: "x", title: "find . -name '*.md' | xargs grep -l todo", kind: "execute", status: "in_progress", at: 7 },
+      { id: "t", title: "thinking", kind: "think", status: "completed", at: 7 },
+    ],
+  };
+  await act(async () => root.render(<AssistantAnswer message={message} running copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  const lines = [...host.querySelectorAll(".assistant-tool")].map((li) => li.textContent);
+  expect(lines).toEqual(["Read Plan", "Working in your notes"]);
+  expect(host.textContent).not.toContain("xargs");
+  expect(host.querySelector(".assistant-tool[data-status='in_progress'] [data-spin]")).not.toBeNull();
 });

@@ -8,6 +8,10 @@ export interface CheckpointSummary {
   moved: [string, string][];
   /** Notes the user edited during the turn: left out of Undo. */
   yours: string[];
+  /** Notes whose links Glade updated because the turn moved notes they link to; Undo puts them back too. */
+  relinked?: string[];
+  /** Changed notes whose title changed (`edited`: more than the title did). Not also in `changed`. */
+  retitled?: { path: string; from: string; to: string; edited: boolean }[];
 }
 
 /** A turn's checkpoint: whether its changes are in place or undone, and what Undo or Redo left alone. */

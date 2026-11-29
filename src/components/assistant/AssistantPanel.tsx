@@ -5,7 +5,7 @@ import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, Pen
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth } from "@/store/assistant";
 import { useStore } from "@/store";
-import { assistantEditorFor, currentAssistantEditor, warmAssistant, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
+import { assistantEditorFor, assistantModes, currentAssistantEditor, warmAssistant, type AgentModes, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -40,6 +40,12 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const [attachments, setAttachments] = useState<string[]>([]);
   const [files, setFiles] = useState<{ name: string; content: string }[]>([]);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
+  // The agent's own modes, known once it has opened a session; the choice is kept per agent.
+  const [agentModes, setAgentModes] = useState<AgentModes | null>(null);
+  const chosenMode = useAssistant((s) => (status ? s.modes[status.agent] : undefined));
+  // Another agent has other modes: ask again (they arrive once its session is open).
+  useEffect(() => { useAssistant.getState().setAgent(status?.agent ?? null); if (status) loadModes(); else setAgentModes(null); }, [status?.agent]);
+  const loadModes = () => void assistantModes().then((modes) => { if (alive.current) setAgentModes(modes); }).catch(() => {});
   const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   const [chatsOpen, setChatsOpen] = useState(false);
@@ -99,7 +105,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
 
   useEffect(() => {
     alive.current = true;
-    const refresh = () => { void checkStatus(); void loadAgents(); void warmAssistant().catch(() => {}); };
+    const refresh = () => { void checkStatus(); void loadAgents(); void warmAssistant().then(() => loadModes()).catch(() => {}); };
     refresh();
     window.addEventListener(AGENTS_CHANGED, refresh);
     return () => { alive.current = false; window.removeEventListener(AGENTS_CHANGED, refresh); };
@@ -249,6 +255,24 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 <DropdownMenuItem className="gap-2.5 px-2.5 py-2" onSelect={openAISettings}><Settings2 className="size-4" />Configure agents…</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {status && agentModes && agentModes.available.length > 1 && (() => {
+              const current = chosenMode ?? agentModes.current;
+              const label = agentModes.available.find((m) => m.id === current)?.name ?? "Mode";
+              return (
+                <DropdownMenu onOpenChange={(open) => { if (open) loadModes(); }}>
+                  <Tip label="What the agent may do without asking"><DropdownMenuTrigger asChild><button type="button" className="assistant-agent-button" aria-label={`Agent mode: ${label}`}>{label}<ChevronDown className="size-3.5 opacity-60" /></button></DropdownMenuTrigger></Tip>
+                  <DropdownMenuContent side="top" align="end" collisionPadding={8} className="min-w-56 max-w-72 p-1.5" data-assistant>
+                    <DropdownMenuLabel className="text-xs">Mode</DropdownMenuLabel>
+                    {agentModes.available.map((mode) => (
+                      <DropdownMenuItem key={mode.id} className="items-start gap-2.5 px-2.5 py-2" onSelect={() => useAssistant.getState().setMode(status.agent, mode.id)}>
+                        <Check className={`mt-0.5 size-3.5 shrink-0 ${mode.id === current ? "" : "invisible"}`} />
+                        <span className="min-w-0"><span className="block">{mode.name}</span>{mode.description && <span className="block text-xs text-muted-foreground">{mode.description}</span>}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+            })()}
             <span className="flex-1" />
             {run ? <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button> : <Button type="submit" className="assistant-send" size="icon-sm" aria-label="Send message" disabled={!prompt.trim() || preparing || status?.available === false}><ArrowUp className="size-4" /></Button>}
           </div>

@@ -70,6 +70,8 @@ Define when a message waits, interrupts the response, or steers the active turn.
 
 **Decided (2026-11-29): the Zed route.** Agents work in the notes folder with their own tools (read, search, edit, create, rename, move, delete, shell), under their own safety modes, instead of Glade's `<glade-*>` blocks inside a Linux-only sandbox. Glade answers their permission requests, shows each tool call, keeps open editors in step and can undo a whole turn from a checkpoint. Plan: [Agents work with their own tools](specs/ai-native-agent-tools.md).
 
+**Decided (2026-11-30): plain words in the chat.** The chat names notes by title and says what happened ("Edited *Roadmap*", "Renamed draft → final"), not which commands ran. Raw steps, diffs and output stay one click away under Details; permission cards keep the command one click away too.
+
 - [ ] Decide: keep Landlock on Linux as an extra layer, or rely on agents' own boundaries everywhere? *(Step 1 applies no Landlock.)*
 - [ ] Decide: default permission level (ask for every file change, or allow edits inside the folder and ask for the rest). *(Step 1 allows edits inside the folder.)*
 - [ ] Decide: what AI does when a single file is open instead of a folder. *(Step 1 gives the agent an empty folder and the file's path.)*

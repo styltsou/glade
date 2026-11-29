@@ -278,6 +278,16 @@ pub fn inbound_counts(root: &Path, old: &Path) -> Result<(usize, usize), crate::
 /// Rewrite links that point at `old` or into it so they reach `new`, including
 /// a moved note's links to itself. Running it again changes nothing.
 pub fn apply_inbound(root: &Path, old: &Path, new: &Path) -> Result<usize, crate::error::AppError> {
+    apply_inbound_with(root, old, new, |path, content| crate::watch::write_file(path, content))
+}
+
+/// A plain write, which the watcher reports like any outside change, so open editors reload.
+pub fn write_plain(path: &Path, content: String) -> std::io::Result<()> {
+    std::fs::write(path, content)
+}
+
+/// `apply_inbound`, writing each changed note with `write`.
+pub fn apply_inbound_with(root: &Path, old: &Path, new: &Path, write: impl Fn(&Path, String) -> std::io::Result<()>) -> Result<usize, crate::error::AppError> {
     let mut changed_files = 0;
     for rel in vault::scan_root(root)?.files {
         let path = root.join(&rel);
@@ -285,7 +295,7 @@ pub fn apply_inbound(root: &Path, old: &Path, new: &Path) -> Result<usize, crate
         let dir = path.parent().unwrap_or(root).to_path_buf();
         let (updated, n) = rewrite_links(&content, |h| retarget(&dir, h, old, new));
         if n > 0 {
-            crate::watch::write_file(&path, updated)?;
+            write(&path, updated)?;
             changed_files += 1;
         }
     }
@@ -296,6 +306,11 @@ pub fn apply_inbound(root: &Path, old: &Path, new: &Path) -> Result<usize, crate
 /// (one note, or a folder of them) so they still reach the same targets.
 /// Links that still work keep their exact text.
 pub fn rewrite_moved(root: &Path, old: &Path, new: &Path) -> Result<(), crate::error::AppError> {
+    rewrite_moved_with(root, old, new, |path, content| crate::watch::write_file(path, content))
+}
+
+/// `rewrite_moved`, writing each changed note with `write`.
+pub fn rewrite_moved_with(root: &Path, old: &Path, new: &Path, write: impl Fn(&Path, String) -> std::io::Result<()>) -> Result<(), crate::error::AppError> {
     let files = if new.is_dir() {
         vault::scan_root(root)?.files.iter().map(|rel| root.join(rel)).filter(|p| p.starts_with(new)).collect()
     } else if vault::is_markdown(new) {
@@ -309,7 +324,7 @@ pub fn rewrite_moved(root: &Path, old: &Path, new: &Path) -> Result<(), crate::e
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
         let (updated, n) = rewrite_outbound(&content, old_dir, new_dir, old, new);
         if n > 0 {
-            crate::watch::write_file(&path, updated)?;
+            write(&path, updated)?;
         }
     }
     Ok(())

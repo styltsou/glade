@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use tauri::Manager;
 
 use crate::error::AppError;
-use crate::{config, vault, workspace};
+use crate::{config, links, vault, workspace};
 
 /// Notes larger than this are not stored, so a turn cannot restore them.
 const MAX_FILE: u64 = 5 * 1024 * 1024;
@@ -40,6 +40,10 @@ struct Turn {
     created: u64,
     before: Snapshot,
     after: Option<Snapshot>,
+    /// Notes the turn moved (before path, after path). Their links were fixed afterwards, so
+    /// their content may differ; Undo and Redo still move them rather than delete and recreate.
+    #[serde(default)]
+    moves: Vec<(String, String)>,
 }
 
 /// What a turn changed, as the chat lists it.
@@ -51,6 +55,36 @@ pub struct Summary {
     pub moved: Vec<(String, String)>,
     /// Notes Glade itself saved during the turn (the user typing); left out of Undo.
     pub yours: Vec<String>,
+    /// Notes whose links Glade fixed after the turn moved notes they link to (or link from).
+    pub relinked: Vec<String>,
+    /// Changed notes whose title changed: the chat says "Retitled" rather than "Edited".
+    pub retitled: Vec<Retitle>,
+}
+
+/// A note whose title changed in the turn, and whether more than its title did.
+#[derive(Serialize, Default, Debug, PartialEq)]
+pub struct Retitle {
+    pub path: String,
+    pub from: String,
+    pub to: String,
+    pub edited: bool,
+}
+
+/// A note's text without its first `# ` heading line, to tell a title change from other edits.
+fn without_title(text: &str) -> String {
+    let mut removed = false;
+    text.lines().filter(|line| removed || !line.starts_with("# ") || { removed = true; false }).collect::<Vec<_>>().join("\n")
+}
+
+/// The changed notes whose title (their first heading, else file name) changed.
+fn retitles(store: &Path, before: &Snapshot, after: &Snapshot, changed: &[String]) -> Vec<Retitle> {
+    let read = |hash: &String| std::fs::read_to_string(blob_path(store, hash)).ok();
+    changed.iter().filter_map(|path| {
+        let (old, new) = (read(before.files.get(path)?)?, read(after.files.get(path)?)?);
+        let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let (from, to) = (crate::frontmatter::derive_title(&old, &stem), crate::frontmatter::derive_title(&new, &stem));
+        (from != to).then(|| Retitle { path: path.clone(), edited: without_title(&old) != without_title(&new), from, to })
+    }).collect()
 }
 
 /// What Undo or Redo did, and what it left alone.
@@ -134,7 +168,7 @@ fn snapshot(store: &Path, root: &Path) -> Result<Snapshot, AppError> {
 pub fn create_at(store: &Path, root: &Path) -> Result<String, AppError> {
     let before = snapshot(store, root)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let turn = Turn { root: root.to_path_buf(), created: now(), before, after: None };
+    let turn = Turn { root: root.to_path_buf(), created: now(), before, after: None, moves: Vec::new() };
     write_atomic(&turn_path(store, &id)?, &serde_json::to_vec(&turn).map_err(|e| AppError::Internal(e.to_string()))?)?;
     prune(store);
     Ok(id)
@@ -149,19 +183,24 @@ fn load(store: &Path, id: &str, root: &Path) -> Result<Turn, AppError> {
     Ok(turn)
 }
 
-/// What changed from one snapshot to the other. A note that disappeared from one path and
-/// appeared with the same content at another counts as moved.
-fn compare(before: &Snapshot, after: &Snapshot) -> Summary {
+/// What changed from one snapshot to the other. `moves` are known moves; otherwise a note that
+/// disappeared from one path and appeared with the same content at another counts as moved.
+fn compare(before: &Snapshot, after: &Snapshot, moves: &[(String, String)]) -> Summary {
     let mut summary = Summary::default();
     let mut deleted: Vec<(&String, &String)> = Vec::new();
-    for (path, old) in &before.files {
+    for (from, to) in moves {
+        summary.moved.push((from.clone(), to.clone()));
+    }
+    let moved_from: BTreeSet<&String> = moves.iter().map(|(from, _)| from).collect();
+    let moved_to: BTreeSet<&String> = moves.iter().map(|(_, to)| to).collect();
+    for (path, old) in before.files.iter().filter(|(path, _)| !moved_from.contains(path)) {
         match after.files.get(path) {
             Some(new) if new != old => summary.changed.push(path.clone()),
             None => deleted.push((path, old)),
             _ => {}
         }
     }
-    for (path, new) in &after.files {
+    for (path, new) in after.files.iter().filter(|(path, _)| !moved_to.contains(path)) {
         if before.files.contains_key(path) {
             continue;
         }
@@ -176,25 +215,53 @@ fn compare(before: &Snapshot, after: &Snapshot) -> Summary {
     summary
 }
 
+/// Notes Glade itself saved during the turn (the user typing): taken out of the turn's changes.
+fn leave_out(before: &Snapshot, after: &mut Snapshot, paths: &[String]) {
+    for path in paths {
+        match before.files.get(path) {
+            Some(old) => after.files.insert(path.clone(), old.clone()),
+            None => after.files.remove(path),
+        };
+    }
+}
+
 /// Snapshots the folder after a turn and says what the turn changed. Notes whose content is
 /// what Glade itself last wrote (the user typing during the turn) are left out of the turn.
+/// When the turn moved notes, links to and from them are fixed first (as plain writes, so open
+/// editors reload), and those fixes belong to the turn, so Undo reverses them too.
 pub fn finish_at(store: &Path, id: &str, root: &Path, saved_by_glade: impl Fn(&Path) -> bool) -> Result<Summary, AppError> {
     let mut turn = load(store, id, root)?;
     let mut after = snapshot(store, root)?;
-    let mut yours = Vec::new();
     let paths: BTreeSet<String> = turn.before.files.keys().chain(after.files.keys()).cloned().collect();
-    for path in paths {
-        let (old, new) = (turn.before.files.get(&path), after.files.get(&path));
-        if old != new && new.is_some() && saved_by_glade(&root.join(&path)) {
-            match old {
-                Some(old) => after.files.insert(path.clone(), old.clone()),
-                None => after.files.remove(&path),
-            };
-            yours.push(path);
+    let yours: Vec<String> = paths
+        .into_iter()
+        .filter(|path| turn.before.files.get(path) != after.files.get(path) && after.files.contains_key(path) && saved_by_glade(&root.join(path)))
+        .collect();
+    leave_out(&turn.before, &mut after, &yours);
+    let moves = compare(&turn.before, &after, &[]).moved;
+    let mut relinked = Vec::new();
+    if !moves.is_empty() {
+        let unlinked = after.clone();
+        for (from, to) in &moves {
+            let (old, new) = (root.join(from), root.join(to));
+            links::rewrite_moved_with(root, &old, &new, links::write_plain)?;
+            links::apply_inbound_with(root, &old, &new, links::write_plain)?;
         }
+        after = snapshot(store, root)?;
+        leave_out(&turn.before, &mut after, &yours);
+        // Notes the agent left alone whose links Glade fixed (the moved notes themselves count as moved).
+        relinked = after.files.iter()
+            .filter(|(path, hash)| unlinked.files.get(*path) != Some(*hash) && turn.before.files.get(*path) == unlinked.files.get(*path))
+            .map(|(path, _)| path.clone())
+            .collect();
     }
-    let mut summary = compare(&turn.before, &after);
+    let mut summary = compare(&turn.before, &after, &moves);
+    summary.changed.retain(|path| !relinked.contains(path));
+    summary.retitled = retitles(store, &turn.before, &after, &summary.changed);
+    summary.changed.retain(|path| !summary.retitled.iter().any(|r| &r.path == path));
     summary.yours = yours;
+    summary.relinked = relinked;
+    turn.moves = moves;
     turn.after = Some(after);
     write_atomic(&turn_path(store, id)?, &serde_json::to_vec(&turn).map_err(|e| AppError::Internal(e.to_string()))?)?;
     Ok(summary)
@@ -210,7 +277,26 @@ pub fn restore_at(store: &Path, id: &str, root: &Path, undo: bool) -> Result<Out
     let turn = load(store, id, root)?;
     let after = turn.after.as_ref().ok_or_else(|| AppError::Conflict("The turn is still running".into()))?;
     let (from, to) = if undo { (after, &turn.before) } else { (&turn.before, after) };
+    let (mut from, to) = (from.clone(), to.clone());
     let mut outcome = Outcome::default();
+    // Known moves first: a note still where (and as) the turn left it moves back to its old path,
+    // and the rest of the restore then treats it as being there.
+    for (old, new) in &turn.moves {
+        let (here, there) = if undo { (new, old) } else { (old, new) };
+        let Some(hash) = from.files.get(here).cloned() else { continue };
+        if current(root, here).as_ref() != Some(&hash) || root.join(there).exists() {
+            continue;
+        }
+        let target = root.join(there);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(root.join(here), &target)?;
+        from.files.remove(here);
+        from.files.insert(there.clone(), hash);
+        outcome.restored.push(there.clone());
+    }
+    let (from, to) = (&from, &to);
     // The notes to change: those the turn changed, still as `from` has them.
     let mut write: Vec<(String, String)> = Vec::new();
     let mut remove: Vec<(String, String)> = Vec::new();
@@ -278,6 +364,7 @@ pub fn restore_at(store: &Path, id: &str, root: &Path, undo: bool) -> Result<Out
         let _ = std::fs::remove_dir(root.join(dir));
     }
     outcome.restored.sort();
+    outcome.restored.dedup();
     Ok(outcome)
 }
 
@@ -394,6 +481,8 @@ mod tests {
             deleted: vec!["old.md".into()],
             moved: vec![("projects/moving.md".into(), "moved.md".into())],
             yours: vec!["mine.md".into()],
+            relinked: vec![],
+            retitled: vec![],
         });
 
         let undone = restore_at(store, &id, root, true).unwrap();
@@ -411,6 +500,73 @@ mod tests {
         assert_eq!(read(root, "ideas/new.md").unwrap(), "# New\n");
         assert!(read(root, "old.md").is_none());
         assert_eq!(read(root, "moved.md").unwrap(), "# Moving\n");
+    }
+
+    #[test]
+    fn tells_a_title_change_from_other_edits() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        fs::write(root.join("old.md"), "# Old\n\nbody\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        fs::write(root.join("plan.md"), "# Launch plan\n").unwrap();
+        fs::write(root.join("old.md"), "# Older\n\nbody, edited\n").unwrap();
+        fs::write(root.join("mine.md"), "# Mine\n\nmore\n").unwrap();
+        let summary = finish_at(store, &id, root, |_| false).unwrap();
+        assert_eq!(summary.changed, ["mine.md"]);
+        assert_eq!(summary.retitled, [
+            Retitle { path: "old.md".into(), from: "Old".into(), to: "Older".into(), edited: true },
+            Retitle { path: "plan.md".into(), from: "Plan".into(), to: "Launch plan".into(), edited: false },
+        ]);
+    }
+
+    #[test]
+    fn fixes_links_for_moves_and_undoes_them_with_the_move() {
+        let root = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let (root, store) = (root.path(), store.path());
+        fs::create_dir_all(root.join("projects")).unwrap();
+        fs::create_dir_all(root.join("archive")).unwrap();
+        fs::write(root.join("index.md"), "See [the plan](projects/plan.md).\n").unwrap();
+        fs::write(root.join("projects/plan.md"), "# Plan\n\nBack to [index](../index.md).\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        // The agent moves the plan with its shell; links on both sides now point nowhere.
+        fs::rename(root.join("projects/plan.md"), root.join("archive/plan.md")).unwrap();
+        let summary = finish_at(store, &id, root, |_| false).unwrap();
+        assert_eq!(summary.moved, [("projects/plan.md".to_string(), "archive/plan.md".to_string())]);
+        assert_eq!(summary.relinked, ["index.md"]);
+        assert!(summary.changed.is_empty() && summary.created.is_empty() && summary.deleted.is_empty(), "{summary:?}");
+        assert_eq!(read(root, "index.md").unwrap(), "See [the plan](archive/plan.md).\n");
+        assert_eq!(read(root, "archive/plan.md").unwrap(), "# Plan\n\nBack to [index](../index.md).\n");
+
+        // Undo moves the note back and puts the links back as they were.
+        let undone = restore_at(store, &id, root, true).unwrap();
+        assert!(undone.skipped.is_empty(), "{:?}", undone.skipped);
+        assert_eq!(read(root, "projects/plan.md").unwrap(), "# Plan\n\nBack to [index](../index.md).\n");
+        assert!(read(root, "archive/plan.md").is_none());
+        assert_eq!(read(root, "index.md").unwrap(), "See [the plan](projects/plan.md).\n");
+        let redone = restore_at(store, &id, root, false).unwrap();
+        assert!(redone.skipped.is_empty(), "{:?}", redone.skipped);
+        assert_eq!(read(root, "index.md").unwrap(), "See [the plan](archive/plan.md).\n");
+        assert!(read(root, "archive/plan.md").is_some());
+    }
+
+    #[test]
+    fn a_moved_note_with_its_own_links_rewritten_still_moves_back() {
+        let root = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let (root, store) = (root.path(), store.path());
+        fs::create_dir_all(root.join("a/deep")).unwrap();
+        fs::write(root.join("top.md"), "# Top\n").unwrap();
+        fs::write(root.join("a/note.md"), "Up: [top](../top.md)\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        fs::rename(root.join("a/note.md"), root.join("a/deep/note.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        // Its relative link was rewritten for the new depth, so its content changed.
+        assert_eq!(read(root, "a/deep/note.md").unwrap(), "Up: [top](../../top.md)\n");
+        let undone = restore_at(store, &id, root, true).unwrap();
+        assert!(undone.skipped.is_empty(), "{:?}", undone.skipped);
+        assert_eq!(read(root, "a/note.md").unwrap(), "Up: [top](../top.md)\n");
+        assert!(read(root, "a/deep/note.md").is_none());
     }
 
     #[test]

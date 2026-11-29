@@ -1,4 +1,4 @@
-import { Ban, Brain, Check, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Loader2, PencilLine, Redo2, Search, ShieldQuestion, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
+import { Ban, Brain, Check, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Link2, ListTree, Loader2, PencilLine, Redo2, Search, ShieldQuestion, Sparkles, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { AssistantMarkdown } from "@/components/assistant/AssistantMarkdown";
@@ -8,6 +8,8 @@ import { useStore } from "@/store";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
 import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage, type ToolCall } from "@/store/assistant";
 import { changedAnything, type TurnCheckpoint } from "@/lib/checkpoints";
+import { describeChanges, describePermission, describeTool, type FriendlyLine, type TitleOf } from "@/lib/friendlyActivity";
+import { useState } from "react";
 import type { ToolDiff } from "@/lib/assistant";
 import { diffCounts, lineDiff } from "@/lib/lineDiff";
 import { relativeTo } from "@/lib/paths";
@@ -106,22 +108,65 @@ function ApprovalCard({ approval, waiting, onAnswer }: { approval: NonNullable<C
   );
 }
 
+/** The open folder (null in a single-file window), and notes' current titles, for plain wording. */
+function useNaming(): { root: string | null; titleOf: TitleOf; lookup: ReturnType<typeof useNoteLookup> } {
+  const lookup = useNoteLookup();
+  const target = useStore.getState().target;
+  return { root: target?.kind === "folder" ? target.path : null, titleOf: (path) => lookup(path).title, lookup };
+}
+
+/** A plain line: its lead-in, then its notes by title (a link while the note is there), then its ending. */
+function FriendlyText({ line, lookup }: { line: FriendlyLine; lookup: ReturnType<typeof useNoteLookup> }) {
+  const names = line.notes.map((note, i) => note.path && lookup(note.path).exists
+    ? <button key={i} type="button" className="assistant-edit-note" onClick={() => void useStore.getState().openNote(note.path!)}>{note.name}</button>
+    : <span key={i} className="font-medium">{note.name}</span>);
+  const count = names.length + (line.more ?? 0);
+  const list = names.map((name, i) => <span key={i}>{i > 0 && (i === names.length - 1 && !line.more ? " and " : ", ")}{name}</span>);
+  return <>{line.lead}{count > 0 && " "}{list}{line.more ? ` and ${line.more} more` : ""}{line.tail && ` ${line.tail}`}</>;
+}
+
+const FRIENDLY_ICONS: Record<FriendlyLine["kind"], typeof FileText> = {
+  read: FileText, edit: FilePen, create: FilePlus, delete: Trash2, move: FolderInput, rename: PencilLine, retitle: Heading, links: Link2, search: Search, work: Sparkles, fetch: Globe,
+};
+
+/** A step in plain words while the agent works: "Reading Roadmap", "Working in your notes". */
+function FriendlyToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
+  const { root, titleOf, lookup } = useNaming();
+  const line = describeTool(live ? tool : { ...tool, status: tool.status === "failed" ? "failed" : "completed" }, root, titleOf);
+  if (!line) return null;
+  const running = live && (tool.status === "pending" || tool.status === "in_progress" || !tool.status);
+  const Icon = running ? Loader2 : tool.status === "failed" ? CircleAlert : FRIENDLY_ICONS[line.kind];
+  return (
+    <li className="assistant-tool" data-status={tool.status ?? "pending"}>
+      <Icon className="assistant-edit-icon" data-spin={running ? "" : undefined} aria-hidden />
+      <span className="min-w-0"><FriendlyText line={line} lookup={lookup} /></span>
+    </li>
+  );
+}
+
 /**
- * The agent asks before using one of its tools. While it waits, the card offers the agent's own
- * choices (allow once, always, reject…); afterwards it stays as one line saying what was chosen.
+ * The agent asks before using one of its tools. The card says in plain words what it wants
+ * ("The agent wants to delete Roadmap"); the exact command is one click away, since approving
+ * what you can't see would be unsafe. Afterwards it stays as one line saying what was chosen.
  */
 function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermission; running: boolean; onAnswer: (optionId: string | null) => void }) {
+  const { root, titleOf, lookup } = useNaming();
+  const asks = describePermission(card, root, titleOf);
   if (card.answer || !running) {
-    const label = card.answer ? (card.answer.allowed ? `${card.answer.name}:` : "Declined:") : "Expired:";
-    return <p className="assistant-permission-done" data-allowed={card.answer?.allowed ? "" : undefined}>{label} {card.title}</p>;
+    const label = card.answer ? (card.answer.allowed ? (/always/i.test(card.answer.name) ? "Always allowed" : "Allowed") : "Declined") : "Expired";
+    return <p className="assistant-permission-done" data-allowed={card.answer?.allowed ? "" : undefined}>{label}: <FriendlyText line={asks} lookup={lookup} /></p>;
   }
   // Allowing first, as the agent ordered them; refusing last.
   const options = [...card.options].sort((a, b) => Number(a.kind.startsWith("reject")) - Number(b.kind.startsWith("reject")));
   return (
     <div className="assistant-approval" data-state="waiting" role="group" aria-label="Approve the agent's request">
-      <p className="assistant-approval-title"><ShieldQuestion className="size-4 shrink-0" aria-hidden />{card.title}</p>
-      {card.detail && <code className="assistant-permission-detail">{card.detail}</code>}
-      {card.locations.length > 0 && <ul className="assistant-approval-list">{card.locations.map((path) => <li key={path}>{path}</li>)}</ul>}
+      <p className="assistant-approval-title"><ShieldQuestion className="size-4 shrink-0" aria-hidden /><span>The agent wants to <FriendlyText line={asks} lookup={lookup} /></span></p>
+      {card.detail && (
+        <details className="assistant-tool-diff">
+          <summary className="text-muted-foreground">{card.kind === "execute" ? "Show command" : "Show details"}</summary>
+          <code className="assistant-permission-detail">{card.detail}</code>
+        </details>
+      )}
       <div className="assistant-approval-actions">
         {options.map((option, i) => (
           <Button key={option.id} size="sm" autoFocus={i === 0} variant={i === 0 ? "default" : option.kind.startsWith("reject") ? "ghost" : "outline"} onClick={() => onAnswer(option.id)}>{option.name}</Button>
@@ -208,44 +253,45 @@ function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
   );
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
-/** Everything the turn changed in the folder, which Undo reverses as one, and what Undo left alone. */
+/**
+ * What the turn changed, one plain line per note ("Edited Roadmap", "Renamed draft → final"), from
+ * the checkpoint, so shell changes count too. Undo reverses them all; what it left alone is said.
+ */
 function CheckpointView({ checkpoint }: { checkpoint: TurnCheckpoint }) {
   const { summary, state, skipped, error } = checkpoint;
-  const rows: { path: string; to?: string; what: string }[] = [
-    ...summary.changed.map((path) => ({ path, what: "edited" })),
-    ...summary.created.map((path) => ({ path, what: "created" })),
-    ...summary.deleted.map((path) => ({ path, what: "deleted" })),
-    ...summary.moved.map(([path, to]) => ({ path, to, what: "moved" })),
-  ];
-  const total = rows.length;
+  const { titleOf, lookup } = useNaming();
+  const undone = state === "undone";
+  const lines = describeChanges(summary, titleOf, undone);
+  const name = (path: string) => titleOf(path) || path.split("/").pop()!.replace(/\.(md|markdown|mdx)$/i, "");
   return (
     <div className="assistant-checkpoint" data-state={state}>
-      {total > 0 && (
-        <details>
-          <summary>{state === "undone" ? `Undid changes to ${plural(total, "file")}` : `Changed ${plural(total, "file")}`}</summary>
-          <ul className="assistant-checkpoint-list">
-            {rows.map((row) => (
-              <li key={`${row.what}:${row.path}`}>
-                {row.what === "moved" ? <><ToolFile path={state === "undone" ? row.path : row.to!} /> <span className="text-muted-foreground">moved from {state === "undone" ? row.to : row.path}</span></>
-                  : row.what === "deleted" || (row.what === "created" && state === "undone") ? <span className="assistant-tool-path">{row.path}</span>
-                  : <ToolFile path={row.path} />}
-                <span className="text-muted-foreground"> · {row.what}</span>
+      {lines.length > 0 && (
+        <ul className="assistant-edits">
+          {lines.map((line, i) => {
+            const Icon = undone ? Undo2 : FRIENDLY_ICONS[line.kind];
+            return (
+              <li key={i} className="assistant-edit" data-status={undone ? "undone" : "applied"}>
+                <Icon className="assistant-edit-icon" aria-hidden />
+                <span className="min-w-0"><FriendlyText line={line} lookup={lookup} />{undone && <span className="text-muted-foreground"> · undone</span>}</span>
               </li>
-            ))}
-          </ul>
-        </details>
+            );
+          })}
+        </ul>
       )}
-      {summary.yours.length > 0 && <p className="assistant-checkpoint-note">You edited {summary.yours.join(", ")} during the answer; Undo leaves {summary.yours.length === 1 ? "it" : "them"} as you left {summary.yours.length === 1 ? "it" : "them"}.</p>}
-      {skipped?.map(([path, reason]) => <p key={path} className="assistant-checkpoint-note">Left {path} as is: {reason}.</p>)}
+      {summary.yours.length > 0 && <p className="assistant-checkpoint-note">You edited {summary.yours.map(name).join(", ")} while the agent worked; Undo leaves {summary.yours.length === 1 ? "it" : "them"} as you left {summary.yours.length === 1 ? "it" : "them"}.</p>}
+      {skipped?.map(([path, reason]) => <p key={path} className="assistant-checkpoint-note">Left {name(path)} as is: {reason}.</p>)}
       {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
     </div>
   );
 }
 
-/** The answer's text with its tool calls placed where they happened. */
-function Interleaved({ text, tools, live }: { text: string; tools: ToolCall[]; live: boolean }) {
+/**
+ * The answer's text with its steps where they happened. In plain view, steps show only while the
+ * agent works (the summary covers what changed); with Details, each step shows as it was, with
+ * its diffs and output.
+ */
+function Interleaved({ text, tools, live, detailed }: { text: string; tools: ToolCall[]; live: boolean; detailed: boolean }) {
+  if (!detailed && !live) return text.trim() ? <AssistantMarkdown text={text.trim()} /> : null;
   const parts: ({ text: string } | { tools: ToolCall[] })[] = [];
   let cursor = 0;
   for (const tool of tools) {
@@ -257,7 +303,7 @@ function Interleaved({ text, tools, live }: { text: string; tools: ToolCall[]; l
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor) });
   return <>{parts.map((part, i) => "tools" in part
-    ? <ul key={i} className="assistant-tools">{part.tools.map((tool) => <ToolLine key={tool.id} tool={tool} live={live} />)}</ul>
+    ? <ul key={i} className="assistant-tools">{part.tools.map((tool) => detailed ? <ToolLine key={tool.id} tool={tool} live={live} /> : <FriendlyToolLine key={tool.id} tool={tool} live={live} />)}</ul>
     : part.text.trim() && <AssistantMarkdown key={i} text={part.text.trim()} />)}</>;
 }
 
@@ -272,6 +318,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   onPermission?: (requestId: string, optionId: string | null) => void;
 }) {
   const now = useMinuteClock();
+  const [details, setDetails] = useState(false);
   const { display } = parseEdits(message.text);
   const edits = message.edits ?? [];
   const checkpoint = message.checkpoint;
@@ -280,7 +327,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   const applied = checkpoint ? checkpoint.state === "applied" : edits.some((e) => e.status === "applied" && e.before !== undefined && e.after !== undefined);
   return (
     <article className="assistant-answer min-w-0">
-      {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} /> : display && <AssistantMarkdown text={display} />}
+      {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} detailed={details} /> : display && <AssistantMarkdown text={display} />}
       {message.permissions?.map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
       {checkpoint && <CheckpointView checkpoint={checkpoint} />}
@@ -292,6 +339,11 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
           {undoable.length > 0 && (
             <Tip label={applied ? "Undo the changes to the notes" : "Redo the changes to the notes"}>
               <button type="button" className="assistant-action" aria-label={applied ? "Undo changes" : "Redo changes"} onClick={onToggleEdits}>{applied ? <Undo2 /> : <Redo2 />}</button>
+            </Tip>
+          )}
+          {!!message.tools?.length && (
+            <Tip label={details ? "Hide the agent's steps" : "Show each step the agent took, with commands and changes"}>
+              <button type="button" className="assistant-action" aria-label={details ? "Hide details" : "Show details"} aria-pressed={details} onClick={() => setDetails((on) => !on)}><ListTree /></button>
             </Tip>
           )}
           {message.at && (

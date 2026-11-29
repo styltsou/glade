@@ -147,7 +147,7 @@ export async function runAssistant(
   id: string,
   prompt: string,
   onEvent: (event: AssistantEvent) => void,
-  options: { conversation?: string; next?: string } = {},
+  options: { conversation?: string; next?: string; mode?: string } = {},
 ): Promise<AssistantResult> {
   if (prompt.length > MAX_ASSISTANT_INPUT) throw new Error("This conversation is too large. Start a new chat or remove a note attachment.");
   let buffered = "";
@@ -162,8 +162,19 @@ export async function runAssistant(
     if (event.kind === "text") { buffered += event.text; timer ??= setTimeout(flush, 32); }
     else { flush(); onEvent(event); }
   };
-  try { return await invoke<AssistantResult>("assistant_prompt", { id, conversation: options.conversation ?? id, prompt, next: options.next ?? "", onEvent: channel }); }
+  try { return await invoke<AssistantResult>("assistant_prompt", { id, conversation: options.conversation ?? id, prompt, next: options.next ?? "", mode: options.mode ?? null, onEvent: channel }); }
   finally { flush(); }
+}
+
+/** The modes an agent offers (Codex: read-only, workspace access…), once it has a session open. */
+export interface AgentModes {
+  current: string | null;
+  available: { id: string; name: string; description?: string | null }[];
+}
+
+/** The window's agent's modes, or null before it has opened a session or when it has none. */
+export async function assistantModes(): Promise<AgentModes | null> {
+  return (await invoke<AgentModes | null>("assistant_modes")) ?? null;
 }
 
 /** Starts the agent ahead of the first message. */

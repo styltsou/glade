@@ -1,6 +1,6 @@
 # Planned: agents work with their own tools (the Zed route)
 
-**Status: steps 1–4 implemented (2026-11-30, not checked live with a real agent); steps 5–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+**Status: steps 1–5 implemented (2026-11-30, not checked live with a real agent); step 6 (live checks on each platform) remains.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
 
 ## Start here (for coding agents)
 
@@ -75,11 +75,19 @@ Most agents write to disk directly, which the file watcher already handles: edit
 
 - **Before each turn**, Glade saves every open note, so the agent reads what the user sees and an agent write never collides with unsaved text.
 - **During a turn**, typing into a note the agent is changing still gets the existing "Keep mine / Load theirs" choice.
-- **Links:** a move or rename by another program leaves links in other notes unchanged today. During an agent turn, Glade should update links for the agent's moves, as it does for its own (to design: only for moves reported by the agent's tool calls, or for every move during the turn).
+- **Links:** a move or rename by another program leaves links in other notes unchanged. For an agent turn, Glade updates links for every move the turn's checkpoint finds (whether the agent moved the note with a tool or its shell), when the turn ends: links to the note in other notes, and relative links inside it. *(Decided and built 2026-11-30, step 5.)*
 
 ### Showing what happened
 
-ACP tool-call updates give each call's kind, title, status, file locations and diffs. The chat shows them as activity lines: "Read Plan.md", "Edited Plan.md" (with its diff), "Moved …", "Ran `…`". Clicking a file opens it. This replaces the `<glade-*>` summary lines.
+**Plain words by default (decided and built 2026-11-30).** The chat reads like the `<glade-*>` era, not like a terminal: notes by title, never commands.
+
+- **While the agent works:** one plain line per step from the tool call's kind and files: "Reading *Roadmap*", "Editing *Roadmap*", "Searching your notes", "Looking something up online"; a shell step reads "Working in your notes", and a failed one "A step didn't work". The status line says the same. Thinking steps aren't shown.
+- **When the answer is done:** the steps fold away and the checkpoint's summary remains, one line per note: "Retitled *Roadmap* → *2027 Roadmap*", "Edited …", "Created …", "Renamed draft → final", "Moved *Inbox* to archive", "Deleted …", "Updated links in …". It comes from comparing the folder before and after, so shell changes are included and nothing is listed that didn't happen.
+- **Details:** a toggle on each answer shows every step as the agent reported it: its title, files, diffs and command output.
+- **Permission cards:** "The agent wants to delete *old drafts*" / "run a command in your notes folder", with the exact command behind "Show command", since approving what you can't see would be unsafe.
+- **Agents are asked** to prefer their file tools to shell commands, which keeps most steps describable.
+
+Wording lives in `src/lib/friendlyActivity.ts`, shared by all of these.
 
 ### Undo a turn: checkpoints
 
@@ -110,7 +118,7 @@ Agents change files without Glade's involvement, so per-action undo records can'
 2. **Show tool calls** as activity lines with diffs and file links. **Done 2026-11-30.**
 3. **Checkpoints and turn Undo/Redo.** **Done 2026-11-30.** Notes Glade saved during the turn count as the user's and are left out; non-Markdown files aren't covered.
 4. **`fs/read_text_file` and `fs/write_text_file`** (helps Gemini CLI, and any agent that adopts them). **Done 2026-11-30.** Reads come from the open editor (its unsaved body under the frontmatter on disk), else disk; writes go to disk, so the checkpoint counts them as the agent's.
-5. **Mode picker** and link updates for agent moves.
+5. **Mode picker** and link updates for agent moves. **Done 2026-11-30.** Links are fixed when the turn ends, for every move the checkpoint finds (shell moves included), as plain writes inside the turn, so Undo reverts them with the move.
 6. **Live checks on Linux, Windows and macOS** with each agent: edit, create, rename, move, delete, a shell command, a refused permission, Undo/Redo, and an open note with unsaved text. Then remove the release gate.
 
 ## Open questions

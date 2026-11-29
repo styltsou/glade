@@ -286,6 +286,7 @@ pub async fn assistant_prompt(
     conversation: String,
     prompt: String,
     next: String,
+    mode: Option<String>,
     on_event: Channel<AssistantEvent>,
 ) -> Result<AssistantResult, String> {
     if uuid::Uuid::parse_str(&id).is_err() || prompt.trim().is_empty() || prompt.len() > MAX_INPUT || next.len() > MAX_INPUT || conversation.len() > 64 {
@@ -335,7 +336,7 @@ pub async fn assistant_prompt(
     hosts.send(
         window.label(),
         assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window), file: open_file(&window) },
-        assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply },
+        assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply, mode: mode.filter(|m| !m.is_empty() && m.len() <= 64) },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
 }
@@ -358,6 +359,13 @@ fn agent_folder(window: &tauri::Window) -> Option<PathBuf> {
         crate::workspace::Target::Folder(folder) => Some(folder),
         crate::workspace::Target::File(_) => None,
     }
+}
+
+/// The modes the window's agent offers (`{ current, available: [{ id, name, description }] }`),
+/// once it has opened a session; none before that, or for an agent without modes.
+#[tauri::command]
+pub fn assistant_modes(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Option<serde_json::Value> {
+    hosts.modes(window.label())
 }
 
 /// The file a single-file window shows, which the agent may read and write through Glade.
@@ -1007,6 +1015,7 @@ mod tests {
                 emit,
                 stop: receiver,
                 reply,
+                mode: None,
             };
             hosts.send("window", key.clone(), turn).unwrap();
             let result = runtime.block_on(answer).unwrap().unwrap();
@@ -1050,7 +1059,7 @@ mod tests {
                 Ok(())
             });
             let (_stop, receiver) = watch::channel(false);
-            let turn = assistant_host::Turn { conversation: conversation.into(), full: message.into(), next: message.into(), emit, stop: receiver, reply };
+            let turn = assistant_host::Turn { conversation: conversation.into(), full: message.into(), next: message.into(), emit, stop: receiver, reply, mode: None };
             hosts.send("window", key.clone(), turn).unwrap();
             assert_eq!(runtime.block_on(answer).unwrap().unwrap().stop_reason, "end_turn");
             let text = text.lock().unwrap().clone();
@@ -1126,11 +1135,38 @@ mod tests {
             Ok(())
         });
         let (_stop, receiver) = watch::channel(false);
-        hosts.send("window", key, assistant_host::Turn { conversation: "fs".into(), full: "fs:".into(), next: "fs:".into(), emit, stop: receiver, reply }).unwrap();
+        hosts.send("window", key, assistant_host::Turn { conversation: "fs".into(), full: "fs:".into(), next: "fs:".into(), emit, stop: receiver, reply, mode: None }).unwrap();
         assert_eq!(runtime.block_on(answer).unwrap().unwrap().stop_reason, "end_turn");
         assert_eq!(text.lock().unwrap().as_str(), "outside:refused");
         assert_eq!(std::fs::read_to_string(notes.join("new/copy.md")).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nunsaved\n");
         assert!(!outer.path().join("escape.md").exists());
+    }
+
+    /// The mode picker: the agent's own modes are listed once a session is open, and a turn
+    /// switches its session to the chosen mode; a mode the agent doesn't offer is ignored.
+    #[test]
+    fn a_warm_agent_switches_to_the_chosen_mode() {
+        let (_parent, _directory, script) = fixture_directory();
+        let hosts = AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let turn = |conversation: &str, mode: Option<&str>| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let sink = text.clone();
+            let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| { if event.kind == "text" { sink.lock().unwrap().push_str(&event.text); } Ok(()) });
+            let (_stop, receiver) = watch::channel(false);
+            hosts.send("window", key.clone(), assistant_host::Turn { conversation: conversation.into(), full: "mode:".into(), next: "mode:".into(), emit, stop: receiver, reply, mode: mode.map(str::to_owned) }).unwrap();
+            runtime.block_on(answer).unwrap().unwrap();
+            let text = text.lock().unwrap().clone();
+            text
+        };
+        assert_eq!(turn("a", None), "mode:read-only");
+        let modes = hosts.modes("window").unwrap();
+        assert_eq!(modes["available"][1], serde_json::json!({ "id": "write", "name": "Write", "description": "Edit files" }));
+        assert_eq!(turn("a", Some("write")), "mode:write");
+        assert_eq!(hosts.modes("window").unwrap()["current"], "write");
+        assert_eq!(turn("b", Some("nonsense")), "mode:read-only");
     }
 
     #[test]
@@ -1264,7 +1300,7 @@ mod tests {
             let (stop, receiver) = watch::channel(false);
             stops.push(stop);
             let full = format!("Do not use any tools. {message}");
-            hosts.send("live", key.clone(), assistant_host::Turn { conversation: "live".into(), full: full.clone(), next: full, emit, stop: receiver, reply }).unwrap();
+            hosts.send("live", key.clone(), assistant_host::Turn { conversation: "live".into(), full: full.clone(), next: full, emit, stop: receiver, reply, mode: None }).unwrap();
             let result = runtime.block_on(answer).unwrap();
             println!("{label}: first text {:?}s, done {:.1}s, {result:?}, {:?}", first_text.lock().unwrap(), turn_started.elapsed().as_secs_f32(), text.lock().unwrap());
         }

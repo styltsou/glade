@@ -133,6 +133,7 @@ pub fn run() {
             assistant::assistant_stop,
             assistant::assistant_permission,
             assistant::assistant_fs_reply,
+            assistant::assistant_modes,
             initialize_app,
             list_vault,
             read_note,
