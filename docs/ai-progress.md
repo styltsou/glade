@@ -2,13 +2,17 @@
 
 Last updated: 2026-11-29.
 
+> **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
+
 This is the implementation checklist and handoff record for Glade's AI features. The [ACP specification](specs/ai-assistance-acp.md) holds design details and future proposals. A proposal in that file does not mean the feature ships.
 
 ## Implemented in the working tree
 
 - [x] Release gate: AI is on in development builds and builds made with `VITE_GLADE_AI=1`, and left out of other production builds, including the GitHub release workflow (`src/lib/features.ts`).
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
-- [x] Linux sandbox with explicit note snapshots and denied native tool permissions.
+- [x] Agents work in the open notes folder with their own tools (Zed route step 1, 2026-11-30). The working directory is the notes folder (an empty private folder when a single file is open); `session/request_permission` goes to a chat card with the agent's own options; open notes are saved before each message; the prompt no longer teaches `<glade-*>` blocks and new answers' blocks are not applied. Defaults: edits inside the folder go ahead, commands, the web and anything outside the folder ask (Codex Workspace access mode, Claude Code `acceptEdits`, OpenCode edit allowed and bash/webfetch ask, Gemini default). No Glade sandbox, so no Linux-only requirement; each run still gets a private home with only sign-in data.
+- [x] ~~Linux sandbox with explicit note snapshots and denied native tool permissions.~~ Replaced by the item above on 2026-11-30.
+- Note: the `<glade-*>` items below (edits, renames, moves, deletes, creating, their approval card and Undo) now apply only to chats from before 2026-11-30. Their parser and Undo stay so those chats display and undo correctly.
 - [x] Resizable side chat, streamed answers, Stop and New chat.
 - [x] Current unsaved note, `@` note/folder attachments and explicitly selected text files as context.
 - [x] Warm agent process and conversation sessions for follow-up messages.
@@ -27,6 +31,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 - [x] Note identity stays the file path; no IDs are written into notes. Renames and moves made by another program are followed like Glade's own. The watcher reports a rename as one `external-move` event, and open tabs, editors (with unsaved text), per-note state, chats and references follow it without writing the old path back. Glade's own moves are not reported twice. Links inside other notes are left as they are for outside renames.
 - [x] Chat reference pills and "Edited" lines show a note's current title. Rename lines keep the names they had, and message text stays as written. A reference to a note or folder no longer in the folder stays visible, struck through and not clickable.
 - [x] Chat actions to move notes and folders into another folder and to delete them (to the system trash), alongside renames.
+- [x] Chat actions to create notes (with their text) and folders anywhere in the open folder (`<glade-create>`). Missing folders in a note's path are created and recorded one by one. Creating needs no approval: it never replaces a file, and Undo removes a created note (to the trash) only while it is unchanged, and a created folder only while it is empty; Redo creates them again. Hidden paths, paths outside the folder and non-Markdown notes are refused, and a single open file (no folder) can't create anything. Each message tells the agent the folder layout (up to 300 folders, shallowest first).
 - [x] Approval before renaming files or folders, moving and deleting: Allow once, Allow for this chat, Always allow (revocable in Settings → AI), or Don't allow. One card per answer lists every action. Text edits and title changes need no approval. Stop, or leaving the chat, counts as no. After a restart, an unanswered card shows as expired and nothing in it runs.
 - [x] Undo/Redo for moves (back from wherever the item is now) and deletes (restored from the system trash, never over a newer file with that name).
 - [x] Lightweight file watching:
@@ -43,6 +48,11 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Zed route step 1 (2026-11-30): full frontend suite | 819 passed (retired-flow store tests replaced by tests for the new flow) |
+| Zed route step 1 (2026-11-30): full Rust suite | 138 passed; 6 live/benchmark tests intentionally ignored |
+| Zed route step 1 (2026-11-30): live run with a real agent | Not run |
+| Creating notes and folders (2026-11-29): full frontend suite | 823 passed |
+| Creating notes and folders (2026-11-29): full Rust suite | 135 passed; 6 live/benchmark tests intentionally ignored |
 | Release gate (2026-11-29): full frontend suite with AI off-state tests | 814 passed |
 | Release gate (2026-11-29): production builds without / with `VITE_GLADE_AI=1` | "Write with AI" absent / present in the bundle |
 | TypeScript typecheck | Passed |
@@ -58,11 +68,21 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 
 ## Remaining work
 
+**Next: the Zed route** — agents work in the notes folder with their own tools, Glade supervises (permissions, tool activity, checkpoints), and AI no longer needs the Linux-only sandbox. Plan, research and order of work: [Agents work with their own tools](specs/ai-native-agent-tools.md). Once it ships it replaces the `<glade-*>` actions, including creating notes and folders, and several items below.
+
+- [x] Zed route 1: run agents in the notes folder with their own tools; wire `session/request_permission` to the approval card; save open notes before each turn; drop the `<glade-*>` instructions. *(2026-11-30; automated tests only.)*
+- [ ] Live check of Zed route 1 with each agent: an edit, a create, a rename via shell, a delete, a refused permission, Stop while a card waits, an open note with unsaved text, and a single-file window.
+- [ ] Zed route 2: tool-call activity lines with diffs and file links.
+- [ ] Zed route 3: folder checkpoints with turn Undo/Redo.
+- [ ] Zed route 4: `fs/read_text_file` and `fs/write_text_file` through open editors.
+- [ ] Zed route 5: mode picker; link updates for agent moves.
+- [ ] Zed route 6: live checks on Linux, Windows and macOS with each agent, then remove the release gate.
 - [ ] Live desktop check: edit a linked note, rename its title/file/parent folder, follow inbound and outbound links and chat references, then Undo/Redo and reopen saved history.
 - [ ] Live end-to-end checks for Claude Code and Gemini CLI.
 - [ ] Equivalent sandbox support and validation for platforms beyond Linux.
 - [ ] Tool-based note discovery (`list_folder`, `search_notes`, `read_note`) instead of attached snapshots only.
-- [ ] Tool-based creation, properties/tags and folder creation.
+- [ ] Properties and tags as chat actions. (Creating notes and folders is done, through `<glade-create>` blocks rather than tools.)
+- [ ] Live desktop check of creating notes and folders with each agent, including Undo/Redo and a note opened before Undo.
 - [ ] Live desktop check of the approval card and of a rename made in a terminal while the note is open with unsaved text.
 - [ ] Live desktop check of typing in a large folder (no rescans after saves) and of a note opened from a hidden folder.
 - [ ] Rich activity messages, plan checklists and review diffs for the wider agentic workflow.
@@ -72,6 +92,33 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-30 — Zed route step 1: agents work in the folder with their own tools
+
+- **Backend:** the warm host starts the agent in the window's notes folder (`HostKey.folder`; an empty private folder for a single-file window) and opens ACP sessions there. The Landlock call is gone from `agent_command`; the private home with only sign-in data stays. `assistant_sandbox.rs` is marked retired and kept until the Landlock question is decided.
+- **Permissions:** `session/request_permission` no longer gets an automatic Cancelled. The host emits a `permission` event with a card (title, kind, a command or path, locations, the agent's options) and answers from its own task when `assistant_permission` delivers the user's choice. Stop, the end of a turn, or a chat that was left declines what is still waiting.
+- **Launch defaults:** Codex `workspace-write` with `approval_policy: on-request` (was read-only, shell off); Claude Code `defaultMode: acceptEdits` (was a deny list); OpenCode edit allow, bash and webfetch ask (were denied); Gemini unchanged.
+- **Frontend:** open notes are saved before each turn (`flushOpenEditors`); the prompt (`instructionsFor`) tells the agent to use its own tools in the folder, or names the single open file; `TurnChanges` is no longer used for new answers; permission cards render in the answer with the agent's own buttons and leave one line each ("Allow: …", "Declined: …", "Expired: …" in saved chats). Activity lines use the tool call's title. Onboarding and Settings → AI no longer say agents are sandboxed away from notes.
+- **Bug found and fixed:** a chat deleted (or cleared) while a save was still queued could come back, because the late save re-created it. Deleted chats are now remembered and pending saves awaited.
+- **Tests:** a fake ACP agent now reports its working directory and asks permission; a warm-host test checks it starts in the notes folder and that the chosen option, or a refusal, reaches it. Store tests cover saving before the turn, the prompt, the permission round trip, Stop and leaving the chat; an answer test covers the card. Retired-flow store tests were replaced.
+- **Not checked live** with a real agent or on Windows/macOS.
+
+### 2026-11-29 — decision: the Zed route
+
+Read the source of Zed and of the Claude Code, Codex and Gemini CLI ACP adapters to see how a mature editor handles agent file changes. Findings: Zed offers `fs/*`, `terminal/*` and permission requests and does not sandbox external agents; Claude Code and Codex edit files with their own tools directly on disk (Claude's adapter stopped using client file methods); Gemini CLI uses client file methods inside the project; ACP has no create-folder, delete or move methods. Decided to follow Zed: agents use their own tools in the notes folder under their own safety modes, and Glade supervises. Written up as a plan in [ai-native-agent-tools.md](specs/ai-native-agent-tools.md). No code changed.
+
+### 2026-11-29 — create notes and folders from chat
+
+The agent can now create notes and folders. Deleting already existed (`<glade-delete>`, to the trash, after approval).
+
+- **Format:** `<glade-create file="path/New note.md">…Markdown…</glade-create>` for a note, `<glade-create folder="path" />` for a folder. A one-line create must close itself with `/>`; an opening tag alone is a note still streaming, and its text stays hidden from the chat until the block closes.
+- **Where:** anywhere inside the open folder, unlike renames, moves and deletes, which stay limited to attached notes. Paths are cleaned (`./`, doubled slashes) and get `.md` when they have no Markdown extension. Hidden segments, absolute paths and `..` are refused, in the frontend and again in Rust.
+- **No approval:** creating never replaces anything (`create_note_with` opens the file with `create_new`, so the check is atomic), and Undo takes it away again. Recorded as a decision in `app-features-and-ai-ideas.md`.
+- **Undo/Redo:** the note goes to the trash through the usual delete, only while its text is exactly what was created; folders are removed with the new `remove_empty_folder` only while empty. Undo runs in reverse, so the note goes before its folders. Redo recreates them.
+- **Context:** each message includes `foldersInNotesFolder`, so new notes land in existing folders.
+- **Chat lines:** "Created folder …" and "Created …" (a link that opens the note).
+- **Tests:** parsing in answer order and while streaming, path rules, missing parent folders, no overwrite, Undo leaving changed notes and non-empty folders, file-only windows, the chat lines, the folder list; Rust tests for `create_note_at` (no overwrite, no escape, no hidden or non-Markdown paths, folder must exist) and `remove_empty_folder_at`. A test written for streaming caught a bug before it shipped: an unfinished create block was read as an empty one-line create.
+- **Not checked live** in the desktop app with a real agent.
 
 ### 2026-11-29 — keep AI out of release builds
 

@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { approvalIsWaiting, cleanTitle, fitAssistantWidth, isRealTitle, maxAssistantWidth, useAssistant, type Conversation } from "./assistant";
+import { cleanTitle, fitAssistantWidth, instructionsFor, isRealTitle, maxAssistantWidth, useAssistant, type Conversation } from "./assistant";
 import { assistantEditorFor, runAssistant, type AssistantEditor, type AssistantSnapshot } from "@/lib/assistant";
 import { notifyNoteMove } from "@/lib/noteMoves";
+import { flushOpenEditors } from "@/lib/fileChanges";
 import { invoke } from "@tauri-apps/api/core";
 
 // The app's rename actions, as the chat calls them.
 const store = vi.hoisted(() => ({
-  target: null,
+  target: null as null | { kind: string; path: string },
+  saveNote: async () => {},
   commitTitle: vi.fn(async (_path: string, _title: string, _onRenamed?: (to: string) => void) => true),
   renameFile: vi.fn(async (_path: string, name: string, onRenamed?: (to: string) => void) => { onRenamed?.(`${name}.md`); return null; }),
   renameFolder: vi.fn(async () => null),
@@ -30,10 +32,13 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "assistant_chats_clear": saved.clear(); return null;
       case "read_note": return { body: assistantEditorFor(args.path)?.snapshot()?.content ?? "" };
       case "restore_entry": return null;
+      case "assistant_permission": return true;
       default: throw new Error(`Unexpected command ${command}`);
     }
   }),
 }));
+// Open notes are saved before each turn; here, just recorded.
+vi.mock("@/lib/fileChanges", async (original) => ({ ...await original<typeof import("@/lib/fileChanges")>(), flushOpenEditors: vi.fn(async () => {}) }));
 vi.mock("@/lib/assistant", async (original) => ({
   ...await original<typeof import("@/lib/assistant")>(),
   // Title requests get no answer by default, so chats keep their first-message title.
@@ -76,12 +81,13 @@ it("retains the original unsaved note snapshot in later turns after its chip is 
 });
 
 it("does not append late chunks or completion into a new chat", async () => {
-  let emit!: Parameters<typeof runAssistant>[2];
+  let emit: Parameters<typeof runAssistant>[2] | undefined;
   let finish!: (value: { stopReason: string }) => void;
   vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
   const pending = useAssistant.getState().send("notes", "First request", []);
+  await vi.waitFor(() => expect(emit).toBeDefined());
   useAssistant.getState().newChat("notes");
-  emit({ kind: "text", text: "Late old answer" });
+  emit!({ kind: "text", text: "Late old answer" });
   finish({ stopReason: "end_turn" });
   await pending;
   expect(useAssistant.getState().chats.notes.messages).toEqual([]);
@@ -102,97 +108,54 @@ function openNote(source: string) {
 
 const removeChecked = 'Removed the checked items.\n\n<glade-edit note="Groceries">\n<<<<<<< SEARCH\n- [x] Milk\n=======\n>>>>>>> REPLACE\n</glade-edit>';
 
-it("applies an answer's edits to the open note and keeps the blocks out of the chat", async () => {
+it("leaves <glade-*> blocks in new answers alone: agents change files with their own tools", async () => {
   const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
   vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => { emit({ kind: "text", text: removeChecked }); return { stopReason: "end_turn" }; });
   await useAssistant.getState().send("notes", "Delete the checked items", [snapshot]);
-  expect(note.source).toBe("# Groceries\n\n- [ ] Bread\n");
-  const answer = useAssistant.getState().chats.notes.messages[1];
-  expect(answer.edits).toMatchObject([{ path: "groceries.md", title: "Groceries", status: "applied", changes: 1 }]);
+  expect(note.source).toBe("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
+  expect(useAssistant.getState().chats.notes.messages[1].edits).toBeUndefined();
   // The follow-up for a warm session carries only the new message.
-  const options = chatCalls()[0][3];
-  expect(JSON.parse(options!.next!).newMessage.content).toBe("Delete the checked items");
+  expect(JSON.parse(chatCalls()[0][3]!.next!).newMessage.content).toBe("Delete the checked items");
 });
 
-it("undoes and redoes an edit, but never over later work", async () => {
-  const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
-  vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => { emit({ kind: "text", text: removeChecked }); return { stopReason: "end_turn" }; });
-  await useAssistant.getState().send("notes", "Delete the checked items", [snapshot]);
-  const id = useAssistant.getState().chats.notes.messages[1].id;
-  await useAssistant.getState().toggleEdits("notes", id);
+it("still undoes and redoes changes recorded in chats from before, never over later work", async () => {
+  const { note } = openNote("# Groceries\n\n- [ ] Bread\n");
+  useAssistant.setState({ chats: { notes: { id: "earlier", messages: [
+    { id: "q", role: "user", text: "Delete the checked items" },
+    { id: "a", role: "assistant", text: removeChecked, state: "complete", edits: [{ path: "groceries.md", title: "Groceries", changes: 1, status: "applied", before: "# Groceries\n\n- [x] Milk\n- [ ] Bread\n", after: "# Groceries\n\n- [ ] Bread\n" }] },
+  ] } } });
+  await useAssistant.getState().toggleEdits("notes", "a");
   expect(note.source).toBe("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
-  await useAssistant.getState().toggleEdits("notes", id);
+  await useAssistant.getState().toggleEdits("notes", "a");
   expect(note.source).toBe("# Groceries\n\n- [ ] Bread\n");
   note.source += "- [ ] Typed after the edit\n";
-  await useAssistant.getState().toggleEdits("notes", id);
+  await useAssistant.getState().toggleEdits("notes", "a");
   expect(note.source).toContain("Typed after the edit");
   expect(useAssistant.getState().chats.notes.messages[1].edits?.[0]).toMatchObject({ status: "applied", error: "changed since, so it was left as is" });
 });
 
-it("applies each change while the answer is still streaming", async () => {
-  const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n- [ ] Bread\n- [x] Eggs\n");
-  let midway = "";
-  vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => {
-    emit({ kind: "text", text: 'Removing them.\n\n<glade-edit note="Groceries">\n<<<<<<< SEARCH\n- [x] Milk\n=======\n>>>>>>> REPLACE\n' });
-    await vi.waitFor(() => expect(note.source).not.toContain("Milk"));
-    midway = note.source;
-    emit({ kind: "text", text: '<<<<<<< SEARCH\n- [x] Eggs\n=======\n>>>>>>> REPLACE\n</glade-edit>' });
-    return { stopReason: "end_turn" };
-  });
-  await useAssistant.getState().send("notes", "Delete the checked items", [snapshot]);
-  // The first change was in the note before the answer had finished.
-  expect(midway).toBe("# Groceries\n\n- [ ] Bread\n- [x] Eggs\n");
-  expect(note.source).toBe("# Groceries\n\n- [ ] Bread\n");
-  expect(useAssistant.getState().chats.notes.messages[1].edits).toMatchObject([{ path: "groceries.md", changes: 2, status: "applied", before: "# Groceries\n\n- [x] Milk\n- [ ] Bread\n- [x] Eggs\n" }]);
+it("saves open notes before the agent runs, so it reads what the user sees", async () => {
+  vi.mocked(flushOpenEditors).mockClear();
+  await useAssistant.getState().send("notes", "Tidy the folder", []);
+  expect(vi.mocked(flushOpenEditors).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(runAssistant).mock.invocationCallOrder[0]);
 });
 
-it("keeps changes already made when an answer is cut off, but renames nothing", async () => {
-  const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n");
-  vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => {
-    emit({ kind: "text", text: removeChecked + '\n<glade-rename note="Groceries" title="Done" />' });
-    return { stopReason: "max_tokens" };
-  });
-  await useAssistant.getState().send("notes", "Delete the checked items", [snapshot]);
-  expect(note.source).toBe("# Groceries\n\n");
-  expect(store.commitTitle).not.toHaveBeenCalled();
+it("tells the agent to work in the folder with its own tools, or on the one open file", async () => {
+  expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("Your working directory is the user's notes folder");
+  expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("A single file is open, not a folder: /elsewhere/todo.md");
+  store.target = { kind: "folder", path: "/notes" };
+  await useAssistant.getState().send("notes", "Find my plans", []);
+  store.target = null;
+  expect(chatCalls()[0][1]).toContain("Use your own tools");
+  expect(chatCalls()[0][1]).not.toContain("<glade-edit");
 });
 
-it("renames through the app, and undoes renames before text", async () => {
-  // File renames ask first; this test is about the renames themselves.
-  useAssistant.setState({ alwaysAllowed: ["rename"] });
-  const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
-  store.commitTitle.mockClear();
-  store.renameFile.mockClear();
-  vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => {
-    emit({ kind: "text", text: removeChecked + '\n<glade-rename note="Groceries" title="Weekly groceries" />\n<glade-rename file="groceries.md" name="weekly-groceries" />' });
-    return { stopReason: "end_turn" };
-  });
-  await useAssistant.getState().send("notes", "Clean up and rename it", [snapshot]);
-  expect(store.commitTitle).toHaveBeenCalledWith("groceries.md", "Weekly groceries", expect.any(Function));
-  expect(store.renameFile).toHaveBeenCalledWith("groceries.md", "weekly-groceries", expect.any(Function), true);
-  const message = useAssistant.getState().chats.notes.messages[1];
-  expect(message.edits?.map((e) => [e.kind ?? "edit", e.target, e.status])).toEqual([["edit", undefined, "applied"], ["rename", "title", "applied"], ["rename", "file", "applied"]]);
-  expect(message.edits?.[2]).toMatchObject({ fromPath: "groceries.md", path: "weekly-groceries.md", before: "groceries", after: "weekly-groceries" });
-
-  const calls: string[] = [];
-  store.renameFile.mockImplementationOnce(async (path: string, name: string) => {
-    calls.push(`file ${path} → ${name}`);
-    notifyNoteMove({ scope: "notes", from: path, to: `${name}.md` });
-    return null;
-  });
-  await useAssistant.getState().toggleEdits("notes", message.id);
-  // Reverse order: the file name, then the title, then the text.
-  expect(calls).toEqual(["file weekly-groceries.md → groceries"]);
-  expect(note.source).toBe("# Groceries\n\n- [x] Milk\n- [ ] Bread\n");
-  expect(useAssistant.getState().chats.notes.messages[1].edits?.every((e) => e.status === "undone")).toBe(true);
-});
 it("saves each chat with a title, and keeps it in history after New chat", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
   await useAssistant.getState().send("notes", "Plan the launch week\nwith details", []);
-  await vi.waitFor(() => expect(saved.size).toBe(1));
+  await vi.waitFor(() => expect([...saved.values()][0]?.messages.map((m) => m.text)).toEqual(["Plan the launch week\nwith details", "A response"]));
   const first = [...saved.values()][0];
   expect(first).toMatchObject({ scope: "notes", title: "Plan the launch week" });
-  expect(first.messages.map((m) => m.text)).toEqual(["Plan the launch week\nwith details", "A response"]);
 
   useAssistant.getState().newChat("notes");
   clock.mockReturnValue(2000);
@@ -341,100 +304,51 @@ it("names a new chat after its first answer, in a session of its own", async () 
   await vi.waitFor(() => expect([...saved.values()][0]?.title).toBe("Launch Week Plan"));
 });
 
-describe("approval for file and folder actions", () => {
-  const answerWith = (actions: string) => {
-    vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => { emit({ kind: "text", text: `Tidying up.\n${actions}` }); return { stopReason: "end_turn" }; });
-  };
-  /** Sends, waits for the card, answers it, and lets the turn finish. */
-  async function sendAndAnswer(decision: "once" | "chat" | "always" | "deny" | null, snapshot: AssistantSnapshot) {
-    const sending = useAssistant.getState().send("notes", "Tidy up", [snapshot]);
-    if (decision) {
-      await vi.waitFor(() => expect(approvalIsWaiting(useAssistant.getState().chats.notes.messages.slice(-1)[0]!.id)).toBe(true));
-      const answer = useAssistant.getState().chats.notes.messages.slice(-1)[0]!;
-      expect(useAssistant.getState().runs.notes?.activity).toBe("Waiting for your approval…");
-      useAssistant.getState().answerApproval("notes", answer.id, decision);
-    }
-    await sending;
-    return useAssistant.getState().chats.notes.messages.slice(-1)[0]!;
-  }
+describe("the agent's permission requests", () => {
+  const card = (id: string, title: string) => JSON.stringify({ id, title, kind: "execute", detail: "rm old.md", locations: ["old.md"], options: [
+    { id: "yes", name: "Allow", kind: "allow_once" }, { id: "always", name: "Always Allow", kind: "allow_always" }, { id: "no", name: "Reject", kind: "reject_once" },
+  ] });
 
-  it("asks before a move, and does it once allowed", async () => {
-    const { snapshot } = openNote("# Groceries\n");
-    answerWith('<glade-move file="groceries.md" to="lists" />');
-    const answer = await sendAndAnswer("once", snapshot);
-    expect(answer.approval).toEqual({ requests: [{ kind: "move", target: "file", label: "Move note “groceries.md” to “lists”" }], decision: "once" });
-    expect(store.moveEntry).toHaveBeenCalledWith("groceries.md", "lists/groceries.md", true);
-    expect(answer.edits).toMatchObject([{ kind: "move", path: "lists/groceries.md", fromPath: "groceries.md", status: "applied", before: "", after: "lists" }]);
-    // Allowed once only: the next move asks again.
-    answerWith('<glade-move file="groceries.md" to="archive" />');
-    const again = await sendAndAnswer("deny", snapshot);
-    expect(again.edits).toMatchObject([{ kind: "move", status: "declined" }]);
-    expect(store.moveEntry).toHaveBeenCalledTimes(1);
-  });
+  it("shows each request, sends the user's choice back, and declines what is still open on Stop", async () => {
+    let emit: Parameters<typeof runAssistant>[2] | undefined;
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
+    const sending = useAssistant.getState().send("notes", "Delete old.md", []);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    const answerId = () => useAssistant.getState().chats.notes.messages[1].id;
 
-  it("does nothing it was not allowed to, while text edits and title changes need no approval", async () => {
-    const { note, snapshot } = openNote("# Groceries\n\n- [x] Milk\n");
-    answerWith(`${removeChecked.split("\n\n")[1]}\n<glade-rename note="Groceries" title="Shopping" />\n<glade-delete file="groceries.md" />`);
-    const answer = await sendAndAnswer("deny", snapshot);
-    expect(note.source).toBe("# Shopping\n\n");
-    expect(store.deleteEntry).not.toHaveBeenCalled();
-    expect(answer.approval?.requests.map((r) => r.kind)).toEqual(["delete"]);
-    expect(answer.edits?.map((e) => [e.kind ?? "edit", e.status])).toEqual([["edit", "applied"], ["rename", "applied"], ["delete", "declined"]]);
-  });
+    emit!({ kind: "permission", text: card("r1", "Delete old.md") });
+    expect(useAssistant.getState().chats.notes.messages[1].permissions).toMatchObject([{ id: "r1", title: "Delete old.md", detail: "rm old.md" }]);
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Waiting for your approval…");
+    useAssistant.getState().answerPermission("notes", answerId(), "r1", "yes");
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("assistant_permission", { request: "r1", option: "yes" });
+    expect(useAssistant.getState().chats.notes.messages[1].permissions?.[0].answer).toEqual({ name: "Allow", allowed: true });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Working…");
 
-  it("stops asking for the rest of the chat, and only that chat", async () => {
-    const { snapshot } = openNote("# Groceries\n");
-    answerWith('<glade-rename file="groceries.md" name="shopping" />');
-    await sendAndAnswer("chat", snapshot);
-    expect(useAssistant.getState().chats.notes.allowed).toEqual(["rename"]);
-    answerWith('<glade-rename file="shopping.md" name="weekly" />');
-    const second = await sendAndAnswer(null, snapshot);
-    expect(second.approval).toBeUndefined();
-    // A new chat asks again.
-    useAssistant.getState().newChat("notes");
-    answerWith('<glade-rename file="weekly.md" name="list" />');
-    const fresh = await sendAndAnswer("deny", snapshot);
-    expect(fresh.approval?.decision).toBe("deny");
-  });
-
-  it("always allows a kind of action until it is revoked", async () => {
-    const { snapshot } = openNote("# Groceries\n");
-    answerWith('<glade-delete file="groceries.md" />');
-    await sendAndAnswer("always", snapshot);
-    expect(useAssistant.getState().alwaysAllowed).toEqual(["delete"]);
-    expect(JSON.parse(localStorage.getItem("glade-assistant-v1")!).state.alwaysAllowed).toEqual(["delete"]);
-    useAssistant.getState().newChat("notes");
-    answerWith('<glade-delete file="groceries.md" />');
-    expect((await sendAndAnswer(null, snapshot)).approval).toBeUndefined();
-    useAssistant.getState().revokeAlwaysAllowed("delete");
-    useAssistant.getState().newChat("notes");
-    answerWith('<glade-delete file="groceries.md" />');
-    expect((await sendAndAnswer("deny", snapshot)).approval?.decision).toBe("deny");
-  });
-
-  it("treats Stop while a card waits as a no", async () => {
-    const { snapshot } = openNote("# Groceries\n");
-    answerWith('<glade-delete file="groceries.md" />');
-    const sending = useAssistant.getState().send("notes", "Tidy up", [snapshot]);
-    await vi.waitFor(() => expect(approvalIsWaiting(useAssistant.getState().chats.notes.messages.slice(-1)[0]!.id)).toBe(true));
+    emit!({ kind: "permission", text: card("r2", "Run git push") });
     await useAssistant.getState().stop("notes");
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("assistant_permission", { request: "r2", option: null });
+    expect(useAssistant.getState().chats.notes.messages[1].permissions?.[1].answer).toEqual({ name: "Declined", allowed: false });
+    finish({ stopReason: "cancelled" });
     await sending;
-    expect(store.deleteEntry).not.toHaveBeenCalled();
-    expect(useAssistant.getState().chats.notes.messages.slice(-1)[0]!.approval?.decision).toBe("deny");
   });
 
-  it("undoes a delete from the trash and a move by moving back", async () => {
-    const { snapshot } = openNote("# Groceries\n");
-    useAssistant.setState({ alwaysAllowed: ["move", "delete"] });
-    answerWith('<glade-move file="groceries.md" to="lists" />\n<glade-delete folder="lists" />');
-    // A folder holding an attached note may be deleted: the note is in it after the move.
-    store.moveEntry.mockImplementationOnce(async (from: string, to: string) => { notifyNoteMove({ scope: "notes", from, to }); return null; });
-    const answer = await sendAndAnswer(null, snapshot);
-    expect(answer.edits?.map((e) => [e.kind, e.status, e.path])).toEqual([["move", "applied", "lists/groceries.md"], ["delete", "applied", "lists"]]);
-    await useAssistant.getState().toggleEdits("notes", answer.id);
-    // Reverse order: the folder comes back from the trash, then the note moves back out.
-    expect(vi.mocked(invoke)).toHaveBeenCalledWith("restore_entry", { path: "lists" });
-    expect(store.moveEntry).toHaveBeenLastCalledWith("lists/groceries.md", "groceries.md", true);
-    expect(useAssistant.getState().chats.notes.messages.slice(-1)[0]!.edits?.every((e) => e.status === "undone")).toBe(true);
+  it("counts a request still open when the answer ends as declined", async () => {
+    vi.mocked(runAssistant).mockImplementationOnce(async (_id, _prompt, emit) => { emit({ kind: "permission", text: card("r3", "Fetch a page") }); return { stopReason: "end_turn" }; });
+    await useAssistant.getState().send("notes", "Look it up", []);
+    expect(useAssistant.getState().chats.notes.messages[1].permissions?.[0].answer).toEqual({ name: "Declined", allowed: false });
+  });
+
+  it("tells the agent no when its chat was left", async () => {
+    let emit: Parameters<typeof runAssistant>[2] | undefined;
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
+    const sending = useAssistant.getState().send("notes", "Delete old.md", []);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    useAssistant.getState().newChat("notes");
+    emit!({ kind: "permission", text: card("r4", "Delete old.md") });
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("assistant_permission", { request: "r4", option: null });
+    finish({ stopReason: "end_turn" });
+    await sending;
   });
 });

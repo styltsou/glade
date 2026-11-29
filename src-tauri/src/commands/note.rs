@@ -225,6 +225,39 @@ pub async fn create_note(window: tauri::Window, folder: Option<String>) -> Resul
     Ok(note_data(relative_of(&vault_path, &full_path), &full_path, ""))
 }
 
+/// Create a note at an exact path inside the root, with the given content. Used by the assistant,
+/// so it is strict: Markdown only, no hidden path segments, the folder must already exist, and an
+/// existing file is never overwritten (checked atomically).
+pub fn create_note_at(root: &Path, path: &str, content: &str) -> Result<std::path::PathBuf, AppError> {
+    let full = crate::workspace::resolve_inside(root, path)?;
+    if !vault::is_markdown(&full) {
+        return Err(AppError::InvalidPath(format!("Not a markdown file: {}", path)));
+    }
+    if Path::new(path).components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        return Err(AppError::InvalidPath("Notes can't be created in hidden folders".into()));
+    }
+    if !full.parent().is_some_and(|p| p.is_dir()) {
+        return Err(AppError::NotFound("Its folder doesn't exist".into()));
+    }
+    match fs::OpenOptions::new().write(true).create_new(true).open(&full) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(AppError::InvalidPath("A file with that name already exists".into()));
+        }
+        Err(e) => return Err(e.into()),
+    }
+    crate::watch::write_file(&full, content)?;
+    Ok(full)
+}
+
+#[tauri::command]
+pub async fn create_note_with(window: tauri::Window, path: String, content: String) -> Result<NoteData, AppError> {
+    let root = crate::workspace::root_for(&window)?;
+    let full = create_note_at(&root, &path, &content)?;
+    vault::invalidate_vault_cache();
+    Ok(note_data(relative_of(&root, &full), &full, &content))
+}
+
 /// Remove a note that was left with nothing in it. Only removes a file that
 /// is still empty (whitespace at most) at the moment of asking, so text that
 /// reached it meanwhile is never lost. Returns whether it was removed.
@@ -482,6 +515,28 @@ pub async fn record_note_opened(path: String) -> Result<(), AppError> {
     config::record_opened(&mut cfg, &path);
     config::save_config(&cfg)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod create_tests {
+    use super::*;
+
+    #[test]
+    fn creates_a_note_with_content_but_never_overwrites_or_escapes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("Projects")).unwrap();
+        let made = create_note_at(root, "Projects/Plan.md", "# Plan\n\n- one\n").unwrap();
+        assert_eq!(fs::read_to_string(&made).unwrap(), "# Plan\n\n- one\n");
+        // Never over an existing file, whatever its content.
+        assert!(create_note_at(root, "Projects/Plan.md", "other").is_err());
+        assert_eq!(fs::read_to_string(&made).unwrap(), "# Plan\n\n- one\n");
+        // Not outside the root, not hidden, Markdown only, and only into existing folders.
+        for bad in ["../outside.md", "/tmp/x.md", ".obsidian/x.md", "Projects/.hidden.md", "Projects/plan.txt", "Missing/x.md"] {
+            assert!(create_note_at(root, bad, "x").is_err(), "{bad}");
+        }
+        assert!(!root.join("Missing").exists());
+    }
 }
 
 #[cfg(test)]

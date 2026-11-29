@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Deterministic stdio peer; never shipped as an assistant provider."""
 import json
+import os
 import sys
 
 
@@ -38,6 +39,20 @@ for line in sys.stdin:
         pending = request_id
         scenario = request["params"]["prompt"][0]["text"]
         session = request["params"]["sessionId"]
+        if scenario.startswith("cwd:"):
+            # Where the agent was started, so tests can check it works in the notes folder.
+            update("agent_message_chunk", os.getcwd(), session)
+            send({"id": pending, "result": {"stopReason": "end_turn"}})
+            continue
+        if scenario.startswith("ask:"):
+            # Ask before a tool runs, then say what the user chose.
+            asking = session
+            send({"id": "ask", "method": "session/request_permission", "params": {
+                "sessionId": session, "toolCall": {"toolCallId": "rm", "title": "Delete old.md", "kind": "delete",
+                    "rawInput": {"command": "rm old.md"}, "locations": [{"path": "old.md"}]},
+                "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}]
+            }})
+            continue
         if scenario.startswith("echo:"):
             # A warm agent: answers in the session it was asked in.
             update("agent_message_chunk", f"{session}:{scenario}", session)
@@ -60,6 +75,10 @@ for line in sys.stdin:
                 "sessionId": session, "toolCall": {"toolCallId": "edit", "title": "Write a note", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}, {"optionId": "deny", "name": "Reject once", "kind": "reject_once"}]
             }})
+    elif request_id == "ask":
+        outcome = request["result"]["outcome"]
+        update("agent_message_chunk", "chose:" + outcome.get("optionId", outcome["outcome"]), asking)
+        send({"id": pending, "result": {"stopReason": "end_turn"}})
     elif request_id == "permission":
         assert request["result"]["outcome"]["outcome"] == "cancelled"
         update("agent_message_chunk", "from ACP", session)

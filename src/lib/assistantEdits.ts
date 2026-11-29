@@ -18,22 +18,30 @@ export interface NoteEdit { note: string; pairs: EditPair[] }
 /** A rename the agent asks for: a note's title, a note's file name, or a folder's name. */
 export interface Rename { target: "title" | "file" | "folder"; from: string; to: string }
 
-/** An action on a file or folder, in the order the answer asks for it. Moves go into a folder ("" is the top level); deletes go to the system trash. */
+/**
+ * An action on a file or folder, in the order the answer asks for it. Moves go into a folder ("" is
+ * the top level); deletes go to the system trash; a created note starts with `content`.
+ */
 export type FileAction =
   | ({ kind: "rename" } & Rename)
   | { kind: "move"; target: "file" | "folder"; from: string; into: string }
-  | { kind: "delete"; target: "file" | "folder"; path: string };
+  | { kind: "delete"; target: "file" | "folder"; path: string }
+  | { kind: "create"; target: "file" | "folder"; path: string; content: string };
 
-/** The kinds of action that wait for the user's approval. Text edits and title changes do not. */
+/** The kinds of action that wait for the user's approval. Text edits, title changes and creating notes or folders do not. */
 export type ApprovalKind = "rename" | "move" | "delete";
 
 export function approvalKind(action: FileAction): ApprovalKind | null {
   if (action.kind === "rename") return action.target === "title" ? null : "rename";
+  // Creating never replaces anything, and Undo removes it again.
+  if (action.kind === "create") return null;
   return action.kind;
 }
 
 const BLOCK = /<glade-edit\s+note="([^"]*)"\s*>([\s\S]*?)<\/glade-edit>/g;
-const ACTION = /<glade-(rename|move|delete)\s+((?:"[^"]*"|[^">])*)\/?>/g;
+// A note created with content, then single-line actions (including a folder or empty note to create).
+// A one-line create must close itself ("/>"): an opening tag alone starts a note whose text is still coming.
+const ACTION = /<glade-create\s+((?:"[^"]*"|[^">])*?)(?<!\/)>([\s\S]*?)<\/glade-create>|<glade-(rename|move|delete)\s+((?:"[^"]*"|[^">])*)\/?>|<glade-(create)\s+((?:"[^"]*"|[^">])*?)\/>/g;
 const ATTRIBUTE = /(\w+)="([^"]*)"/g;
 const PAIR = /<{7} SEARCH\r?\n([\s\S]*?)\r?\n?={7}\r?\n([\s\S]*?)\r?\n?>{7} REPLACE/g;
 
@@ -52,7 +60,9 @@ export function parseEdits(text: string): { display: string; edits: NoteEdit[]; 
   });
   const renames: Rename[] = [];
   const actions: FileAction[] = [];
-  display = display.replace(ACTION, (_, verb: string, attributes: string) => {
+  display = display.replace(ACTION, (_, createAttributes?: string, body?: string, lineVerb?: string, lineAttributes?: string, shortCreate?: string, shortAttributes?: string) => {
+    const verb = createAttributes !== undefined || shortCreate ? "create" : lineVerb!;
+    const attributes = createAttributes ?? lineAttributes ?? shortAttributes ?? "";
     const values = Object.fromEntries([...attributes.matchAll(ATTRIBUTE)].map((m) => [m[1], attributeValue(m[2])]));
     if (verb === "rename") {
       const target = values.note !== undefined ? "title" : values.file !== undefined ? "file" : values.folder !== undefined ? "folder" : null;
@@ -69,10 +79,12 @@ export function parseEdits(text: string): { display: string; edits: NoteEdit[]; 
     if (!target || !path) return "";
     if (verb === "move" && values.to !== undefined) actions.push({ kind: "move", target, from: path, into: values.to.replace(/^\/+|\/+$/g, "") });
     if (verb === "delete") actions.push({ kind: "delete", target, path });
+    // The note's text sits between the tags; drop the line breaks right after the opening tag and before the closing one.
+    if (verb === "create") actions.push({ kind: "create", target, path, content: target === "file" ? (body ?? "").replace(/^\r?\n/, "").replace(/\r?\n$/, "") + (body?.trim() ? "\n" : "") : "" });
     return "";
   });
   let editing: string | null = null;
-  const open = display.search(/<glade-(?:edit|rename|move|delete)\b/);
+  const open = display.search(/<glade-(?:edit|rename|move|delete|create)\b/);
   if (open !== -1) {
     editing = display.slice(open).match(/(?:note|file|folder)="([^"]*)"/)?.[1] ?? "";
     display = display.slice(0, open);
@@ -177,6 +189,17 @@ To move or delete, one line each:
 <glade-move folder="path/to/folder" to="destination/folder" />
 <glade-delete file="path/to/note.md" />   (moves it to the system trash)
 <glade-delete folder="path/to/folder" />
+
+To create a note, give its path from the top of the notes folder and its Markdown, starting with its title as a "# " heading; to create a folder, one line:
+
+<glade-create file="path/to/New note.md">
+# New note
+
+The note's text.
+</glade-create>
+<glade-create folder="path/to/new folder" />
+
+Missing folders in a new note's path are created too. Glade never replaces an existing file: pick a name that is not taken. Use the folder list you are given to put new notes where they belong.
 
 Glade asks the user before renaming, moving or deleting files and folders, so say plainly in your summary what you are about to do. Each note snapshot has its path; only rename, move or delete notes you were shown, and folders that contain them. Prefer paths when titles are not unique. In attribute values, write double quotes as &quot; and ampersands as &amp;.
 

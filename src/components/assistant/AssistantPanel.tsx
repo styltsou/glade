@@ -191,7 +191,8 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             : <AssistantAnswer key={message.id} message={message} running={run?.id === message.id} copied={copied === message.id}
                 onCopy={(text) => void writeText(text).then(() => setCopied(message.id)).catch((cause) => setError(String(cause)))}
                 onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)}
-                onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)} />)}
+                onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)}
+                onPermission={(request, option) => useAssistant.getState().answerPermission(scope, message.id, request, option)} />)}
           {run && <RunStatus key={run.id} activity={run.activity} streaming={streaming} editing={editingNote} />}
         </div>
       </div>

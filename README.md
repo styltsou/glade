@@ -235,7 +235,7 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 
 ### 🤖 AI through ACP
 
-AI assistance is not in release builds yet. It is on in development (`bun run tauri dev`) and in builds made with `VITE_GLADE_AI=1`, for example `VITE_GLADE_AI=1 bun run install:local`.
+AI assistance is not in release builds yet. It is moving to agents working with their own tools, as in Zed, which also removes the Linux-only requirement: see the [plan](./docs/specs/ai-native-agent-tools.md). It is on in development (`bun run tauri dev`) and in builds made with `VITE_GLADE_AI=1`, for example `VITE_GLADE_AI=1 bun run install:local`.
 
 - [x] **Codex/Linux preview** — Sidebar chat, `@note` and text-file attachments, inline writing and selection rewriting with Keep/Discard. `Cmd/Ctrl+Shift+J` opens chat; `Cmd/Ctrl+J` asks about a selection.
 - [x] **AI settings** — Settings → AI configures the ACP runtime and model and checks the connection. Glade reuses an existing Nudge-managed runtime when found; no second Codex installation is needed. Requires Linux Landlock ABI 3 or newer. See [setup and implementation status](./docs/specs/ai-assistance-acp.md).

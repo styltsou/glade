@@ -33,13 +33,14 @@ export function describeAction(action: FileAction): string {
     case "rename": return `Rename ${what} “${action.from}” to “${action.to}”`;
     case "move": return `Move ${what} “${action.from}” to ${action.into ? `“${action.into}”` : "the top level"}`;
     case "delete": return `Delete ${what} “${action.path}” (to the system trash)`;
+    case "create": return `Create ${what} “${action.path}”`;
   }
 }
 
 /** One change an answer made. */
 export interface AppliedEdit {
-  /** "edit" (the default) changes a note's text; "rename" a title, file name or folder name; "move" and "delete" act on files and folders. */
-  kind?: "edit" | "rename" | "move" | "delete";
+  /** "edit" (the default) changes a note's text; "rename" a title, file name or folder name; "move", "delete" and "create" act on files and folders. */
+  kind?: "edit" | "rename" | "move" | "delete" | "create";
   target?: Rename["target"];
   /** The note (or, for a rename, where the item is now). */
   path: string;
@@ -53,7 +54,8 @@ export interface AppliedEdit {
   error?: string;
   /**
    * What Undo and Redo need, absent when it cannot be undone: for an edit, the note's text before and after;
-   * for a rename, the old and new name; for a move, the folder it left and the one it went to; for a delete, its path.
+   * for a rename, the old and new name; for a move, the folder it left and the one it went to; for a delete, its path;
+   * for a create, "" and the new note's text (a folder's is "" too).
    */
   before?: string;
   after?: string;
@@ -147,8 +149,10 @@ export class TurnChanges {
         if (approvalKind(action) && !allowed) this.decline(action);
         else if (action.kind === "rename") await this.rename(action);
         else if (action.kind === "move") await this.move(action);
+        else if (action.kind === "create") await this.create(action);
         else await this.remove(action);
       }
+      if (this.created) await useStore.getState().refreshTree();
       return this.snapshot();
     } finally {
       this.unwatch();
@@ -156,7 +160,7 @@ export class TurnChanges {
   }
 
   private decline(action: FileAction): void {
-    const path = action.kind === "delete" ? action.path : action.from;
+    const path = action.kind === "delete" || action.kind === "create" ? action.path : action.from;
     this.list.push({ kind: action.kind, target: action.target, changes: 1, path, title: describeAction(action), status: "declined" });
     this.emit();
   }
@@ -207,6 +211,43 @@ export class TurnChanges {
         : { path: at.path, title: lastSegment(at.path), status: "applied", before: at.path, after: "" });
     } catch (cause) {
       record({ path: at.path, title: lastSegment(at.path), status: "failed", error: describe(cause) });
+    }
+  }
+
+  private created = false;
+
+  /**
+   * Creates a folder, or a note with its text, anywhere in the open folder. Missing folders on the
+   * way are created first, each recorded on its own so Undo removes them after the note.
+   */
+  private async create(action: Extract<FileAction, { kind: "create" }>): Promise<void> {
+    const record = (edit: Omit<AppliedEdit, "kind" | "changes">) => {
+      this.list.push({ kind: "create", changes: 1, ...edit });
+      this.emit();
+    };
+    const path = creatablePath(action.path, action.target);
+    const title = lastSegment(action.path.replace(/\/+$/, "")) || action.path;
+    if ("error" in path) return record({ target: action.target, path: "", title, status: "failed", error: path.error });
+    if (useStore.getState().target?.kind !== "folder") {
+      return record({ target: action.target, path: "", title, status: "failed", error: "notes can only be created when a folder is open" });
+    }
+    const folders = path.path.split("/").slice(0, action.target === "folder" ? undefined : -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+    try {
+      const exists = folders.length ? await invoke<boolean[]>("paths_exist", { paths: folders }) : [];
+      if (action.target === "folder" && exists[exists.length - 1]) return record({ target: "folder", path: path.path, title, status: "failed", error: "it already exists" });
+      for (const [index, folder] of folders.entries()) {
+        if (exists[index] || !this.isActive()) continue;
+        await invoke("create_folder", { path: folder });
+        this.created = true;
+        record({ target: "folder", path: folder, title: lastSegment(folder), status: "applied", before: "", after: "" });
+      }
+      if (action.target === "folder" || !this.isActive()) return;
+      const note = await invoke<NoteData>("create_note_with", { path: path.path, content: action.content });
+      this.created = true;
+      const keepUndo = action.content.length <= MAX_UNDO;
+      record({ target: "file", path: note.path, title: note.title, status: "applied", before: "", after: keepUndo ? action.content : undefined });
+    } catch (cause) {
+      record({ target: action.target, path: "", title, status: "failed", error: describe(cause) });
     }
   }
 
@@ -319,6 +360,15 @@ export class TurnChanges {
   }
 }
 
+/** A path the assistant may create: inside the open folder, no hidden or empty segments, and Markdown for a note (".md" is added when missing). */
+export function creatablePath(raw: string, target: "file" | "folder"): { path: string } | { error: string } {
+  const parts = raw.replace(/\\/g, "/").trim().replace(/^\.\/+/, "").split("/").map((part) => part.trim()).filter(Boolean);
+  if (!parts.length || raw.trim().startsWith("/")) return { error: "give a path inside the notes folder" };
+  if (parts.some((part) => part.startsWith("."))) return { error: "it can't go in a hidden folder or start with a dot" };
+  if (target === "file" && !/\.(md|markdown|mdx)$/i.test(parts[parts.length - 1])) parts[parts.length - 1] += ".md";
+  return { path: parts.join("/") };
+}
+
 const undoable = (edit: AppliedEdit) => (edit.status === "applied" || edit.status === "undone") && edit.before !== undefined && edit.after !== undefined;
 
 export function canUndo(edits: AppliedEdit[]): boolean {
@@ -359,6 +409,22 @@ async function toggle(edit: AppliedEdit, undoing: boolean): Promise<AppliedEdit>
       const folder = undoing ? edit.before! : edit.after!;
       const error = await useStore.getState().moveEntry(edit.path, into(folder, lastSegment(edit.path)), true);
       return error ? { ...edit, error } : done;
+    }
+    if (edit.kind === "create") {
+      const store = useStore.getState();
+      if (edit.target === "folder") {
+        // Only while it is still empty: anything put there since keeps it.
+        await invoke(undoing ? "remove_empty_folder" : "create_folder", { path: edit.path });
+      } else if (undoing) {
+        // Only while it is as created; then to the trash, so nothing is lost even so.
+        if (await currentSource(edit.path) !== edit.after) return { ...edit, error: "changed since, so it was left as is" };
+        const error = await store.deleteEntry(edit.path);
+        if (error) return { ...edit, error };
+      } else {
+        await invoke("create_note_with", { path: edit.path, content: edit.after });
+      }
+      await store.refreshTree();
+      return done;
     }
     if (edit.kind === "delete") {
       if (undoing) {

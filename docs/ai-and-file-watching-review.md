@@ -2,6 +2,8 @@
 
 Written 2026-11-28. This document describes how Glade's AI assistance and file watching work today, what a review of the recent work found, and which approaches carry known trade-offs. [AI progress](ai-progress.md) holds the dated checklist and test results, and [File watching](file-watching.md) covers which views refresh.
 
+> **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. The `<glade-*>` actions and the Linux sandbox described here are being retired. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep, what is being retired and the order of work.
+
 Guiding requirement: Glade is a lightweight Markdown reader and editor. Background work must be event-driven: no polling, and no full rescans in response to the user's own typing.
 
 ## Current architecture

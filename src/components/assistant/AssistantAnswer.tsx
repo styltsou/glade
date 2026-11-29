@@ -1,4 +1,4 @@
-import { Ban, Check, CircleAlert, Copy, FilePen, FolderInput, FolderPen, Heading, PencilLine, Redo2, ShieldQuestion, Trash2, Undo2 } from "lucide-react";
+import { Ban, Check, CircleAlert, Copy, FilePen, FilePlus, FolderInput, FolderPen, FolderPlus, Heading, PencilLine, Redo2, ShieldQuestion, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { AssistantMarkdown } from "@/components/assistant/AssistantMarkdown";
@@ -6,7 +6,7 @@ import { parseEdits } from "@/lib/assistantEdits";
 import { exactTime, useMinuteClock, whenUpdated } from "@/lib/relativeTime";
 import { useStore } from "@/store";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
-import { approvalIsWaiting, type AppliedEdit, type ChatMessage } from "@/store/assistant";
+import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage } from "@/store/assistant";
 import type { ApprovalDecision } from "@/lib/assistantChanges";
 
 /** What one change says in the chat, and which icon it carries. */
@@ -15,6 +15,10 @@ function describeEdit(edit: AppliedEdit, link: (label: string, path?: string) =>
   if (edit.kind === "move") {
     const name = edit.target === "folder" ? <span className="font-medium">{edit.title}</span> : link(current(edit.path) ?? edit.title, opens);
     return { Icon: FolderInput, failed: "move", text: <>Moved {name} to {edit.after ? <span className="font-medium">{edit.after}</span> : "the top level"}</> };
+  }
+  if (edit.kind === "create") {
+    if (edit.target === "folder") return { Icon: FolderPlus, failed: "create the folder", text: <>Created folder <span className="font-medium">{edit.path || edit.title}</span></> };
+    return { Icon: FilePlus, failed: "create", text: <>Created {link(current(edit.path) ?? edit.title, edit.path)}</> };
   }
   if (edit.kind === "delete") {
     return { Icon: Trash2, failed: "delete", text: edit.status === "undone" ? <>Restored <span className="font-medium">{edit.title}</span> from the trash</> : <>Deleted <span className="font-medium">{edit.title}</span> (in the system trash)</> };
@@ -98,14 +102,41 @@ function ApprovalCard({ approval, waiting, onAnswer }: { approval: NonNullable<C
   );
 }
 
+/**
+ * The agent asks before using one of its tools. While it waits, the card offers the agent's own
+ * choices (allow once, always, reject…); afterwards it stays as one line saying what was chosen.
+ */
+function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermission; running: boolean; onAnswer: (optionId: string | null) => void }) {
+  if (card.answer || !running) {
+    const label = card.answer ? (card.answer.allowed ? `${card.answer.name}:` : "Declined:") : "Expired:";
+    return <p className="assistant-permission-done" data-allowed={card.answer?.allowed ? "" : undefined}>{label} {card.title}</p>;
+  }
+  // Allowing first, as the agent ordered them; refusing last.
+  const options = [...card.options].sort((a, b) => Number(a.kind.startsWith("reject")) - Number(b.kind.startsWith("reject")));
+  return (
+    <div className="assistant-approval" data-state="waiting" role="group" aria-label="Approve the agent's request">
+      <p className="assistant-approval-title"><ShieldQuestion className="size-4 shrink-0" aria-hidden />{card.title}</p>
+      {card.detail && <code className="assistant-permission-detail">{card.detail}</code>}
+      {card.locations.length > 0 && <ul className="assistant-approval-list">{card.locations.map((path) => <li key={path}>{path}</li>)}</ul>}
+      <div className="assistant-approval-actions">
+        {options.map((option, i) => (
+          <Button key={option.id} size="sm" autoFocus={i === 0} variant={i === 0 ? "default" : option.kind.startsWith("reject") ? "ghost" : "outline"} onClick={() => onAnswer(option.id)}>{option.name}</Button>
+        ))}
+        {!options.some((o) => o.kind.startsWith("reject")) && <Button size="sm" variant="ghost" onClick={() => onAnswer(null)}>Don't allow</Button>}
+      </div>
+    </div>
+  );
+}
+
 /** An agent's answer: plain text on the panel, with the notes it changed listed under it. */
-export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove }: {
+export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove, onPermission }: {
   message: ChatMessage;
   running: boolean;
   copied: boolean;
   onCopy: (text: string) => void;
   onToggleEdits: () => void;
   onApprove?: (decision: ApprovalDecision) => void;
+  onPermission?: (requestId: string, optionId: string | null) => void;
 }) {
   const now = useMinuteClock();
   const { display } = parseEdits(message.text);
@@ -115,6 +146,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   return (
     <article className="assistant-answer min-w-0">
       {display && <AssistantMarkdown text={display} />}
+      {message.permissions?.map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}
       {message.state === "incomplete" && !running && <p className="mt-1.5 text-[13px] text-muted-foreground">Incomplete</p>}

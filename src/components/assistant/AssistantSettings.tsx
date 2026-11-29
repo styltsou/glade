@@ -88,7 +88,7 @@ export function AssistantSettings() {
   const current = agents?.find((a) => a.id === config.agent);
   const currentReady = !!current && describeAgent(current).ready;
   const name = AGENT_NAMES[config.agent];
-  // With the agent ready, the only remaining reason to be unavailable is the platform sandbox.
+  // With the agent ready, any remaining reason it is unavailable is shown here.
   const platformNotice = currentReady && status && !status.available ? status.reason : null;
   const blurOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => { if (event.key === "Enter") event.currentTarget.blur(); };
 
@@ -148,6 +148,6 @@ export function AssistantSettings() {
     </Collapsible>
 
     {error && <p role="alert" className="mt-3 text-[12px] text-destructive whitespace-pre-wrap">{error}</p>}
-    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">Text you attach is sent through the agent's own model service and account. Each run gets a private, sandboxed home with only that agent's sign-in, never your notes folder. Chats are saved on this device only.</p>
+    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">The agent works in your open notes folder with its own tools: it reads notes there and edits them, and asks before running commands, using the web or touching anything outside the folder. What it reads is sent through the agent's own model service and account. It runs with a private home that holds only its sign-in, not your agent settings. Chats are saved on this device only.</p>
   </div>;
 }

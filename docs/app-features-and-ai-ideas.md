@@ -2,27 +2,34 @@
 
 ![glade-autumn](glade-autumn.webp)
 
+> **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
+
 ## AI capabilities
 
-- [ ] Add quick actions for selected text: rewrite, shorten, expand, and fix grammar.
-- [ ] Let users choose which notes the AI can reference.
+- [ ] Add quick actions for selected text: rewrite, shorten, expand, and fix grammar. *(Rewrite, Shorten and Expand exist in inline Ask AI; Fix grammar does not.)*
+- [x] Let users choose which notes the AI can reference. *(`@` notes and folders, and picked text files.)*
 - [ ] Link AI answers to the notes and passages they used.
-- [ ] Preview AI edits before applying them, with accept or reject controls for each change.
-- [ ] Add one-click undo for the most recent AI edit.
+- [ ] Preview AI edits before applying them, with accept or reject controls for each change. *(Inline Ask AI previews with Keep/Discard; chat edits apply at once with Undo.)*
+- [x] Add one-click undo for the most recent AI edit. *(Undo/Redo on each answer.)*
 - [ ] Turn rough notes into tasks, with a preview before adding them.
 - [ ] Suggest related notes while writing.
 - [ ] Suggest a title or short summary for a note.
 - [ ] Let users retry an answer with a different tone or length.
-- [ ] Show a clear progress indicator and a stop button while AI is working.
+- [x] Show a clear progress indicator and a stop button while AI is working.
 - [ ] Support queuing messages while AI is streaming, with controls to edit, cancel, or reorder queued messages.
 - [ ] Support sending a message immediately while AI is streaming, if possible; decide whether this interrupts the response or steers the active turn.
 - [ ] Add a more fine-grained model picker and a thinking effort picker.
 - [ ] Decide whether to allow switching AI CLI/provider within the same session or require a new session, like Zed, considering session persistence.
+- [x] Let the AI create notes (with their text) and folders. *(2026-11-29)*
+- [x] Let the AI delete notes and folders, to the system trash, after approval.
+- [ ] Let the AI change a note's properties and tags.
+- [ ] Let the AI find notes on its own (search, list a folder, read a note) instead of only seeing attached ones.
+- [ ] Let the AI rename, move or delete a note it created earlier in the same chat without attaching it again.
 
 ## Small app improvements
 
 - [ ] Add an alternate layout setting with the sidebar on the right and chat on the left.
-- [ ] Add a command palette for common actions.
+- [x] Add a command palette for common actions.
 - [ ] Make keyboard shortcuts searchable in the keybinds modal.
 - [ ] Add quick filters for notes with unchecked tasks.
 - [ ] Add a copy-link action for individual headings.
@@ -59,6 +66,14 @@ What happens when the user edits a passage while AI is preparing changes to it? 
 
 Define when a message waits, interrupts the response, or steers the active turn. Decide whether queued messages capture referenced note content when queued or when sent, especially if the user edits those notes in between.
 
+### How agents change files
+
+**Decided (2026-11-29): the Zed route.** Agents work in the notes folder with their own tools (read, search, edit, create, rename, move, delete, shell), under their own safety modes, instead of Glade's `<glade-*>` blocks inside a Linux-only sandbox. Glade answers their permission requests, shows each tool call, keeps open editors in step and can undo a whole turn from a checkpoint. Plan: [Agents work with their own tools](specs/ai-native-agent-tools.md).
+
+- [ ] Decide: keep Landlock on Linux as an extra layer, or rely on agents' own boundaries everywhere? *(Step 1 applies no Landlock.)*
+- [ ] Decide: default permission level (ask for every file change, or allow edits inside the folder and ask for the rest). *(Step 1 allows edits inside the folder.)*
+- [ ] Decide: what AI does when a single file is open instead of a folder. *(Step 1 gives the agent an empty folder and the file's path.)*
+
 ### CLI, model, and session boundaries
 
 Decide whether switching CLI/provider requires a new session, like Zed, and whether changing model or thinking effort can happen within the current session. Consider which approach makes session persistence cleaner.
@@ -76,6 +91,7 @@ Decide which AI actions apply immediately and which need a preview. Define how u
 - **Apply immediately, with Undo:** edits to note text (each change lands while the answer streams) and title changes.
 - **Ask first:** renaming files and folders, moving them, and deleting them (to the system trash). One card per answer lists every such action. The choices are **Allow once**, **Allow for this chat**, **Always allow** (revocable in Settings → AI) and **Don't allow**. Stop, or leaving the chat, means no. A card left unanswered when Glade quits expires, and nothing in it runs.
 - **Undo** reverses an answer's changes in reverse order: deletes come back from the trash, moves and renames go back, then text is restored. It never overwrites text changed since, or a newer file that took a deleted item's name.
+- **Creating notes and folders applies immediately, with Undo (2026-11-29).** It never replaces an existing file, so nothing can be lost. Undo moves a created note to the trash only while its text is as created, and removes a created folder only while it is empty.
 - **Open:** per-change preview and accept/reject, and how undo behaves when the user and AI edit the same passage at once (see Simultaneous edits).
 
 

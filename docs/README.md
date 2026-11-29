@@ -8,6 +8,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 - **[Architecture Overview](./architecture_overview.md)** — How Tauri, Rust and React fit together, and how saving keeps files clean.
 - **[File Watching](./file-watching.md)** — Which views refresh after disk changes, editor conflicts, the no-watcher fallback and validation.
 - **[Graph View](./graph-view.md)** — Global graph behavior, rendering and layout, caching, and validation.
+- **[Agents work with their own tools](./specs/ai-native-agent-tools.md)** — Planned: how AI will change files the way it does in Zed, and why.
 - **[AI and file watching: architecture and review](./ai-and-file-watching-review.md)** — How AI assistance and file watching work, review findings and fixes, and known trade-offs.
 - **[Technical Decisions](./technical_decisions.md)** — Why the stack and patterns were chosen.
 

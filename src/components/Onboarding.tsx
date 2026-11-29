@@ -57,7 +57,7 @@ export function Onboarding() {
     return Math.max(0, PAGES.findIndex((p) => p.some((t) => t.id === current)));
   });
   const go = (next: number) => setPage(Math.min(Math.max(next, 0), PAGES.length - 1));
-  // The writing assistant section shows only where its sandbox is available.
+  // The writing assistant section shows only where the assistant is supported.
   const [assistant, setAssistant] = useState<AssistantStatus | null>(null);
   useEffect(() => { if (AI_ENABLED) void invoke<AssistantStatus>("assistant_status").then(setAssistant).catch(() => {}); }, []);
   const chooseAgent = (id: AgentId) => {
@@ -197,7 +197,7 @@ export function Onboarding() {
           <section className="mb-8">
             <h2 className="text-xs font-medium text-muted-foreground">Writing assistant <span className="font-normal text-muted-foreground/70">· optional</span></h2>
             <p className="mt-1 mb-2.5 text-[13px] leading-relaxed text-muted-foreground">
-              Ask about your notes and draft with a coding agent you already use. Agents run sandboxed, away from your files. You can set this up later in Settings → AI.
+              Ask about your notes and change them with a coding agent you already use. It works in your notes folder with its own tools and asks before anything beyond editing notes. You can set this up later in Settings → AI.
             </p>
             <AgentList selected={assistant.agent} onSelect={chooseAgent} />
           </section>

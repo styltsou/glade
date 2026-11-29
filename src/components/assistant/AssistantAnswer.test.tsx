@@ -72,3 +72,49 @@ it("shows the decision once answered, and an expired card after a restart", asyn
   expect(host.querySelector(".assistant-approval-title")!.textContent).toContain("expired");
   expect(host.querySelector(".assistant-approval-actions")).toBeNull();
 });
+
+it("lists created folders and notes, and opens a created note", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  openNote.mockClear();
+  const message: ChatMessage = {
+    id: "created", role: "assistant", text: "Added a plan.", state: "complete",
+    edits: [
+      { kind: "create", target: "folder", path: "Areas", title: "Areas", changes: 1, status: "applied", before: "", after: "" },
+      { kind: "create", target: "file", path: "Areas/Plan.md", title: "Plan", changes: 1, status: "applied", before: "", after: "# Plan\n" },
+      { kind: "create", target: "file", path: "", title: "Taken.md", changes: 1, status: "failed", error: "A file with that name already exists" },
+    ],
+  };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  const lines = [...host.querySelectorAll(".assistant-edit")].map((li) => li.textContent);
+  expect(lines).toEqual(["Created folder Areas", "Created Plan", "Couldn't create Taken.md: A file with that name already exists"]);
+  await act(async () => host.querySelector<HTMLButtonElement>(".assistant-edit-note")!.click());
+  expect(openNote).toHaveBeenCalledWith("Areas/Plan.md");
+});
+
+it("offers the agent's own choices while it waits, then shows one line per request", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  const onPermission = vi.fn();
+  const options = [{ id: "no", name: "Reject", kind: "reject_once" }, { id: "yes", name: "Allow", kind: "allow_once" }, { id: "always", name: "Always Allow", kind: "allow_always" }];
+  const message: ChatMessage = {
+    id: "asking", role: "assistant", text: "I'll delete it.", state: "incomplete",
+    permissions: [
+      { id: "r0", title: "Edit plan.md", kind: "edit", locations: [], options, answer: { name: "Allow", allowed: true } },
+      { id: "r1", title: "Delete old.md", kind: "execute", detail: "rm old.md", locations: ["old.md"], options },
+    ],
+  };
+  const render = (running: boolean) => act(async () => root.render(<AssistantAnswer message={message} running={running} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} onPermission={onPermission} />));
+  await render(true);
+  expect(host.querySelector(".assistant-permission-done")?.textContent).toBe("Allow: Edit plan.md");
+  const card = host.querySelector('[aria-label="Approve the agent\'s request"]')!;
+  expect(card.textContent).toContain("rm old.md");
+  // Allowing first, refusing last, with the agent's own names.
+  const buttons = [...card.querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent)).toEqual(["Allow", "Always Allow", "Reject"]);
+  await act(async () => buttons[2].click());
+  expect(onPermission).toHaveBeenCalledWith("r1", "no");
+  // A saved chat can't answer any more.
+  await render(false);
+  expect([...host.querySelectorAll(".assistant-permission-done")].map((p) => p.textContent)).toEqual(["Allow: Edit plan.md", "Expired: Delete old.md"]);
+});

@@ -80,6 +80,48 @@ pub fn restore_at(full_path: &Path) -> Result<(), AppError> {
     }
 }
 
+/// Remove a folder only while it is empty. Undo for a folder the assistant created; anything
+/// put in it since keeps it in place.
+pub fn remove_empty_folder_at(root: &Path, path: &str) -> Result<(), AppError> {
+    let full = crate::workspace::resolve_inside(root, path)?;
+    if path.trim_matches('/').is_empty() || !full.is_dir() {
+        return Err(AppError::NotFound("That folder is gone".into()));
+    }
+    if fs::read_dir(&full)?.next().is_some() {
+        return Err(AppError::InvalidPath("It has files in it now, so it was left in place".into()));
+    }
+    fs::remove_dir(&full)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_empty_folder(window: tauri::Window, path: String) -> Result<(), AppError> {
+    let root = crate::workspace::root_for(&window)?;
+    remove_empty_folder_at(&root, &path)?;
+    vault::invalidate_vault_cache();
+    Ok(())
+}
+
+#[cfg(test)]
+mod remove_empty_folder_tests {
+    use super::*;
+
+    #[test]
+    fn removes_only_empty_folders_inside_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        assert!(remove_empty_folder_at(root, "a").is_err());
+        assert!(root.join("a/b").is_dir());
+        remove_empty_folder_at(root, "a/b").unwrap();
+        assert!(!root.join("a/b").exists());
+        assert!(remove_empty_folder_at(root, "a/b").is_err());
+        assert!(remove_empty_folder_at(root, "").is_err());
+        assert!(remove_empty_folder_at(root, "../x").is_err());
+        assert!(root.is_dir());
+    }
+}
+
 /// Create a new folder inside the vault.
 #[tauri::command]
 pub async fn create_folder(window: tauri::Window, path: String) -> Result<(), AppError> {

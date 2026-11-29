@@ -5,8 +5,12 @@ Reviewed: 2026-11-28.
 
 For the current checklist, latest verification and remaining work, see [AI feature progress](../ai-progress.md). This specification also contains historical proposals; they are not completion claims.
 
+> **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
+> That plan supersedes the MCP tool design and the Linux sandbox requirement described below.
+
 ## Implemented slice
 
+- **Agents' own tools (Zed route step 1, 2026-11-30):** in a folder window the agent's working directory is the open notes folder, and it reads, searches and changes notes there with its own tools. Its `session/request_permission` requests appear in the chat as a card with the agent's own options; Stop, leaving the chat or the end of the answer declines a request still open. Open notes are saved before each message. With a single file open, the agent gets an empty folder of its own and the file's path. The prompt no longer teaches `<glade-*>` blocks, and new answers' blocks are not applied; the parser and Undo remain for chats from before. See [the plan](ai-native-agent-tools.md).
 - **Availability:** not in release builds yet. AI is on in development and in production builds made with `VITE_GLADE_AI=1`; other builds hide every AI entry point (`src/lib/features.ts`).
 - Four agents run through ACP v1 and the official Rust SDK: Codex (through `codex-acp`), Claude Code (through `claude-agent-acp`, using the person's own `claude` binary), OpenCode (`opencode acp`) and Gemini CLI (`gemini --experimental-acp`).
 - **Detection:** Glade finds each CLI by name, as Nudge does, and reads its version and sign-in state. It searches the login shell's PATH and common per-user install folders, because a desktop launch does not inherit the shell's PATH.
@@ -26,32 +30,33 @@ For the current checklist, latest verification and remaining work, see [AI featu
   - **Older chats:** chats that lived in window storage move to app data once.
   - **Inline drafts** still live in the window's own storage.
 - **Agent sessions:** Glade supplies its transcript and fresh context explicitly when an agent session starts; native provider-session restoration is not implemented.
-- **Chat edits:** each completed SEARCH/REPLACE pair applies while the answer streams. Stopping or cutting off an answer keeps completed edits, with chat Undo; unfinished replacements never apply.
+- **Chat edits (chats from before 2026-11-30):** each completed SEARCH/REPLACE pair applied while the answer streamed. Stopping or cutting off an answer keeps completed edits, with chat Undo; unfinished replacements never apply.
 - **Chat renames:** note titles, file names and folders use the app's rename actions. File/folder renames wait for automatic link updates, including links created with `@`. Open tabs, chat attachments and references in saved chat history follow the new paths. Undo reverses the answer's changes in reverse order and leaves later text edits alone.
-- The agent process tree is restricted with Linux Landlock ABI 3 or newer to an isolated runtime, required platform/runtime reads and the exact system resolver targets. User notes are passed as explicit snapshots, not exposed as an agent workspace. Native tool permission requests are denied. Other platforms remain disabled until an equivalent boundary is implemented and verified.
+- **No Glade sandbox (since 2026-11-30):** the Linux Landlock restriction is no longer applied, so AI is no longer limited to Linux. Each agent's own boundary applies instead (see Tool settings below). `assistant_sandbox.rs` is kept, unused, until it is decided whether Landlock stays as an optional extra layer on Linux.
 - **Settings and onboarding:** Settings → AI and an optional onboarding section show every known agent with what it needs next: In use or Ready, Install (with progress and Cancel), or Sign in. The settings tab also holds the selected agent's model, a live connection check and the runtime override, and the composer's agent menu switches between ready agents.
 - **Sign-in:** Glade reads the sign-in methods each agent announces over ACP:
   - **Browser:** the agent opens the browser through ACP `authenticate` (Codex's ChatGPT sign-in).
   - **Terminal:** Glade opens the person's terminal with the command the agent gave (Claude Code, OpenCode).
   - **API key:** explained only; Glade never asks for the key.
   
-  Sign-in runs outside the sandbox with the real home folder, as if the person had run the login command, so credentials land where the agent always keeps them. Each sandboxed run copies only those.
-- **Warm agent:** each window keeps its agent running between messages, in the same sandbox, and stops it after 15 idle minutes. Each conversation keeps its own ACP session, so a follow-up sends only the new message, and a spare session is opened ahead of the next new chat. Measured with Codex on a slow connection:
+  Sign-in runs with the real home folder, as if the person had run the login command, so credentials land where the agent always keeps them. Each chat run copies only those into its private home.
+- **Warm agent:** each window keeps its agent running between messages, working in the window's notes folder, and stops it after 15 idle minutes. Each conversation keeps its own ACP session, so a follow-up sends only the new message, and a spare session is opened ahead of the next new chat. Measured with Codex on a slow connection:
   - **Before:** every message started a new process; one message took over 2 minutes in a timing run.
   - **Now:** startup takes 33 s while the panel is open; then the first message takes 32 s and a follow-up 7.7 s.
-- **Note edits:** the agent changes notes by answering with `<glade-edit>` blocks of exact SEARCH/REPLACE text.
+- **Note edits (chats from before 2026-11-30):** the agent changed notes by answering with `<glade-edit>` blocks of exact SEARCH/REPLACE text.
   - **Applying:** Glade applies each completed SEARCH/REPLACE pair while the answer streams, only to notes attached to that message. Each pair is an editor undo step, with changed blocks briefly highlighted; chat Undo covers the answer. A note that isn't open is written to disk.
   - **In the chat:** the edit blocks never appear. The message shows a short summary and one line per edited note, with Undo and Redo that skip notes changed since.
   - **Failures:** an edit that can't be placed (text not found, or found more than once) changes nothing and says why.
   - **Live check:** OpenCode, using Glade's instructions, removed the checked items from a test list correctly.
-- **File actions:** the agent can rename titles, files and folders (`<glade-rename>`), move notes and folders into a folder (`<glade-move>`), and delete them to the system trash (`<glade-delete>`). It may act only on attached notes and folders containing them. These run in order once the answer is complete.
+- **File actions (chats from before 2026-11-30):** the agent could rename titles, files and folders (`<glade-rename>`), move notes and folders into a folder (`<glade-move>`), delete them to the system trash (`<glade-delete>`), and create notes with their text or folders (`<glade-create>`). Renames, moves and deletes act only on attached notes and folders containing them; creating works anywhere in the open folder, never over an existing file, and creates missing parent folders. These run in order once the answer is complete. Each message carries the folder layout (up to 300 folders).
   - **Approval:** file and folder renames, moves and deletes wait for one approval card per answer: Allow once, Allow for this chat, Always allow (revocable in Settings → AI) or Don't allow. Title changes and text edits do not wait.
-  - **Undo:** moves are undone by moving back, and deletes by restoring from the trash.
+  - **Creating** needs no approval.
+  - **Undo:** moves are undone by moving back, deletes by restoring from the trash, a created note by moving it to the trash while unchanged, and a created folder by removing it while empty.
 - **Note identity:** a note is identified by its path; Glade writes no IDs into notes.
   - **Outside renames:** the file watcher reports a rename by another program as one `external-move` event. Tabs, editors, chats and references then follow it, as they follow Glade's own moves.
   - **Chat references:** they show a note's current title, and references to notes that are gone are marked as missing.
 - **Private home per run:** each run gets a private home that holds only that agent's sign-in data: Codex `auth.json`, Claude `.credentials.json`, or Gemini OAuth files plus its chosen sign-in method. User settings, MCP servers, hooks and history are never copied.
-- **Tool restrictions:** Codex is forced into its read-only mode. Claude Code gets a deny list for shell, edit, write and web tools, and OpenCode gets edit, bash and webfetch denied. Landlock is the actual boundary.
+- **Tool settings (since 2026-11-30):** edits inside the folder go ahead; commands, the web and anything outside the folder ask. Codex runs in its Workspace access mode (Codex's own sandbox: writes only inside the folder, no network) with approvals on request. Claude Code runs with `acceptEdits`. OpenCode allows edits and asks before bash and web fetches. Gemini CLI keeps its default, which asks. Before 2026-11-30, Codex was forced read-only, Claude Code and OpenCode had their editing, shell and web tools denied, and Landlock was the boundary.
 - **Live checks:** Codex and OpenCode were run inside the sandbox on 2026-11-28, and Codex also through a registry install of codex-acp 2.12.1. The download, checksum and unpacking path is tested against a local server; downloading the 131 MB OpenCode build from GitHub timed out on the test connection. Claude Code and Gemini CLI are covered by tests of their launch and sign-in setup only.
 
 Validation: 652 frontend tests and 101 Rust tests passed, the production frontend build passed, and a live authenticated ACP prompt succeeded using the existing Nudge runtime. A component preview verified the mention tray, file menu, agent menu, settings, theme focus color, collapse/resize behavior and composer geometry. The preview is at `/src/test-assistant.html` in the dev server and uses mock IPC; the live ACP test is separate.

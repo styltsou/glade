@@ -80,9 +80,26 @@ export function askAI(editor: Editor): void {
 }
 
 export interface AssistantEvent {
-  /** `title` is a name the agent gave the session, when it does. */
-  kind: "text" | "activity" | "title";
+  /** `title` is a name the agent gave the session, when it does; `permission` carries a {@link PermissionCard} as JSON. */
+  kind: "text" | "activity" | "title" | "permission";
   text: string;
+}
+
+/** An agent asking before it uses a tool: what it wants to do, and the choices it offers. */
+export interface PermissionCard {
+  id: string;
+  title: string;
+  /** ACP's tool kind: read, edit, delete, move, search, execute, fetch, other… */
+  kind: string;
+  /** A command or path, when the request names one. */
+  detail?: string | null;
+  locations: string[];
+  options: { id: string; name: string; kind: string }[];
+}
+
+/** Answers a permission request with one of its options, or none to decline. False when it no longer waits. */
+export function answerPermission(request: string, option: string | null): Promise<boolean> {
+  return invoke<boolean>("assistant_permission", { request, option });
 }
 
 export interface AssistantResult { stopReason: string }

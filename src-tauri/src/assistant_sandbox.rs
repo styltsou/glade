@@ -1,3 +1,7 @@
+//! Retired as a requirement (2026-11-29): agents now run with their own safety boundary; see
+//! docs/specs/ai-native-agent-tools.md. Kept until it is decided whether Landlock stays as an
+//! optional extra layer on Linux.
+#![allow(dead_code)]
 //! Restrict the entire agent process tree, not only tools routed through ACP.
 
 use std::path::Path;

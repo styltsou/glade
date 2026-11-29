@@ -22,7 +22,7 @@ use crate::{
     assistant_host::{self, AgentHosts},
     assistant_launch::{self, Launch, Provider},
     assistant_registry,
-    assistant_sandbox, config,
+    config,
     workspace::Workspaces,
 };
 
@@ -141,17 +141,15 @@ pub async fn assistant_status(window: tauri::Window) -> Result<AssistantStatus, 
 
 fn status_for(root: Option<&Path>) -> AssistantStatus {
     let (settings, path) = selected(root);
-    let sandbox = assistant_sandbox::available();
-    let reason = if !sandbox {
-        Some("AI assistance currently requires Linux with Landlock ABI 3 or newer. This platform is not enabled yet.".into())
-    } else if path.is_none() {
+    // Agents bring their own safety boundary (their sandbox and permission modes) on every platform.
+    let reason = if path.is_none() {
         Some(format!("{} is not set up yet. Open Settings → AI.", settings.agent.name()))
     } else {
         None
     };
     AssistantStatus {
         agent: settings.agent,
-        supported: sandbox,
+        supported: true,
         available: reason.is_none(),
         executable: path.map(|p| p.to_string_lossy().into_owned()),
         reason,
@@ -336,7 +334,7 @@ pub async fn assistant_prompt(
     let next = if next.trim().is_empty() { prompt.clone() } else { next };
     hosts.send(
         window.label(),
-        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model },
+        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window) },
         assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
@@ -349,11 +347,24 @@ pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, Agent
     let (settings, path) = tauri::async_runtime::spawn_blocking(move || selected(root.as_deref()))
         .await
         .map_err(|_| "Could not check the assistant".to_owned())?;
-    if !assistant_sandbox::available() {
-        return Ok(false);
-    }
     let Some(path) = path else { return Ok(false) };
-    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model })
+    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window) })
+}
+
+/// Where the agent works: the open notes folder, which its own tools read and change. A window
+/// showing a single file has no folder to give, so the agent gets an empty one of its own.
+fn agent_folder(window: &tauri::Window) -> Option<PathBuf> {
+    match window.state::<Workspaces>().target(window.label())? {
+        crate::workspace::Target::Folder(folder) => Some(folder),
+        crate::workspace::Target::File(_) => None,
+    }
+}
+
+/// The user's answer to an agent's permission request: one of the options it offered, or none
+/// to decline. Returns false when the request is no longer waiting (the turn ended or was stopped).
+#[tauri::command]
+pub fn assistant_permission(request: String, option: Option<String>) -> bool {
+    assistant_host::answer_permission(&request, option)
 }
 
 /// A conversation was cleared; its agent session is no longer needed.
@@ -431,13 +442,14 @@ async fn run_agent(
 /// Environment variables that only make sense inside the sandbox's private home.
 const SANDBOX_ONLY_ENV: [&str; 1] = ["CODEX_HOME"];
 
-/// The agent's process. Chat runs are sandboxed with a private home; sign-in runs with the
-/// person's own environment so the agent stores credentials where it always does.
-pub(crate) fn agent_command(launch: &Launch, home: &Path, sandboxed: bool) -> Result<std::process::Command, String> {
+/// The agent's process, working in `folder` (else an empty folder of its own). Chat runs get a
+/// private home that holds only the agent's sign-in data; sign-in runs use the person's own
+/// environment so the agent stores credentials where it always does.
+pub(crate) fn agent_command(launch: &Launch, home: &Path, folder: Option<&Path>, private_home: bool) -> Result<std::process::Command, String> {
     let mut command = std::process::Command::new(&launch.program);
     command
         .args(&launch.args)
-        .current_dir(home.join("workspace"))
+        .current_dir(folder.map(Path::to_path_buf).unwrap_or_else(|| home.join("workspace")))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
@@ -446,7 +458,7 @@ pub(crate) fn agent_command(launch: &Launch, home: &Path, sandboxed: bool) -> Re
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    if !sandboxed {
+    if !private_home {
         command.envs(launch.env.iter().filter(|(key, _)| !SANDBOX_ONLY_ENV.contains(key)).cloned());
         return Ok(command);
     }
@@ -459,10 +471,6 @@ pub(crate) fn agent_command(launch: &Launch, home: &Path, sandboxed: bool) -> Re
         .env("TMPDIR", home)
         .env("NO_BROWSER", "1")
         .envs(launch.env.iter().cloned());
-    let mut reads = assistant_sandbox::platform_reads();
-    reads.extend(launch.reads.iter().cloned());
-    assistant_sandbox::restrict(&mut command, home, &reads)
-        .map_err(|_| "Could not enforce the assistant's filesystem sandbox. No agent was started.")?;
     Ok(command)
 }
 
@@ -473,10 +481,10 @@ async fn run_agent_in(
     emit: impl Fn(AssistantEvent) -> Result<(), String> + Clone + Send + Sync + 'static,
     directory: RunDirectory,
 ) -> Result<AssistantResult, String> {
-    let command = agent_command(&launch, &directory.0, true)?;
+    let command = agent_command(&launch, &directory.0, None, true)?;
     let Launch { provider, mode, .. } = launch;
     let workspace = directory.0.join("workspace");
-    let mut child = tokio::process::Command::from(command).kill_on_drop(true).spawn().map_err(|_| format!("Could not start {} inside the filesystem sandbox. Check its installation.", provider.name()))?;
+    let mut child = tokio::process::Command::from(command).kill_on_drop(true).spawn().map_err(|_| format!("Could not start {} Check its installation.", provider.name()))?;
     let group = ProcessGroup(child.id());
     let stdin = child
         .stdin
@@ -615,9 +623,10 @@ pub(crate) fn normalize_update(update: &serde_json::Value) -> Option<AssistantEv
             kind: "text",
             text: update["content"]["text"].as_str()?.into(),
         }),
+        // The tool call's own title ("Read Plan.md", "Run ls"), when the agent gives one.
         "tool_call" | "tool_call_update" => Some(AssistantEvent {
             kind: "activity",
-            text: "Working…".into(),
+            text: update["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(|t| format!("{}…", t.chars().take(120).collect::<String>())).unwrap_or_else(|| "Working…".into()),
         }),
         // Agents that name their sessions (OpenCode, for one) send the name here.
         "session_info_update" => update["title"]
@@ -729,7 +738,7 @@ pub async fn assistant_sign_in(window: tauri::Window, agent: String, method: Str
         assistant_auth::Kind::Browser => {
             let (launch, directory) = prepare_launch(provider, root.as_deref())?;
             // Unsandboxed, with the person's own home, so the agent can open the browser and save its sign-in.
-            let command = agent_command(&launch, &directory.0, false)?;
+            let command = agent_command(&launch, &directory.0, None, false)?;
             handshake(command, Some(choice.id), Duration::from_secs(300)).await.map(|_| ())
         }
     }
@@ -749,7 +758,7 @@ async fn auth_methods(provider: Provider, root: Option<&Path>) -> Result<Vec<(as
     let (launch, directory) = prepare_launch(provider, root)?;
     let script = launch.args.first().filter(|first| Path::new(first).is_absolute()).map(PathBuf::from);
     let base = assistant_auth::base_command(&launch.program, script.as_deref());
-    let command = agent_command(&launch, &directory.0, true)?;
+    let command = agent_command(&launch, &directory.0, None, true)?;
     let methods = handshake(command, None, Duration::from_secs(30)).await?;
     drop(directory);
     Ok(assistant_auth::parse_methods(&methods, &base))
@@ -902,7 +911,7 @@ mod tests {
     fn a_warm_agent_keeps_one_session_per_conversation() {
         let (_parent, _directory, script) = fixture_directory();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new() };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut stops = Vec::new();
         let mut turn = |conversation: &str, message: &str| {
@@ -938,6 +947,50 @@ mod tests {
         // Another conversation gets its own session.
         assert_eq!(turn("b", "other"), "fixture-2:echo:other (full)");
         assert_eq!(turn("a", "third"), "fixture-1:echo:third (next)");
+    }
+
+    /// A warm agent in a notes folder: it starts there, and its permission requests reach the
+    /// approval card and carry the user's choice back, or a refusal when the turn is stopped.
+    #[test]
+    fn a_warm_agent_works_in_the_folder_and_asks_the_user() {
+        let (_parent, _directory, script) = fixture_directory();
+        let notes = tempfile::tempdir().unwrap();
+        let hosts = AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.path().to_path_buf()) };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let turn = |conversation: &str, message: &str, choice: Option<&'static str>| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let cards = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+            let (sink, seen) = (text.clone(), cards.clone());
+            let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+                match event.kind {
+                    "text" => sink.lock().unwrap().push_str(&event.text),
+                    "permission" => {
+                        let card: serde_json::Value = serde_json::from_str(&event.text).unwrap();
+                        assert!(assistant_host::answer_permission(card["id"].as_str().unwrap(), choice.map(str::to_owned)));
+                        seen.lock().unwrap().push(card);
+                    }
+                    _ => {}
+                }
+                Ok(())
+            });
+            let (_stop, receiver) = watch::channel(false);
+            let turn = assistant_host::Turn { conversation: conversation.into(), full: message.into(), next: message.into(), emit, stop: receiver, reply };
+            hosts.send("window", key.clone(), turn).unwrap();
+            assert_eq!(runtime.block_on(answer).unwrap().unwrap().stop_reason, "end_turn");
+            let text = text.lock().unwrap().clone();
+            let cards = cards.lock().unwrap().clone();
+            (text, cards)
+        };
+        let (cwd, _) = turn("a", "cwd:", None);
+        assert_eq!(std::fs::canonicalize(cwd).unwrap(), std::fs::canonicalize(notes.path()).unwrap());
+        let (chosen, cards) = turn("b", "ask:", Some("yes"));
+        assert_eq!(chosen, "chose:yes");
+        assert_eq!(cards[0]["title"], "Delete old.md");
+        assert_eq!(cards[0]["detail"], "rm old.md");
+        assert_eq!(cards[0]["options"][1]["name"], "Reject");
+        assert_eq!(turn("c", "ask:", None).0, "chose:cancelled");
     }
 
     #[test]
@@ -1036,7 +1089,7 @@ mod tests {
     fn live_warm_agent() {
         let provider = Provider::from_id(&std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into())).unwrap();
         let entry = assistant_launch::locate(provider, None, std::env::var("GLADE_LIVE_ENTRY").ok().as_deref()).expect("installed agent");
-        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default() };
+        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default(), folder: None };
         let hosts = AgentHosts::default();
         let started = std::time::Instant::now();
         while !hosts.warm("live", key.clone()).unwrap() {

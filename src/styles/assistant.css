@@ -179,6 +179,8 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-approval[data-state="waiting"] { border-color: hsl(var(--primary) / 0.45); }
 .assistant-approval:not([data-state="waiting"]) { padding: 0; border: 0; background: none; }
 .assistant-approval-title { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.assistant-permission-detail { display: block; margin-top: 8px; padding: 6px 8px; border-radius: var(--radius-md); background: hsl(var(--muted)); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-permission-done { margin-top: 6px; font-size: 13px; line-height: 20px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .assistant-approval:not([data-state="waiting"]) .assistant-approval-title { font-size: 13px; font-weight: 400; color: hsl(var(--muted-foreground)); }
 .assistant-approval-list { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 19px; }
 .assistant-approval-list > li { padding-left: 14px; position: relative; overflow-wrap: anywhere; }

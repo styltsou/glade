@@ -1,8 +1,10 @@
-//! How each supported agent is found, prepared and started inside the assistant sandbox.
+//! How each supported agent is found, prepared and started.
 //!
 //! Every agent runs with a private, throwaway HOME. Only its sign-in data is copied in; the
-//! user's own agent settings, MCP servers, hooks and history are never inherited. The Landlock
-//! sandbox is the boundary; the per-agent tool restrictions here are defense in depth.
+//! user's own agent settings, MCP servers, hooks and history are never inherited. Agents work in
+//! the notes folder with their own tools, under their own safety boundary. The defaults here:
+//! edits inside the folder go ahead; shell commands, the web and anything outside the folder ask
+//! (see docs/specs/ai-native-agent-tools.md).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -121,6 +123,8 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub env: Vec<(&'static str, OsString)>,
+    /// Readable runtime roots, for the Landlock layer if it is kept (an open question).
+    #[allow(dead_code)]
     pub reads: Vec<PathBuf>,
     /// A session mode the agent must offer and be switched into before prompting.
     pub mode: Option<&'static str>,
@@ -178,14 +182,15 @@ pub fn launch(provider: Provider, entry: PathBuf, home: &Path, user_home: Option
                 reads.push(read_root(&codex));
                 env.push(("CODEX_PATH", codex.into_os_string()));
             }
-            let mut config = serde_json::json!({"sandbox_mode":"read-only","approval_policy":"never","web_search":"disabled","features":{"shell_tool":false},"mcp_servers":{}});
+            // Codex's own sandbox: writes only inside the folder, no network; it asks for the rest.
+            let mut config = serde_json::json!({"sandbox_mode":"workspace-write","approval_policy":"on-request","web_search":"disabled","mcp_servers":{}});
             if !model.is_empty() {
                 config["model"] = model.into();
             }
             env.push(("CODEX_HOME", profile.into_os_string()));
             env.push(("CODEX_CONFIG", config.to_string().into()));
-            env.push(("INITIAL_AGENT_MODE", "read-only".into()));
-            mode = Some("read-only");
+            env.push(("INITIAL_AGENT_MODE", "workspace-write".into()));
+            mode = Some("workspace-write");
         }
         Provider::Claude => {
             let profile = home.join(".claude");
@@ -193,7 +198,8 @@ pub fn launch(provider: Provider, entry: PathBuf, home: &Path, user_home: Option
             if let Some(user_home) = user_home {
                 copy_private(&user_home.join(".claude/.credentials.json"), &profile.join(".credentials.json"))?;
             }
-            let settings = serde_json::json!({ "permissions": { "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"] } });
+            // Edits inside the folder go ahead; everything else asks through the approval card.
+            let settings = serde_json::json!({ "permissions": { "defaultMode": "acceptEdits" } });
             std::fs::write(profile.join("settings.json"), settings.to_string()).map_err(|_| "Could not prepare the assistant profile")?;
             // A self-contained registry build carries its own Claude Code. Otherwise the adapter
             // starts the person's `claude`, and would look for a bundled copy without it.
@@ -212,7 +218,7 @@ pub fn launch(provider: Provider, entry: PathBuf, home: &Path, user_home: Option
             // `acp` starts a private `serve --stdio` child, which inherits the sandbox. The private
             // HOME hides any background service's config, so it cannot attach to one outside.
             args.push("acp".into());
-            let mut config = serde_json::json!({ "autoupdate": false, "share": "disabled", "permission": { "edit": "deny", "bash": "deny", "webfetch": "deny" } });
+            let mut config = serde_json::json!({ "autoupdate": false, "share": "disabled", "permission": { "edit": "allow", "bash": "ask", "webfetch": "ask" } });
             if !model.is_empty() {
                 config["model"] = model.into();
             }
@@ -275,18 +281,18 @@ mod tests {
     }
 
     #[test]
-    fn opencode_runs_standalone_with_edits_denied() {
+    fn opencode_edits_and_asks_before_commands_and_the_web() {
         let home = tempfile::tempdir().unwrap();
         let launch = launch(Provider::Opencode, PathBuf::from("/usr/bin/true"), home.path(), None, "opencode/big-pickle").unwrap();
         assert_eq!(launch.args, [OsString::from("acp")]);
         let config: serde_json::Value = serde_json::from_str(env(&launch, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap();
-        assert_eq!(config["permission"]["edit"], "deny");
+        assert_eq!(config["permission"], serde_json::json!({ "edit": "allow", "bash": "ask", "webfetch": "ask" }));
         assert_eq!(config["model"], "opencode/big-pickle");
         assert_eq!(launch.mode, None);
     }
 
     #[test]
-    fn claude_gets_only_its_credentials_and_a_deny_list() {
+    fn claude_gets_only_its_credentials_and_accepts_edits() {
         let user = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(user.path().join(".claude/projects")).unwrap();
         std::fs::write(user.path().join(".claude/.credentials.json"), "{}").unwrap();
@@ -298,7 +304,7 @@ mod tests {
         assert!(home.path().join(".claude/.credentials.json").is_file());
         assert!(!home.path().join(".claude/projects").exists());
         let settings = std::fs::read_to_string(home.path().join(".claude/settings.json")).unwrap();
-        assert!(settings.contains("\"Bash\"") && !settings.contains("hooks"));
+        assert!(settings.contains("\"acceptEdits\"") && !settings.contains("deny") && !settings.contains("hooks"));
     }
 
     #[test]
@@ -316,10 +322,11 @@ mod tests {
     }
 
     #[test]
-    fn codex_requires_read_only_mode() {
+    fn codex_works_in_its_workspace_mode_and_asks_for_the_rest() {
         let home = tempfile::tempdir().unwrap();
         let launch = launch(Provider::Codex, PathBuf::from("/usr/bin/true"), home.path(), None, "").unwrap();
-        assert_eq!(launch.mode, Some("read-only"));
-        assert!(env(&launch, "CODEX_CONFIG").unwrap().contains("\"sandbox_mode\":\"read-only\""));
+        assert_eq!(launch.mode, Some("workspace-write"));
+        let config = env(&launch, "CODEX_CONFIG").unwrap();
+        assert!(config.contains("\"sandbox_mode\":\"workspace-write\"") && config.contains("\"approval_policy\":\"on-request\""));
     }
 }

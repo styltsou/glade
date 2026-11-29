@@ -25,5 +25,6 @@
 ## Later / exploratory
 
 - [x] AI through ACP: initial Codex/Linux side chat, inline writing with Keep/Discard, attachments and AI settings — [implementation status and follow-ups](./specs/ai-assistance-acp.md)
+- [ ] AI on all platforms with agents' own tools (the Zed route) — [plan](./specs/ai-native-agent-tools.md)
 - [ ] Additional ACP providers and platforms; title suggestions and summaries
 - [ ] Dictation via local speech-to-text

@@ -1,0 +1,120 @@
+# Planned: agents work with their own tools (the Zed route)
+
+**Status: step 1 implemented (2026-11-30, not checked live with a real agent); steps 2–6 planned.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+
+## Start here (for coding agents)
+
+This file is the direction for all AI work in Glade. Older documents describe what is built today; read them for how it works, and this file for where it is going. Where they disagree about the future, this file wins.
+
+- **Implemented today:** [ai-assistance-acp.md](ai-assistance-acp.md) (implemented slice) and [ai-progress.md](../ai-progress.md) (checklist, verification, change log).
+- **Ideas and decisions:** [app-features-and-ai-ideas.md](../app-features-and-ai-ideas.md).
+- **Progress on this plan:** the "Zed route" items under Remaining work in [ai-progress.md](../ai-progress.md).
+
+### Keep, change, retire
+
+| Area | Files | Fate |
+|---|---|---|
+| ACP connection, warm sessions, streaming, Stop | `src-tauri/src/assistant.rs`, `assistant_host.rs`, `src/lib/assistant.ts` | **Keep.** Change the working directory to the notes folder and handle `session/request_permission` instead of cancelling it. |
+| Agent detection, registry installs, sign-in | `assistant_agents.rs`, `assistant_registry.rs`, `assistant_auth.rs`, `src/lib/assistantAgents.ts`, `AgentList.tsx`, `AssistantSettings.tsx` | **Keep.** |
+| Launch profiles | `assistant_launch.rs` | **Change.** Drop the deny lists and Codex's forced read-only mode; set the safe defaults below. Keep the private home with only sign-in data. |
+| Landlock sandbox | `assistant_sandbox.rs` | **Retire as a requirement** (open question: keep it as an optional extra layer on Linux). |
+| Chat panel, history, saved chats, titles | `AssistantPanel.tsx`, `ChatHistory.tsx`, `assistant_chats.rs`, `src/store/assistant.ts` | **Keep.** |
+| Attachments and `@` mentions | `assistantMentions.ts`, `assistantReferences.ts`, `useNoteLookup.ts` | **Keep.** They point the agent at notes and carry selections and unsaved text. |
+| Approval card | `AssistantAnswer.tsx`, approvals in `src/store/assistant.ts` | **Keep and reuse** for the agent's own permission requests and options. |
+| `<glade-edit/rename/move/delete/create>` blocks | `src/lib/assistantEdits.ts`, `assistantChanges.ts` (`TurnChanges`, `toggleChanges`) | **Retire** from the prompt. Keep the parser and the Undo code only to show and undo saved chats from before the change; do not add new actions there. |
+| Backend commands added for those actions | `create_note_with`, `remove_empty_folder`, `restore_entry` | **Keep;** checkpoints (step 3) reuse them. |
+| Inline Ask AI / Write with AI | `InlineAssistant.tsx` | **Keep** as is: a Keep/Discard preview of one passage, no tools. |
+| File watching, external moves, conflict choice | `src-tauri/src/watch.rs`, `src/lib/fileChanges.ts`, `noteMoves.ts` | **Keep;** they are how Glade follows agents' disk changes. |
+| Release gate | `src/lib/features.ts` (`VITE_GLADE_AI`) | **Keep** until step 6. |
+
+## Decision
+
+Glade stops inventing its own edit format and stops sealing agents inside a Glade-built sandbox. Agents work in the notes folder with their own tools, the way they do in Zed: they read, search, edit, create, rename, move and delete files themselves. Glade supervises: it answers the agent's permission requests, shows what each tool call did, keeps open editors in step with disk, and can undo a whole turn.
+
+**Why:**
+
+- **All platforms.** The Landlock sandbox is Linux-only, and an equivalent for Windows and macOS would be two more projects. Agents bring their own safety model on every platform (see below).
+- **Better agents.** With native tools, agents find notes on their own (search, list, read), see the result of every action, and recover from failures. Today they see only attached snapshots and never learn whether a `<glade-*>` action worked.
+- **Less to maintain.** No edit format to teach each model, no parser, no per-action implementation in Glade.
+
+## What the code shows (read 2026-11-29)
+
+Sources: Zed `a36d485`, claude-agent-acp 0.113.0 (`e28b50d`), codex-acp 2.12.1 (`68096e5`), gemini-cli 0.73.0 nightly (`60f8082`). OpenCode was not checked.
+
+| | Edits files through | Asks permission | Own safety boundary |
+|---|---|---|---|
+| **Zed (client)** | Implements `fs/read_text_file` (answers from open buffers, unsaved text included) and `fs/write_text_file` (applies the write to the buffer as one undoable transaction, tracked for review). Also implements `terminal/*` and `session/request_permission`. | Shows a card for every request. | None for external agents. Its own built-in agent sandboxes terminal commands only, behind a feature flag (Seatbelt, Bubblewrap, Windows). |
+| **Claude Code** | Its own built-in tools, straight to disk. The adapter's changelog: it "won't use client capabilities for files or terminals". | Every tool use that Claude's permission mode doesn't allow goes to `session/request_permission`. | Claude's permission modes; no OS sandbox by default. |
+| **Codex** | Its own `apply_patch` and shell, straight to disk. Reports a turn diff, which it says "may omit … changes made outside apply_patch, including shell commands". | Through `session/request_permission`. | Codex's own sandbox, offered as session modes: Read-only, Workspace access (writes only inside the folder, no network), Auto review, Full access. |
+| **Gemini CLI** | `fs/read_text_file` and `fs/write_text_file` for files inside the folder, when the client offers them; disk otherwise. | Through `session/request_permission`. | Gemini's own settings. |
+
+ACP has no methods for creating folders, deleting, moving or renaming. Agents do those with their own tools; the tool-call `kind` (`delete`, `move`…) is only a label for display.
+
+## Design
+
+### Running agents
+
+- The agent's working directory is the open notes folder. A single open file has no folder to work in, so AI is unavailable there (or works read-only on that file; to decide).
+- The Landlock sandbox and Glade's per-agent deny lists are removed. On Linux, Landlock may stay as an optional extra boundary that allows the notes folder and the agent's own home; to decide.
+- Defaults per agent, chosen to match "ask before anything that isn't an edit inside the notes folder":
+  - **Codex:** Workspace access mode (Codex's sandbox: writes only inside the folder, no network); approvals on request.
+  - **Claude Code:** edits inside the folder allowed; shell, web and anything outside the folder asks.
+  - **Gemini CLI:** default approval mode (asks).
+- A mode picker in the chat offers what the agent advertises (Codex's four modes, Claude's permission modes).
+
+### Client capabilities Glade offers
+
+- **`fs/read_text_file`:** answers from the open editor (unsaved text included), else disk. Refuses paths outside the folder.
+- **`fs/write_text_file`:** writes through the open editor as one undo step (the existing `applySource`), else to disk. Refuses paths outside the folder and Glade's own files; asks before writing control files (`.git`, `.obsidian`, agent settings, MCP config), as ACP recommends.
+- **`session/request_permission`:** the existing approval card, with the agent's own options (allow once, allow always, reject once, reject always). Today Glade cancels every request.
+- **Not offered at first:** `terminal/*`. Agents use their own shell, under their own sandbox and approvals; the card shows the command.
+
+### Keeping editors and disk in step
+
+Most agents write to disk directly, which the file watcher already handles: edits reload clean editors, moves are followed (`external-move`), deletes close tabs.
+
+- **Before each turn**, Glade saves every open note, so the agent reads what the user sees and an agent write never collides with unsaved text.
+- **During a turn**, typing into a note the agent is changing still gets the existing "Keep mine / Load theirs" choice.
+- **Links:** a move or rename by another program leaves links in other notes unchanged today. During an agent turn, Glade should update links for the agent's moves, as it does for its own (to design: only for moves reported by the agent's tool calls, or for every move during the turn).
+
+### Showing what happened
+
+ACP tool-call updates give each call's kind, title, status, file locations and diffs. The chat shows them as activity lines: "Read Plan.md", "Edited Plan.md" (with its diff), "Moved …", "Ran `…`". Clicking a file opens it. This replaces the `<glade-*>` summary lines.
+
+### Undo a turn: checkpoints
+
+Agents change files without Glade's involvement, so per-action undo records can't be relied on (Codex's own diff misses shell changes). Instead, Glade checkpoints the folder:
+
+- **At the start of each turn**, record every note's path and content hash, and copy the content of any note not already stored into a content-addressed store in app data (deduplicated, so only changed notes cost space after the first turn).
+- **Undo** compares the folder with the checkpoint: changed notes get their old text back, created ones go to the trash, deleted ones come back, and a note found under a new path with the same content counts as moved back. Files changed by the user after the turn are skipped and listed, never overwritten.
+- **Redo** keeps the turn's end state the same way.
+- Limits: Markdown and small text files only; a size cap per checkpoint; pruned with the chat.
+
+### What happens to today's work
+
+- The `<glade-edit>`, `<glade-rename>`, `<glade-move>`, `<glade-delete>` and `<glade-create>` instructions are dropped from the prompt. The parser stays to display saved chats.
+- Attachments stay: they point the agent at notes and carry the selection and unsaved state, but the agent can now open anything else itself.
+- Inline Ask AI and Write with AI (Keep/Discard previews of one passage) don't need tools and stay as they are.
+- The AI release gate (`VITE_GLADE_AI`) stays until this ships and is checked live on each platform.
+
+## Risks
+
+- **Less containment.** Without Glade's sandbox, safety depends on each agent's own boundary and on the permission card. Claude Code has no OS sandbox by default. Notes remain untrusted content that can try to steer the agent.
+- **Unsaved text.** An agent writing to disk while a note has unsaved text produces a conflict; saving before each turn mostly prevents it.
+- **Checkpoint cost.** The first checkpoint of a large folder copies every note once (about 25 MB for 5,000 notes of 5 KB).
+- **Adapter drift.** Adapters change quickly (Claude's moved away from client file methods). Each release needs the live checks below.
+
+## Order of work
+
+1. **Run agents in the folder with their own tools.** Remove the sandbox and deny lists, set safe defaults, wire `session/request_permission` to the approval card, save open notes before each turn. Drop the `<glade-*>` instructions. **Done 2026-11-30** (see the change log in [ai-progress.md](../ai-progress.md)). Interim choices made there, still open below: Landlock is not applied anywhere; the default lets edits inside the folder go ahead; a single open file gives the agent an empty folder of its own and the file's path.
+2. **Show tool calls** as activity lines with diffs and file links.
+3. **Checkpoints and turn Undo/Redo.**
+4. **`fs/read_text_file` and `fs/write_text_file`** through open editors (helps Gemini CLI, and any agent that adopts them).
+5. **Mode picker** and link updates for agent moves.
+6. **Live checks on Linux, Windows and macOS** with each agent: edit, create, rename, move, delete, a shell command, a refused permission, Undo/Redo, and an open note with unsaved text. Then remove the release gate.
+
+## Open questions
+
+- Keep Landlock on Linux as an extra layer, or rely on agents' own boundaries everywhere for one behavior on all platforms?
+- Default permission level: ask for every file change, or allow edits inside the folder and ask for the rest?
+- AI with a single open file: unavailable, or read-only?

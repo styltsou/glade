@@ -1,13 +1,13 @@
 //! A warm agent per window. Starting an agent and opening an ACP session can take tens of
 //! seconds (Codex refreshes its models over the network first), so the agent is started when
 //! the assistant opens and stays running between messages. Each Glade conversation keeps its
-//! own ACP session, so a follow-up sends only the new message. The agent stays in the same
-//! sandbox as a one-off run; the host only changes how long it lives.
+//! own ACP session, so a follow-up sends only the new message. The agent works in the open
+//! notes folder with its own tools; its permission requests go to the chat's approval card.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use agent_client_protocol::{schema::ProtocolVersion, v1::schema::*, ByteStreams, Client, UntypedMessage};
@@ -49,6 +49,54 @@ pub struct HostKey {
     pub provider: Provider,
     pub entry: PathBuf,
     pub model: String,
+    /// The notes folder the agent works in; none for a window showing a single file.
+    pub folder: Option<PathBuf>,
+}
+
+/// Permission requests waiting for the user, by request id: their session and where the answer goes.
+type Waiting = Mutex<HashMap<String, (String, oneshot::Sender<Option<String>>)>>;
+
+fn waiting() -> &'static Waiting {
+    static WAITING: OnceLock<Waiting> = OnceLock::new();
+    WAITING.get_or_init(Default::default)
+}
+
+/// Delivers the user's choice (an option id, or none to decline). False when nothing waits for it.
+pub fn answer_permission(request: &str, option: Option<String>) -> bool {
+    let entry = waiting().lock().ok().and_then(|mut waiting| waiting.remove(request));
+    entry.is_some_and(|(_, sender)| sender.send(option).is_ok())
+}
+
+/// A turn that ended or stopped declines whatever it was still asking.
+fn decline_waiting(session: &str) {
+    if let Ok(mut waiting) = waiting().lock() {
+        waiting.retain(|_, (owner, _)| owner != session);
+    }
+}
+
+/// What the approval card shows: the tool call's title and kind, a short detail (a command or a
+/// path), the files it touches, and the options the agent offers, in its order.
+fn permission_card(id: &str, request: &serde_json::Value) -> String {
+    let call = &request["toolCall"];
+    let input = &call["rawInput"];
+    let detail = ["command", "cmd", "file_path", "path", "notebook_path", "url"]
+        .iter()
+        .find_map(|key| match &input[*key] {
+            serde_json::Value::String(text) => Some(text.clone()),
+            serde_json::Value::Array(parts) => Some(parts.iter().filter_map(|p| p.as_str()).collect::<Vec<_>>().join(" ")),
+            _ => None,
+        })
+        .map(|text| text.chars().take(500).collect::<String>());
+    let locations: Vec<&str> = call["locations"].as_array().map(|all| all.iter().filter_map(|l| l["path"].as_str()).take(20).collect()).unwrap_or_default();
+    let options: Vec<serde_json::Value> = request["options"].as_array().map(|all| all.iter().take(8).map(|o| serde_json::json!({ "id": o["optionId"], "name": o["name"], "kind": o["kind"] })).collect()).unwrap_or_default();
+    serde_json::json!({
+        "id": id,
+        "title": call["title"].as_str().unwrap_or("The agent asks to use a tool").chars().take(300).collect::<String>(),
+        "kind": call["kind"].as_str().unwrap_or("other"),
+        "detail": detail,
+        "locations": locations,
+        "options": options,
+    }).to_string()
 }
 
 struct Host {
@@ -137,17 +185,17 @@ fn start(key: HostKey) -> Result<Host, String> {
 type Sinks = Arc<Mutex<HashMap<String, (Emit, Arc<AtomicUsize>)>>>;
 
 async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>) -> Result<(), String> {
-    let HostKey { provider, entry, model } = key;
+    let HostKey { provider, entry, model, folder } = key;
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), &model)?;
     let mode = launch.mode;
-    let workspace = directory.0.join("workspace");
-    let command = agent_command(&launch, &directory.0, true)?;
+    let workspace = folder.clone().unwrap_or_else(|| directory.0.join("workspace"));
+    let command = agent_command(&launch, &directory.0, Some(&workspace), true)?;
     let mut child = tokio::process::Command::from(command)
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| format!("Could not start {} inside the filesystem sandbox. Check its installation.", provider.name()))?;
+        .map_err(|_| format!("Could not start {}. Check its installation.", provider.name()))?;
     let group = ProcessGroup(child.id());
     let stdin = child.stdin.take().ok_or("The agent's input pipe is unavailable")?;
     let stdout = child.stdout.take().ok_or("The agent's output pipe is unavailable")?;
@@ -175,12 +223,30 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             Ok(())
         }, agent_client_protocol::on_receive_notification!())
         .on_receive_request(async move |request: RequestPermissionRequest, responder, _| {
-            // The writing surface never authorizes native tools or scope expansion.
-            let sink = permissions.lock().ok().and_then(|s| s.get(request.session_id.0.as_ref()).cloned());
-            if let Some((emit, _)) = sink {
-                let _ = emit(AssistantEvent::activity("An agent tool request was blocked by the writing policy".into()));
+            // The user decides, on the chat's approval card. The answer arrives later, so the
+            // response waits in its own task and other sessions keep streaming meanwhile.
+            let session = request.session_id.0.to_string();
+            let sink = permissions.lock().ok().and_then(|s| s.get(&session).cloned());
+            let Some((emit, _)) = sink else {
+                return responder.respond(RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled));
+            };
+            let id = uuid::Uuid::new_v4().to_string();
+            let (sender, receiver) = oneshot::channel();
+            if let Ok(mut waiting) = waiting().lock() {
+                waiting.insert(id.clone(), (session, sender));
             }
-            responder.respond(RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled))
+            let card = permission_card(&id, &serde_json::to_value(&request).unwrap_or_default());
+            if emit(AssistantEvent { kind: "permission", text: card }).is_err() {
+                answer_permission(&id, None);
+            }
+            tokio::task::spawn_local(async move {
+                let outcome = match receiver.await {
+                    Ok(Some(option)) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option)),
+                    _ => RequestPermissionOutcome::Cancelled,
+                };
+                let _ = responder.respond(RequestPermissionResponse::new(outcome));
+            });
+            Ok(())
         }, agent_client_protocol::on_receive_request!())
         .connect_with(transport, async move |cx| {
             let hello = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)
@@ -263,6 +329,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                             Err(_) => Err("timeout".into()),
                         },
                         _ = crate::assistant::wait_for_stop(&mut stop) => {
+                            decline_waiting(session.0.as_ref());
                             let _ = cx.send_notification(CancelNotification::new(session.clone()));
                             // ACP may deliver final partial chunks before confirming cancellation.
                             let _ = tokio::time::timeout(Duration::from_secs(2), &mut response).await;
@@ -272,6 +339,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                     if let Ok(mut sinks) = sinks.lock() {
                         sinks.remove(session.0.as_ref());
                     }
+                    decline_waiting(session.0.as_ref());
                     running.fetch_sub(1, Ordering::Relaxed);
                     let _ = reply.send(result.map(|stop_reason| AssistantResult { stop_reason }).map_err(|error| describe(provider, &error)));
                 });
@@ -297,5 +365,43 @@ fn describe(provider: Provider, error: &str) -> String {
         format!("{} needs sign-in. Run {} in a terminal, then retry.", provider.name(), provider.login())
     } else {
         format!("{} disconnected or rejected the request. Check its sign-in and installation, then retry.", provider.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_card_shows_the_call_and_the_agents_own_options() {
+        let request = serde_json::json!({
+            "sessionId": "s",
+            "toolCall": { "toolCallId": "t", "title": "Run rm old.md", "kind": "execute", "rawInput": { "command": ["rm", "old.md"] }, "locations": [{ "path": "/notes/old.md" }] },
+            "options": [
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "never", "name": "Reject", "kind": "reject_once" }
+            ]
+        });
+        let card: serde_json::Value = serde_json::from_str(&permission_card("r1", &request)).unwrap();
+        assert_eq!(card["title"], "Run rm old.md");
+        assert_eq!(card["kind"], "execute");
+        assert_eq!(card["detail"], "rm old.md");
+        assert_eq!(card["locations"], serde_json::json!(["/notes/old.md"]));
+        assert_eq!(card["options"][1], serde_json::json!({ "id": "never", "name": "Reject", "kind": "reject_once" }));
+    }
+
+    #[test]
+    fn answers_reach_only_waiting_requests_and_ending_a_turn_declines() {
+        let (sender, mut receiver) = oneshot::channel();
+        waiting().lock().unwrap().insert("a".into(), ("session-a".into(), sender));
+        assert!(answer_permission("a", Some("allow".into())));
+        assert_eq!(receiver.try_recv().unwrap(), Some("allow".into()));
+        assert!(!answer_permission("a", None));
+
+        let (sender, mut receiver) = oneshot::channel::<Option<String>>();
+        waiting().lock().unwrap().insert("b".into(), ("session-b".into(), sender));
+        decline_waiting("session-b");
+        assert!(receiver.try_recv().is_err());
+        assert!(!answer_permission("b", Some("allow".into())));
     }
 }
