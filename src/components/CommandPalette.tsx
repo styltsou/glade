@@ -19,6 +19,7 @@ import {
   Download as DownloadIcon,
   Keyboard as KeyboardIcon,
   LayoutGrid as LayoutGridIcon,
+  Network as NetworkIcon,
   Delete as DeleteKeyIcon,
   Eye as EyeIcon,
   FilePlus as FilePlusIcon,
@@ -77,6 +78,7 @@ type CommandId =
   | "export-note"
   | "close-folder"
   | "folder-overview"
+  | "open-graph"
   | "toggle-appearance"
   | "toggle-references"
   | "change-theme"
@@ -122,6 +124,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "go-back", label: "Back", icon: ArrowLeftIcon },
       { id: "go-forward", label: "Forward", icon: ArrowRightIcon },
       { id: "folder-overview", label: "Folder overview", icon: LayoutGridIcon },
+      { id: "open-graph", label: "Open graph", icon: NetworkIcon },
       { id: "toggle-home", label: "Go to Home", icon: HomeIcon },
       { id: "reopen-closed-tab", label: "Reopen closed tab", icon: HistoryIcon },
       { id: "open-recent", label: "Open recent", icon: HistoryIcon },
@@ -201,6 +204,7 @@ function isAvailable(id: CommandId): boolean {
     case "close-folder":
       return !!s.target;
     case "folder-overview":
+    case "open-graph":
       return inFolder;
     case "show-welcome":
       // Only to look at the first-run screen while developing; release builds don't list it.
@@ -344,6 +348,9 @@ function runCommand(id: CommandId): boolean {
     case "folder-overview":
       s.hideHome();
       s.openFolderTab(null);
+      break;
+    case "open-graph":
+      s.openGraph();
       break;
     case "open-settings":
       openSettings();

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronsUpDown, FileText, Folder, Home, Info, Pin, PinOff, FolderSearch, FolderOpen, LayoutGrid, Settings, X } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, FileText, Folder, Home, Info, Network, Pin, PinOff, FolderSearch, FolderOpen, LayoutGrid, Settings, X } from "lucide-react";
 import { AboutDialog } from "@/components/AboutDialog";
 import { openSettings } from "@/components/SettingsDialog";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -104,6 +104,9 @@ export function WorkspaceMenu({
               useStore.getState().openFolderTab(null);
             }}>
               <LayoutGrid className="size-4" /> Folder overview
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
+              <Network className="size-4" /> Open graph
             </DropdownMenuItem>
             {pinned ? (
               <DropdownMenuItem onSelect={() => unpinFolder(folderTarget.path)}>

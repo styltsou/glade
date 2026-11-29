@@ -12,6 +12,7 @@ mod launch;
 #[cfg(test)]
 mod integration_tests;
 mod links;
+mod graph;
 mod migration;
 mod naming;
 mod relocate;
@@ -40,6 +41,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(workspace::Workspaces::default())
         .manage(watch::Watchers::default())
+        .manage(graph::GraphIndexes::default())
         .manage(assistant::AssistantRuns::default())
         .manage(assistant::AgentInstalls::default())
         .manage(assistant_host::AgentHosts::default())
@@ -92,6 +94,7 @@ pub fn run() {
                 let app = window.app_handle();
                 app.state::<workspace::Workspaces>().clear(window.label());
                 watch::stop(app, window.label());
+                app.state::<graph::GraphIndexes>().clear(window.label());
                 app.state::<assistant::AssistantRuns>().stop_window(window.label());
                 app.state::<assistant_host::AgentHosts>().stop_window(window.label());
                 // Keep the previous session when the last window goes away, so
@@ -103,6 +106,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            graph::get_note_graph,
             assistant::assistant_status,
             assistant::assistant_agents,
             assistant::assistant_install_agent,

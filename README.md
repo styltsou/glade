@@ -44,6 +44,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Breadcrumbs** — `Folder > Note` path at the top of the editor; loose files show their real path with "Open containing folder".
 - **Home** — A keyboard-first start screen listing pinned folders, recent folders and recent files (`Cmd/Ctrl+Shift+H`); `Cmd/Ctrl+O` switches between them.
 - **Backlinks** — A "Linked from" list under each note shows which notes link to it.
+- **Graph view** — One global graph tab for the opened folder. Open it from the sidebar graph button or the **Open graph** action; search notes, filter by folder or tag, and click a node to open its note. Positions and zoom survive tab switches. See [graph behavior and validation](./docs/graph-view.md).
 - **Links** — `@` inserts standard relative markdown links (`[API](../reference/api.md)`) that work on GitHub too. Links to files outside the open folder are marked ↗ and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it.
 - **Properties** — Frontmatter is shown above the title (collapsible). Edits change only the lines you touch.
 - **Live files** — Changes made by other programs (git, editors, sync tools) show up automatically; unsaved edits get a "Keep mine / Load theirs" choice instead of being overwritten.
@@ -230,7 +231,7 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 
 - [ ] **Wiki-style links** — Optional `[[Note Name]]` input that saves standard relative links.
 - [ ] **Read-only git info** — Branch and changed files in the tree, without owning sync.
-- [ ] **Graph view** — Visual note relationship graph.
+- [x] **Graph view** — Global note relationship graph, with folder/tag filters.
 
 ### 🤖 AI through ACP
 

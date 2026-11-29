@@ -5,6 +5,56 @@ import * as T from "./tabs";
 const paths = (s: T.TabsState) => s.groups.map((g) => g.tabs.map((t) => t.path));
 const active = (s: T.TabsState, g = s.focused) => T.activeTabOf(s.groups[g]).path;
 
+describe("the global graph tab", () => {
+	it("opens beside notes and focuses its existing tab across panes", () => {
+		let s = T.openGraph(T.initialTabs("a.md"));
+		expect(s.groups[0].tabs.map((t) => t.graph ?? t.path)).toEqual(["a.md", true]);
+		s = T.splitActive(s);
+		const graphId = T.activeTab(s).id;
+		s = T.focusGroup(s, 0);
+		s = T.openGraph(s);
+		expect(s.focused).toBe(1);
+		expect(T.activeTab(s).id).toBe(graphId);
+		expect(s.groups.flatMap((g) => g.tabs).filter((t) => t.graph)).toHaveLength(1);
+	});
+
+	it("restores a pinned graph separately from root and folder overviews", () => {
+		let s = T.openGraph(T.rootTabs());
+		s = T.setPinned(s, 0, T.activeTab(s).id, true);
+		s = T.openFolder(s, "docs");
+		const restored = T.fromSaved(T.toSaved(s), () => true, () => true)!;
+		expect(restored.groups[0].tabs.map((t) => [t.path, t.folder, t.graph, !!t.pinned])).toEqual([
+			[null, undefined, true, true], [null, "docs", undefined, false], [null, null, undefined, false],
+		]);
+	});
+
+	it("remembers navigation away from a graph and skips it when open elsewhere", () => {
+		let s = T.openGraph(T.initialTabs());
+		s = T.openInActive(s, "a.md");
+		expect(T.activeTab(s).graph).toBeUndefined();
+		s = T.goInHistory(s, "back");
+		expect(T.activeTab(s).graph).toBe(true);
+		s = T.goInHistory(s, "forward");
+		s = T.openGraph(s);
+		s = T.activateTab(s, 0, s.groups[0].tabs[0].id);
+		expect(T.historyTarget(s, "back")).toBeNull();
+	});
+
+	it("reopens a closed graph and keeps it through file moves and deletes", () => {
+		let s = T.openGraph(T.rootTabs());
+		const id = T.activeTab(s).id;
+		const entry = T.closedEntry(s, 0, id)!;
+		const encoded = T.encodeClosed(entry);
+		expect(T.decodeClosed(encoded)).toEqual({ path: null, graph: true });
+		s = T.reopenTab(T.closeTab(s, 0, id), T.decodeClosed(encoded)!);
+		s = T.renamePath(s, "docs", "archive");
+		s = T.removePath(s, "archive");
+		expect(T.activeTab(s).graph).toBe(true);
+		expect(T.isOpenElsewhere(s, entry)).toBe(true);
+		expect(T.pruneClosed([entry], () => false, () => false)).toEqual([entry]);
+	});
+});
+
 describe("opening notes", () => {
 	it("navigates the active tab of the focused pane", () => {
 		let s = T.openInActive(T.initialTabs(), "a.md");

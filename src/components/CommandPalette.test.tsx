@@ -11,6 +11,19 @@ import type { NoteData } from "@/types";
 
 const initial = useStore.getState();
 
+it("opens the global graph from actions only when a folder is open", async () => {
+  const openGraph = vi.fn();
+  useStore.setState({ target: { kind: "folder", path: "/notes" }, openGraph });
+  await openActions();
+  await act(async () => typeRaw("open graph"));
+  await key({ key: "Enter" });
+  expect(openGraph).toHaveBeenCalledOnce();
+  await act(async () => useStore.setState({ target: { kind: "file", path: "/notes/a.md" } }));
+  await openActions();
+  await act(async () => typeRaw("open graph"));
+  expect(items().some((el) => el.textContent === "Open graph")).toBe(false);
+});
+
 it("reruns an open full-text search after filesystem changes", async () => {
   const searchNotes = vi.fn(async () => {});
   useStore.setState({ target: { kind: "folder", path: "/notes" }, searchNotes });

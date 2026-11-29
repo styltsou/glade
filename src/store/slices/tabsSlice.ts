@@ -16,6 +16,8 @@ export interface TabsSlice {
   fetchNote: (path: string) => Promise<void>;
   /** Show a folder overview in the active tab (null = the root). */
   openFolderTab: (folder: string | null) => void;
+  /** Open or focus the root folder's single graph tab. */
+  openGraph: () => void;
   /** Show a folder overview in the other pane. */
   openFolderToSide: (folder: string | null) => void;
   /** Turn the active tab into the blank "new tab" page. */
@@ -114,6 +116,12 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     },
 
     openFolderToSide: (folder) => apply(T.openFolderToTheSide(get().tabsState, folder)),
+
+    openGraph: () => {
+      if (get().target?.kind !== "folder") return;
+      get().hideHome();
+      apply(T.openGraph(get().tabsState));
+    },
 
     setFocusedPathNull: () => {
       set({ tabsState: T.openInActive(get().tabsState, null), activeNote: null });

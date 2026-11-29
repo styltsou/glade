@@ -30,6 +30,8 @@ export interface Tab {
 	 * (`null` = the root, a string = a subfolder). `undefined` = the "new tab" page.
 	 */
 	folder?: string | null;
+	/** The root's single global graph (only when path is null). */
+	graph?: true;
 	/** What this tab showed before, oldest first. */
 	back?: View[];
 	/** What it showed after, once it has gone back: the next one last. */
@@ -42,6 +44,7 @@ export interface Tab {
 export interface View {
 	path: string | null;
 	folder?: string | null;
+	graph?: true;
 }
 
 /** How far back a tab remembers. */
@@ -141,10 +144,25 @@ export function findOpen(state: TabsState, path: string): { group: number; tabId
 export function findFolder(state: TabsState, folder: string | null): { group: number; tabId: string } | null {
 	const order = state.groups.map((_, i) => i).sort((a, b) => (a === state.focused ? -1 : b === state.focused ? 1 : a - b));
 	for (const gi of order) {
-		const tab = state.groups[gi].tabs.find((t) => t.path === null && t.folder === folder);
+		const tab = state.groups[gi].tabs.find((t) => !t.graph && t.path === null && t.folder === folder);
 		if (tab) return { group: gi, tabId: tab.id };
 	}
 	return null;
+}
+
+export function findGraph(state: TabsState): { group: number; tabId: string } | null {
+	for (const [group, pane] of state.groups.entries()) {
+		const tab = pane.tabs.find((t) => t.graph);
+		if (tab) return { group, tabId: tab.id };
+	}
+	return null;
+}
+
+/** The graph always opens in its own tab, once per window. */
+export function openGraph(state: TabsState): TabsState {
+	const open = findGraph(state);
+	if (open) return reveal(state, open.group, open.tabId);
+	return mapGroup(state, state.focused, (g) => insertTabAfterActive(g, { ...makeTab(), graph: true }));
 }
 
 function reveal(state: TabsState, group: number, tabId: string): TabsState {
@@ -174,18 +192,17 @@ export function openInActive(state: TabsState, path: string | null): TabsState {
 /** What a tab shows; null for a blank "new tab" page, which is never gone back to. */
 export function viewOf(t: View): View | null {
 	if (t.path !== null) return { path: t.path };
+	if (t.graph) return { path: null, graph: true };
 	return t.folder === undefined ? null : { path: null, folder: t.folder };
 }
 
 function sameView(a: View | null, b: View | null): boolean {
-	return !!a && !!b && a.path === b.path && (a.path !== null || a.folder === b.folder);
+	return !!a && !!b && a.path === b.path && a.graph === b.graph && (a.path !== null || a.folder === b.folder);
 }
 
 /** A tab showing `view`, with the given history (left out when empty). */
 function withView(tab: Tab, view: View, back: View[], forward: View[]): Tab {
-	const next: Tab = view.path === null && view.folder !== undefined
-		? { id: tab.id, path: null, folder: view.folder }
-		: { id: tab.id, path: view.path };
+	const next: Tab = { id: tab.id, ...(viewOf(view) ?? { path: null }) };
 	if (back.length) next.back = back;
 	if (forward.length) next.forward = forward;
 	return next;
@@ -213,6 +230,7 @@ export function openFolder(state: TabsState, folder: string | null): TabsState {
 }
 
 function isOpen(state: TabsState, view: View): boolean {
+	if (view.graph) return !!findGraph(state);
 	return view.path !== null ? !!findOpen(state, view.path) : !!findFolder(state, view.folder ?? null);
 }
 
@@ -397,6 +415,7 @@ export function closeTabsAround(state: TabsState, group: number, keepId: string,
 export interface ClosedTab {
 	path: string | null;
 	folder?: string | null;
+	graph?: true;
 	/** The tab's history, so that it comes back with it (not saved across restarts). */
 	back?: View[];
 	forward?: View[];
@@ -418,11 +437,12 @@ export function closedEntry(state: TabsState, group: number, tabId: string): Clo
 
 /** Saved form of a closed tab: same encoding as saved tabs ("a.md", "sub/", "./"). */
 export function encodeClosed(e: ClosedTab): string | null {
-	return savedTab({ id: "", path: e.path, folder: e.folder });
+	return savedTab({ id: "", ...e });
 }
 
 export function decodeClosed(p: unknown): ClosedTab | null {
 	if (typeof p !== "string" || p === "") return null;
+	if (p === GRAPH_SAVED) return { path: null, graph: true };
 	if (p === ROOT_SAVED) return { path: null, folder: null };
 	if (p.endsWith("/")) return p.startsWith("/") ? null : { path: null, folder: p.slice(0, -1) };
 	return { path: p };
@@ -454,13 +474,13 @@ export function removeClosed(list: ClosedTab[], path: string): ClosedTab[] {
 }
 
 export function isOpenElsewhere(state: TabsState, entry: ClosedTab): boolean {
-	return entry.path !== null ? !!findOpen(state, entry.path) : !!findFolder(state, entry.folder ?? null);
+	return isOpen(state, entry);
 }
 
 /** Open a closed tab again, with its history, as a new tab next to the active one in the focused pane. */
 export function reopenTab(state: TabsState, entry: ClosedTab): TabsState {
-	const view: View = entry.path !== null ? { path: entry.path } : { path: null, folder: entry.folder ?? null };
-	const open = view.path !== null ? findOpen(state, view.path) : findFolder(state, view.folder ?? null);
+	const view: View = viewOf(entry) ?? { path: null, folder: null };
+	const open = view.graph ? findGraph(state) : view.path !== null ? findOpen(state, view.path) : findFolder(state, view.folder ?? null);
 	if (open) return reveal(state, open.group, open.tabId);
 	const tab = withView(makeTab(), view, entry.back ?? [], entry.forward ?? []);
 	if (entry.pinned) tab.pinned = true;
@@ -636,8 +656,10 @@ export interface SavedTabs {
 
 /** Saved form of a folder overview: "./" for the root, "sub/dir/" for a subfolder. */
 const ROOT_SAVED = "./";
+const GRAPH_SAVED = "glade:graph";
 function savedTab(t: Tab): string | null {
 	if (t.path !== null) return t.path;
+	if (t.graph) return GRAPH_SAVED;
 	if (t.folder === null) return ROOT_SAVED;
 	return typeof t.folder === "string" ? `${t.folder}/` : null;
 }
@@ -655,6 +677,7 @@ export function toSaved(state: TabsState): SavedTabs {
 
 function restoreTab(p: unknown, exists: (path: string) => boolean, folderExists: (folder: string) => boolean): Tab {
 	if (typeof p !== "string") return makeTab(null);
+	if (p === GRAPH_SAVED) return { ...makeTab(), graph: true };
 	if (p === ROOT_SAVED) return makeTab(null, null);
 	if (p.endsWith("/") && !p.startsWith("/")) {
 		const folder = p.slice(0, -1);
@@ -677,14 +700,14 @@ export function fromSaved(
 				.map((p, i) => {
 					const tab = restoreTab(p, exists, folderExists);
 					// Pinned tabs are the first ones; one whose note has gone comes back blank and unpinned.
-					if (i < (saved.pinned?.[gi] ?? 0) && (tab.path !== null || tab.folder !== undefined)) tab.pinned = true;
+					if (i < (saved.pinned?.[gi] ?? 0) && viewOf(tab)) tab.pinned = true;
 					return tab;
 				})
 				// Drop blank pages: they carry nothing worth restoring.
-				.filter((t, _i, all) => t.path !== null || t.folder !== undefined || all.length === 1)
+				.filter((t, _i, all) => viewOf(t) !== null || all.length === 1)
 				// Older sessions could hold a note or folder twice; keep its first tab.
 				.filter((t) => {
-					const key = t.path ?? (t.folder === undefined ? null : `dir:${t.folder ?? ""}`);
+					const key = t.graph ? GRAPH_SAVED : t.path ?? (t.folder === undefined ? null : `dir:${t.folder ?? ""}`);
 					return key === null || (seen.has(key) ? false : (seen.add(key), true));
 				});
 			if (tabs.length === 0) return null;

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HIDDEN, SHOWN, SWAP } from "@/components/ui/icon-swap";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { FileText, Folder, Pin, PinOff, Plus, X } from "lucide-react";
+import { FileText, Folder, Network, Pin, PinOff, Plus, X } from "lucide-react";
 import { useStore } from "@/store";
 import { baseName } from "@/lib/paths";
 import { useNoteLabel } from "@/lib/noteLabel";
@@ -228,7 +228,7 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
         const from = indexOf();
         if (from >= 0 && next.index !== from) store().reorderTabs(index, from, next.index);
       } else {
-        dragGhost.set({ label, folder: !tab.path, x: ev.clientX, y: ev.clientY });
+        dragGhost.set({ label, folder: !tab.path, graph: tab.graph, x: ev.clientX, y: ev.clientY });
       }
       const shown = live ? null : next;
       if (!sameDrop(shown, target)) store().setTabDropTarget(shown);
@@ -257,7 +257,7 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
       <AnimatePresence initial={false}>
       {group.tabs.map((tab, position) => {
         const active = tab.id === group.activeId;
-        const label = tab.path ? noteLabel(tab.path) : typeof tab.folder === "string" ? baseName(tab.folder) : rootName;
+        const label = tab.graph ? "Graph" : tab.path ? noteLabel(tab.path) : typeof tab.folder === "string" ? baseName(tab.folder) : rootName;
         return <TabSlot key={tab.id} id={tab.id} transition={tabMotion} reordering={draggingId ? order : false} dragged={draggingId === tab.id} active={active} pin={flush && position > 0 ? "left-4" : "left-0"} flush={flush && position === 0}>
           <ContextMenu><ContextMenuTrigger asChild>
             <div onPointerDown={(e) => startTabDrag(e, tab, label)} className={cn("group relative flex h-full w-full items-center overflow-hidden rounded-lg transition-colors duration-100 has-[[role=tab]:focus-visible]:ring-1 has-[[role=tab]:focus-visible]:ring-inset has-[[role=tab]:focus-visible]:ring-ring/50", active
@@ -269,7 +269,7 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
               !focused && "opacity-65 hover:opacity-100 data-[state=open]:opacity-100",
               // The tab being dragged keeps its shape (which also marks where it came from), with a quieter title.
               draggingId === tab.id && "text-muted-foreground")} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(index, tab.id); } }}>
-              <Tip label={draggingId ? null : tab.path ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} /> : typeof tab.folder === "string" ? tab.folder : rootName} align="start"><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-8 text-[13px] outline-none @max-[100px]/tab:pr-1.5 @max-[60px]/tab:justify-center @max-[60px]/tab:px-0" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
+              <Tip label={draggingId ? null : tab.graph ? `Graph of ${rootName}` : tab.path ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} /> : typeof tab.folder === "string" ? tab.folder : rootName} align="start"><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-8 text-[13px] outline-none @max-[100px]/tab:pr-1.5 @max-[60px]/tab:justify-center @max-[60px]/tab:px-0" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
                 if (e.altKey || e.ctrlKey || e.metaKey) return;
                 const at = group.tabs.findIndex((t) => t.id === tab.id);
                 const next = e.key === "ArrowRight" ? group.tabs[(at + 1) % group.tabs.length] : e.key === "ArrowLeft" ? group.tabs[(at - 1 + group.tabs.length) % group.tabs.length] : e.key === "Home" ? group.tabs[0] : e.key === "End" ? group.tabs[group.tabs.length - 1] : null;
@@ -278,6 +278,7 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
               }}>{(() => {
                 // When the close button shows, it takes the icon's place on a tiny tab.
                 const iconClass = cn("size-3.5 shrink-0 opacity-60", active ? "@max-[60px]/tab:hidden" : "@max-[60px]/tab:group-hover:hidden");
+                if (tab.graph) return <Network className={iconClass} />;
                 return !tab.path ? <Folder className={iconClass} /> : <FileText className={iconClass} />;
               })()}<span className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left @max-[60px]/tab:hidden",
                 // Like Chrome, a long name is clipped and fades out at the end

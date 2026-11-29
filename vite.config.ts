@@ -50,6 +50,7 @@ export default defineConfig(async () => ({
           // Vite's own helpers (module preload, CommonJS interop) are needed at startup.
           if (id.includes("vite/preload-helper") || id.includes("commonjsHelpers")) return "vendor";
           if (!id.includes("node_modules")) return undefined;
+          if (/\/(sigma|graphology[^/]*)\//.test(id)) return "graph";
           if (/lowlight|highlight\.js/.test(id)) return "syntax";
           if (/codemirror|@lezer|@uiw\//.test(id)) return "codemirror";
           if (/prosemirror|@tiptap|tiptap-markdown|markdown-it/.test(id)) return "editor-core";

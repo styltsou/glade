@@ -1,0 +1,260 @@
+//! A root-wide note graph. Files are scanned once per snapshot; only changed
+//! files are read and parsed again. No graph state is written into user folders.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+use pulldown_cmark::{Event, Options, Parser, Tag};
+use serde::Serialize;
+use tauri::Manager;
+
+use crate::error::AppError;
+use crate::{frontmatter, links, vault, workspace};
+
+#[derive(Clone, Serialize)]
+pub struct GraphNode {
+    path: String,
+    title: String,
+    tags: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct GraphSnapshot {
+    nodes: Vec<GraphNode>,
+    edges: Vec<(String, String)>,
+    unreadable: usize,
+    limited: bool,
+}
+
+struct IndexedNote {
+    modified: Option<SystemTime>,
+    len: u64,
+    node: GraphNode,
+    targets: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+struct RootIndex {
+    root: PathBuf,
+    notes: HashMap<PathBuf, IndexedNote>,
+}
+
+#[derive(Default)]
+pub struct GraphIndexes(Mutex<HashMap<String, RootIndex>>);
+
+impl GraphIndexes {
+    pub fn clear(&self, label: &str) {
+        if let Ok(mut indexes) = self.0.lock() {
+            indexes.remove(label);
+        }
+    }
+}
+
+impl RootIndex {
+    fn snapshot(&mut self, root: &Path) -> Result<GraphSnapshot, AppError> {
+        if !root.is_dir() {
+            return Err(AppError::NotFound(root.display().to_string()));
+        }
+        if self.root != root {
+            self.notes.clear();
+            self.root = root.to_path_buf();
+        }
+        let files = vault::scan_root(root)?.files;
+        let limited = files.len() >= vault::MAX_MARKDOWN_FILES;
+        let canonical_root = root.canonicalize()?;
+        let mut present = HashSet::new();
+        let mut paths = HashMap::new();
+        let mut nodes = Vec::with_capacity(files.len());
+        let mut unreadable = 0;
+        for rel in files {
+            let full = root.join(&rel);
+            let Ok(canonical) = full.canonicalize() else {
+                unreadable += 1;
+                continue;
+            };
+            // A symlink must never pull notes from outside the opened root.
+            if !canonical.starts_with(&canonical_root) {
+                continue;
+            }
+            let Ok(meta) = full.metadata() else {
+                unreadable += 1;
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let modified = meta.modified().ok();
+            let unchanged = modified.is_some()
+                && self
+                    .notes
+                    .get(&rel)
+                    .is_some_and(|n| n.modified == modified && n.len == meta.len());
+            if !unchanged {
+                let Ok(content) = std::fs::read_to_string(&full) else {
+                    unreadable += 1;
+                    continue;
+                };
+                let stem = rel.file_stem().unwrap_or_default().to_string_lossy();
+                let path = rel.to_string_lossy().replace('\\', "/");
+                let base = full.parent().unwrap_or(root);
+                let targets = Parser::new_ext(frontmatter::body_of(&content), Options::all())
+                    .filter_map(|event| match event {
+                        Event::Start(Tag::Link { dest_url, .. }) => {
+                            links::resolve_href(base, &dest_url)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                self.notes.insert(
+                    rel.clone(),
+                    IndexedNote {
+                        modified,
+                        len: meta.len(),
+                        node: GraphNode {
+                            path,
+                            title: frontmatter::derive_title(&content, &stem),
+                            tags: frontmatter::get_tags(&content),
+                        },
+                        targets,
+                    },
+                );
+            }
+            if let Some(note) = self.notes.get(&rel) {
+                present.insert(rel);
+                paths.insert(full, note.node.path.clone());
+                paths
+                    .entry(canonical)
+                    .or_insert_with(|| note.node.path.clone());
+                nodes.push(note.node.clone());
+            }
+        }
+        self.notes.retain(|rel, _| present.contains(rel));
+        let mut edges = HashSet::new();
+        for note in self.notes.values() {
+            for target in &note.targets {
+                if let Some(path) = paths.get(target) {
+                    if path != &note.node.path {
+                        edges.insert((note.node.path.clone(), path.clone()));
+                    }
+                }
+            }
+        }
+        let mut edges: Vec<_> = edges.into_iter().collect();
+        edges.sort();
+        Ok(GraphSnapshot {
+            nodes,
+            edges,
+            unreadable,
+            limited,
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn get_note_graph(window: tauri::Window) -> Result<GraphSnapshot, AppError> {
+    let Some(workspace::Target::Folder(root)) = window
+        .state::<workspace::Workspaces>()
+        .target(window.label())
+    else {
+        return Err(AppError::InvalidPath(
+            "Open a folder to view its graph".into(),
+        ));
+    };
+    // Directory walks, metadata reads and Markdown parsing must not block Tauri's runtime.
+    tauri::async_runtime::spawn_blocking(move || {
+        let indexes = window.state::<GraphIndexes>();
+        let mut guard = indexes
+            .0
+            .lock()
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        guard
+            .entry(window.label().to_string())
+            .or_default()
+            .snapshot(&root)
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn graph_uses_real_note_links_and_keeps_unlinked_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notes");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "---\ntags: [work]\n---\n# Alpha\n[b](sub/b%20note.md#section) [again](sub/b%20note.md) [ref][b]\n\n[b]: sub/b%20note.md\n\n[missing](gone.md) [outside](../outside.md) [web](https://example.com) [self](a.md) ![image](orphan.md)\n`[code](orphan.md)`").unwrap();
+        fs::write(root.join("sub/b note.md"), "# Beta\n[a](../a.md)").unwrap();
+        fs::write(root.join("orphan.md"), "No links").unwrap();
+        fs::write(dir.path().join("outside.md"), "# Outside").unwrap();
+        let graph = RootIndex::default().snapshot(&root).unwrap();
+        assert_eq!(graph.nodes.len(), 3);
+        assert_eq!(graph.nodes[0].title, "Alpha");
+        assert_eq!(graph.nodes[0].tags, vec!["work"]);
+        assert_eq!(
+            graph.edges,
+            vec![
+                ("a.md".into(), "sub/b note.md".into()),
+                ("sub/b note.md".into(), "a.md".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn snapshots_follow_edits_moves_deletes_and_new_link_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("a.md"), "# A\n[b](b.md)").unwrap();
+        let mut index = RootIndex::default();
+        assert!(index.snapshot(root).unwrap().edges.is_empty());
+        fs::write(root.join("b.md"), "# B").unwrap();
+        assert_eq!(index.snapshot(root).unwrap().edges.len(), 1);
+        fs::rename(root.join("b.md"), root.join("c.md")).unwrap();
+        fs::write(root.join("a.md"), "# Changed title\n[c](c.md)").unwrap();
+        let graph = index.snapshot(root).unwrap();
+        assert_eq!(graph.nodes[0].title, "Changed title");
+        assert_eq!(graph.edges, vec![("a.md".into(), "c.md".into())]);
+        fs::remove_file(root.join("a.md")).unwrap();
+        assert!(index.snapshot(root).unwrap().edges.is_empty());
+        assert_eq!(index.notes.len(), 1);
+    }
+
+    #[test]
+    fn changing_roots_discards_the_previous_index() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        fs::write(a.path().join("a.md"), "# A").unwrap();
+        fs::write(b.path().join("b.md"), "# B").unwrap();
+        let mut index = RootIndex::default();
+        index.snapshot(a.path()).unwrap();
+        let graph = index.snapshot(b.path()).unwrap();
+        assert_eq!(
+            graph
+                .nodes
+                .iter()
+                .map(|n| n.path.as_str())
+                .collect::<Vec<_>>(),
+            ["b.md"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn excludes_symlinks_to_notes_outside_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notes");
+        fs::create_dir(&root).unwrap();
+        fs::write(dir.path().join("secret.md"), "# Outside").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("secret.md"), root.join("alias.md")).unwrap();
+        assert!(RootIndex::default()
+            .snapshot(&root)
+            .unwrap()
+            .nodes
+            .is_empty());
+    }
+}

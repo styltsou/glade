@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { Network } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
 import { useStore } from "@/store";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PinnedSection } from "@/components/sidebar/PinnedSection";
 import { TagsSection } from "@/components/sidebar/TagsSection";
 import { FileTree } from "@/components/sidebar/FileTree";
@@ -24,6 +25,7 @@ const PEEK_INSET = FRAME_GAP + 1 + FRAME_GAP;
 
 export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) {
   const loadVault = useStore((state) => state.loadVault);
+  const openGraph = useStore((state) => state.openGraph);
   const loadTags = useStore((state) => state.loadTags);
   const rootPath = useStore((state) => state.target?.path);
   const loadHome = useStore((state) => state.loadAll);
@@ -126,13 +128,18 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           </div>
           <TagsSection />
           {/* Here while collapsed too: the peek shows it, and goes once it's used. */}
-          <div className="shrink-0 px-1.5 pb-1.5 pt-1">
+          <div className="flex shrink-0 items-center gap-0.5 px-1.5 pb-1.5 pt-1">
             <WorkspaceMenu
               folder
               placement="sidebar"
-              className="w-full"
+              className="min-w-0"
               onOpenChange={onMenuOpenChange}
             />
+            <Tip label="Open graph" side="top">
+              <button type="button" aria-label="Open graph" onClick={() => { openGraph(); sidebarPreview.dismiss(); }} className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                <Network className="size-4" />
+              </button>
+            </Tip>
           </div>
         </div>
       </aside>

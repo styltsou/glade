@@ -7,6 +7,7 @@
 - [x] Live reload of external changes with conflict choice
 - [x] Relative markdown links, link rewriting on rename/move, backlinks
 - [x] Tabs and split views (per-pane tabs), restored per folder
+- [x] Global graph tab with note search, folder/tag filters and WebGL rendering — [details](./graph-view.md)
 - [x] Block handles, table controls, preview rail, collapsing breadcrumbs
 - [x] Pinned notes and folders, tags, full-text search, command palette
 - [x] Export to PDF / Markdown / PNG
@@ -20,7 +21,6 @@
 - [ ] Note templates
 - [ ] Optional `[[wiki-link]]` input that saves standard relative links
 - [ ] Read-only git info (branch, dirty files in the tree)
-- [ ] Graph view
 
 ## Later / exploratory
 

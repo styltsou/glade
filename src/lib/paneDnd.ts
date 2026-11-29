@@ -43,7 +43,7 @@ export function sameDrop(a: TabDrop | null, b: TabDrop | null): boolean {
 }
 
 /** The floating label that follows the pointer while a tab is dragged. */
-type Ghost = { label: string; folder: boolean; x: number; y: number } | null;
+type Ghost = { label: string; folder: boolean; graph?: boolean; x: number; y: number } | null;
 let ghost: Ghost = null;
 const listeners = new Set<() => void>();
 export const dragGhost = {

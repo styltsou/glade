@@ -9,11 +9,13 @@ import { SPLIT_GAP, pageCorner, paneBox, tabsStartFlush, useSidebarVisible } fro
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 
 const Editor = lazy(() => import("@/components/Editor").then((m) => ({ default: m.Editor })));
+const GraphView = lazy(() => import("@/components/GraphView").then((m) => ({ default: m.GraphView })));
 
 /** One page per editor group, with a draggable gap of frame between two. */
 export function PaneArea() {
   const state = useStore((s) => s.tabsState);
   const targetKind = useStore((s) => s.target?.kind);
+  const rootPath = useStore((s) => s.target?.path);
   const focusGroup = useStore((s) => s.focusGroup);
   const setTabRatio = useStore((s) => s.setTabRatio);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -93,6 +95,10 @@ export function PaneArea() {
             )}
             {pane.id === "" ? (
               <EmptyPane />
+            ) : pane.graph && targetKind === "folder" && rootPath ? (
+              <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">Loading graph…</div>}>
+                <GraphView key={rootPath} root={rootPath} />
+              </Suspense>
             ) : pane.path ? (
               <Suspense fallback={<EditorSkeleton />}>
                 <Editor
