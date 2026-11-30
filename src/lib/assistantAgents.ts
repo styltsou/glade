@@ -9,6 +9,18 @@ export const AGENT_NAMES: Record<AgentId, string> = {
   gemini: "Gemini CLI",
 };
 
+/** Plain labels for Codex's presets; wire ids and unfamiliar agents' modes stay as advertised. */
+export function describeMode(agent: AgentId, mode: { id: string; name: string; description?: string | null }) {
+  if (agent !== "codex") return mode;
+  const descriptions: Record<string, { name: string; description: string }> = {
+    "read-only": { name: "Ask first", description: "Read notes freely. Ask before making changes or using the internet." },
+    "workspace-write": { name: "Edit notes", description: "Change notes in this folder, including moving and deleting them, without asking first." },
+    "agent": { name: "Review for me", description: "Let Codex review actions automatically and ask when it needs your decision." },
+    "agent-full-access": { name: "Full access", description: "Use the internet and change files anywhere on your computer without asking." },
+  };
+  return { ...mode, ...descriptions[mode.id] };
+}
+
 /** What the model field accepts for each agent. */
 export const MODEL_HINTS: Record<AgentId, string> = {
   codex: "Leave empty for Codex's default.",

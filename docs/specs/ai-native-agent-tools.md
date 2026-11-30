@@ -1,6 +1,6 @@
 # Planned: agents work with their own tools (the Zed route)
 
-**Status: steps 1–5 implemented (2026-11-30); step 6 has partial Linux ACP-host checks. Native desktop checks and other platforms remain. Codex in-folder move/delete approvals failed the intended policy (see the progress record).** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+**Status: steps 1–5 implemented (2026-11-30); step 6 has partial Linux Codex desktop and Codex/OpenCode ACP-host checks. Remaining desktop cases and other platforms remain. Native Codex folder permissions are the default, with an optional Ask first mode (see the progress record).** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
 
 ## Start here (for coding agents)
 
@@ -56,11 +56,11 @@ ACP has no methods for creating folders, deleting, moving or renaming. Agents do
 
 - The agent's working directory is the open notes folder. A single open file has no folder to work in, so AI is unavailable there (or works read-only on that file; to decide).
 - The Landlock sandbox and Glade's per-agent deny lists are removed. On Linux, Landlock may stay as an optional extra boundary that allows the notes folder and the agent's own home; to decide.
-- Defaults per agent, chosen to match "ask before anything that isn't an edit inside the notes folder":
-  - **Codex:** Workspace access mode (Codex's sandbox: writes only inside the folder, no network); approvals on request.
+- Defaults use each agent's native permission model (decision updated after Linux live checks, 2026-11-30):
+  - **Codex:** native Workspace access, labelled **Edit notes** (Codex's sandbox: writes only inside the folder, no network); approvals on request. This includes in-folder shell moves and deletions without a card. Offer native Read-only as **Ask first**, which asks before writes. Keep requested changes easy to undo rather than introducing a Glade command policy.
   - **Claude Code:** edits inside the folder allowed; shell, web and anything outside the folder asks.
   - **Gemini CLI:** default approval mode (asks).
-- A mode picker in the chat offers what the agent advertises (Codex's four modes, Claude's permission modes).
+- A mode picker offers the agent's advertised modes once its warm session is ready. Codex's presets get plain labels and descriptions (Ask first, Edit notes, Review for me, Full access), keeping native IDs; other modes keep their advertised wording.
 
 ### Client capabilities Glade offers
 
@@ -124,5 +124,5 @@ Agents change files without Glade's involvement, so per-action undo records can'
 ## Open questions
 
 - Keep Landlock on Linux as an extra layer, or rely on agents' own boundaries everywhere for one behavior on all platforms?
-- Default permission level: ask for every file change, or allow edits inside the folder and ask for the rest?
+- Permission defaults for agents not yet checked live: confirm Claude/Gemini behavior. Codex's default is native folder-scoped Edit notes, with optional Ask first (decided after Linux checks).
 - AI with a single open file: unavailable, or read-only?

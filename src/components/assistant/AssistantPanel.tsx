@@ -5,13 +5,13 @@ import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, Pen
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth } from "@/store/assistant";
 import { useStore } from "@/store";
-import { assistantEditorFor, assistantModes, currentAssistantEditor, warmAssistant, type AgentModes, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
+import { assistantEditorFor, assistantModes, currentAssistantEditor, whenAssistantReady, type AgentModes, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { openAISettings } from "@/components/SettingsDialog";
 import type { NoteData } from "@/types";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, getAgents, selectAgent, type AgentInfo } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, selectAgent, type AgentInfo } from "@/lib/assistantAgents";
 import { parseEdits } from "@/lib/assistantEdits";
 import { AssistantAnswer } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
@@ -105,10 +105,11 @@ export default function AssistantPanel({ scope }: { scope: string }) {
 
   useEffect(() => {
     alive.current = true;
-    const refresh = () => { void checkStatus(); void loadAgents(); void warmAssistant().then(() => loadModes()).catch(() => {}); };
+    let stopWarming: (() => void) | undefined;
+    const refresh = () => { void checkStatus(); void loadAgents(); stopWarming?.(); stopWarming = whenAssistantReady(loadModes); };
     refresh();
     window.addEventListener(AGENTS_CHANGED, refresh);
-    return () => { alive.current = false; window.removeEventListener(AGENTS_CHANGED, refresh); };
+    return () => { alive.current = false; stopWarming?.(); window.removeEventListener(AGENTS_CHANGED, refresh); };
   }, []);
 
   useEffect(() => { void useAssistant.getState().loadScope(scope); setChatsOpen(false); }, [scope]);
@@ -257,13 +258,14 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             </DropdownMenu>
             {status && agentModes && agentModes.available.length > 1 && (() => {
               const current = chosenMode ?? agentModes.current;
-              const label = agentModes.available.find((m) => m.id === current)?.name ?? "Mode";
+              const modes = agentModes.available.map((mode) => describeMode(status.agent, mode));
+              const label = modes.find((m) => m.id === current)?.name ?? "Mode";
               return (
                 <DropdownMenu onOpenChange={(open) => { if (open) loadModes(); }}>
                   <Tip label="What the agent may do without asking"><DropdownMenuTrigger asChild><button type="button" className="assistant-agent-button" aria-label={`Agent mode: ${label}`}>{label}<ChevronDown className="size-3.5 opacity-60" /></button></DropdownMenuTrigger></Tip>
                   <DropdownMenuContent side="top" align="end" collisionPadding={8} className="min-w-56 max-w-72 p-1.5" data-assistant>
                     <DropdownMenuLabel className="text-xs">Mode</DropdownMenuLabel>
-                    {agentModes.available.map((mode) => (
+                    {modes.map((mode) => (
                       <DropdownMenuItem key={mode.id} className="items-start gap-2.5 px-2.5 py-2" onSelect={() => useAssistant.getState().setMode(status.agent, mode.id)}>
                         <Check className={`mt-0.5 size-3.5 shrink-0 ${mode.id === current ? "" : "invisible"}`} />
                         <span className="min-w-0"><span className="block">{mode.name}</span>{mode.description && <span className="block text-xs text-muted-foreground">{mode.description}</span>}</span>

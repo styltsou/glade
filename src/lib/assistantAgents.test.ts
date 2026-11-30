@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAgent, type AgentInfo } from "./assistantAgents";
+import { describeAgent, describeMode, type AgentInfo } from "./assistantAgents";
 
 const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
   id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in",
@@ -33,4 +33,14 @@ describe("describeAgent", () => {
   it("leaves uninstalled agents quiet", () => {
     expect(describeAgent(agent({ installed: false, runtime: null }))).toMatchObject({ state: "Not installed", tone: "quiet", ready: false, action: null });
   });
+});
+
+it("uses plain Codex mode names while preserving permission ids and unfamiliar modes", () => {
+  expect(describeMode("codex", { id: "workspace-write", name: "Workspace access" })).toMatchObject({
+    id: "workspace-write", name: "Edit notes", description: expect.stringContaining("moving and deleting"),
+  });
+  expect(describeMode("codex", { id: "read-only", name: "Read-only" })).toMatchObject({ id: "read-only", name: "Ask first" });
+  const other = { id: "write", name: "Custom write mode", description: "Agent's own policy" };
+  expect(describeMode("opencode", other)).toEqual(other);
+  expect(describeMode("codex", other)).toEqual(other);
 });

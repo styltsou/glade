@@ -122,7 +122,7 @@ function FriendlyText({ line, lookup }: { line: FriendlyLine; lookup: ReturnType
     : <span key={i} className="font-medium">{note.name}</span>);
   const count = names.length + (line.more ?? 0);
   const list = names.map((name, i) => <span key={i}>{i > 0 && (i === names.length - 1 && !line.more ? " and " : ", ")}{name}</span>);
-  return <>{line.lead}{count > 0 && " "}{list}{line.more ? ` and ${line.more} more` : ""}{line.tail && ` ${line.tail}`}</>;
+  return <>{line.lead}{line.from && <> <span className="font-medium">{line.from}</span> →</>}{count > 0 && " "}{list}{line.more ? ` and ${line.more} more` : ""}{line.tail && ` ${line.tail}`}</>;
 }
 
 const FRIENDLY_ICONS: Record<FriendlyLine["kind"], typeof FileText> = {
@@ -158,18 +158,23 @@ function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermissi
   }
   // Allowing first, as the agent ordered them; refusing last.
   const options = [...card.options].sort((a, b) => Number(a.kind.startsWith("reject")) - Number(b.kind.startsWith("reject")));
+  // Codex embeds a raw command prefix in its persistent-approval label. Keep that scope
+  // available for review with the command, rather than making it a paragraph-long button.
+  const amendment = card.kind === "execute" && options.find((o) => o.id === "accept_execpolicy_amendment" && o.kind === "allow_always");
+  const labels: Record<string, string> = amendment ? { allow_once: "Allow once", accept_execpolicy_amendment: "Allow similar commands", cancel: "Don't allow" } : {};
   return (
     <div className="assistant-approval" data-state="waiting" role="group" aria-label="Approve the agent's request">
       <p className="assistant-approval-title"><ShieldQuestion className="size-4 shrink-0" aria-hidden /><span>The agent wants to <FriendlyText line={asks} lookup={lookup} /></span></p>
-      {card.detail && (
+      {(card.detail || amendment) && (
         <details className="assistant-tool-diff">
           <summary className="text-muted-foreground">{card.kind === "execute" ? "Show command" : "Show details"}</summary>
-          <code className="assistant-permission-detail">{card.detail}</code>
+          {card.detail && <code className="assistant-permission-detail">{card.detail}</code>}
+          {amendment && <p className="assistant-permission-detail">{amendment.name}</p>}
         </details>
       )}
       <div className="assistant-approval-actions">
         {options.map((option, i) => (
-          <Button key={option.id} size="sm" autoFocus={i === 0} variant={i === 0 ? "default" : option.kind.startsWith("reject") ? "ghost" : "outline"} onClick={() => onAnswer(option.id)}>{option.name}</Button>
+          <Button key={option.id} size="sm" variant={i === 0 ? "default" : option.kind.startsWith("reject") ? "ghost" : "outline"} onClick={() => onAnswer(option.id)}>{labels[option.id] ?? option.name}</Button>
         ))}
         {!options.some((o) => o.kind.startsWith("reject")) && <Button size="sm" variant="ghost" onClick={() => onAnswer(null)}>Don't allow</Button>}
       </div>
@@ -291,7 +296,15 @@ function CheckpointView({ checkpoint }: { checkpoint: TurnCheckpoint }) {
  * its diffs and output.
  */
 function Interleaved({ text, tools, live, detailed }: { text: string; tools: ToolCall[]; live: boolean; detailed: boolean }) {
-  if (!detailed && !live) return text.trim() ? <AssistantMarkdown text={text.trim()} /> : null;
+  if (!detailed && !live) {
+    // Adapters can send the next message directly after a tool, without a whitespace chunk.
+    // Folding the step away must not glue the surrounding sentences together.
+    const breaks = [...new Set(tools.map((tool) => tool.at))]
+      .filter((at) => at > 0 && at < text.length && /[.!?…]["'”’)]?$/.test(text.slice(0, at)) && /\S/.test(text[at]))
+      .sort((a, b) => b - a);
+    for (const at of breaks) text = `${text.slice(0, at)}\n\n${text.slice(at)}`;
+    return text.trim() ? <AssistantMarkdown text={text.trim()} /> : null;
+  }
   const parts: ({ text: string } | { tools: ToolCall[] })[] = [];
   let cursor = 0;
   for (const tool of tools) {

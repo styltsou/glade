@@ -1,6 +1,6 @@
 # Zed route live checks — 2026-11-30
 
-**Partial Linux verification, not step-6 sign-off.** Glade built and started with `bun run tauri dev`; the updated app was also launched with the scratch folder explicitly supplied (`bun run tauri dev -- -- /tmp/glade-zed-live-20261130/codex/notes`) and isolated `GLADE_CONFIG_DIR` settings. This session has browser controls but no native app controls, so no desktop interaction is claimed. The checks below drove Glade's production `AgentHosts`, launch profiles, ACP normalization and checkpoint functions with real agents. Prompts came from the live runner rather than the chat composer. Windows/macOS machines were unavailable. The release gate remains unchanged.
+**Partial Linux verification, not step-6 sign-off.** A later native Codex desktop pass is recorded below; the original host-only results remain separate. Glade built and started with `bun run tauri dev`; the updated app was also launched with the scratch folder explicitly supplied (`bun run tauri dev -- -- /tmp/glade-zed-live-20261130/codex/notes`) and isolated `GLADE_CONFIG_DIR` settings. This session has browser controls but no native app controls, so this original pass claimed no desktop interaction. The follow-up below used a separately authorized Linux driver. The checks below drove Glade's production `AgentHosts`, launch profiles, ACP normalization and checkpoint functions with real agents. Prompts came from the live runner rather than the chat composer. Windows/macOS machines were unavailable. The release gate remains unchanged.
 
 ## Agents and fixture
 
@@ -39,7 +39,7 @@ Raw normalized events, summaries and checkpoint stores remain under each agent's
 | 14 | Single-file window | Pass (host only): `folder: None`, selected file supplied; after allowing the request, only `projects/Note02.md` changed, no checkpoint. Native window UI and adversarial containment unrun | Pass (host only): only selected note changed, no checkpoint; no extra non-Markdown files appeared. Native window UI and adversarial containment unrun |
 | 15 | Gemini unsaved reads/disk writes | Not applicable | Not applicable; Gemini absent, its live check unrun |
 
-No native desktop checklist item is signed off for any agent. All checklist items for Claude/Gemini and all Windows/macOS agents remain unrun.
+The original pass did not sign off any native desktop checklist item; see the later Codex desktop pass below. All checklist items for Claude/Gemini and all Windows/macOS agents remain unrun.
 
 ## Actual tool payloads and wording
 
@@ -63,7 +63,35 @@ Codex permission options were `allow_once`, `accept_execpolicy_amendment` and `c
 - Fix mode reporting after spare-session creation: the initial real Read-only check correctly refused the edit but `assistant_modes.current` reported Workspace access. A deterministic regression reproduced the reset. Opening spares now preserves the active mode; each turn reports its selected conversation’s actual mode. A post-fix real Codex run confirmed `current: read-only`, an edit permission request and no file changes after refusal.
 - Preserve Codex's explicit deletion marker through normalization and friendly wording. Regressions distinguish deletion from an ordinary empty replacement, including large diffs and mixed edit/delete calls. A post-fix real deletion confirmed `deleted: true` survives the actual adapter connection and Undo restores the exact folder state.
 - Correct Settings → AI's unconditional promise that commands/moves/deletes ask. Explain that the agent's chosen mode controls permission requests; label old action-block grants as belonging to older chats. Component regression checks both empty and populated legacy grants.
-- **Unresolved:** Codex's standard Workspace access mode advertises `on-request`, and its adapter sends that policy with turns. An in-folder `mv` and an `apply_patch` deletion require no request. Glade cannot display a card that the agent never requests. Changing the settings text does not satisfy the intended always-ask policy; keep the release gate and resolve the agent/adapter permission policy before sign-off. No deny list or Landlock expansion was added.
+- **Original requirement failure (policy subsequently decided below):** Codex's standard Workspace access mode advertises `on-request`, and its adapter sends that policy with turns. An in-folder `mv` and an `apply_patch` deletion require no request. Glade cannot display a card that the agent never requests. Changing the settings text does not satisfy the intended always-ask policy; keep the release gate and resolve the agent/adapter permission policy before sign-off. No deny list or Landlock expansion was added.
+
+## Native Codex desktop follow-up — 2026-11-30
+
+This pass operated the real `bun run tauri dev` application through Linux AT-SPI and XTest under GNOME/XWayland. Native Computer Use was unavailable on Linux; the user authorized the alternative driver and accepted the OS remote-interaction prompt. The driver checked the isolated scratch root and active Glade window before typing and stopped when another application had focus. Scratch root: `/tmp/glade-zed-desktop-20261130/notes`, initially 20 notes with the same links/frontmatter layout; separate app data under its sibling `config`. Screenshots and accessibility snapshots are local temporary evidence under `evidence`. No repository or real-note window was controlled.
+
+**Permission decision:** keep Codex's native folder-scoped Workspace access as the default, labelled **Edit notes**, including requested in-folder moves/deletes without approval. Offer native Read-only as **Ask first**, explicitly describing approval before writes. The user delegated the choice of a useful experience for nontechnical people. This changes the intended default policy; it does not turn the earlier no-card observations into passes against the original always-ask checklist. No Glade command blocker or sandbox extension was added.
+
+| # | Codex / Linux desktop result |
+| --- | --- |
+| 1 | **Pass:** question answered Friday; exact Markdown hashes unchanged; no checkpoint summary or Undo. |
+| 2 | **Pass:** Friday → Monday, then clean repeat Monday → Tuesday with Roadmap open. Plain working/Edited summary and the open reading view updated to Tuesday. First attempt's HMR interrupted reload observation, so it was repeated. |
+| 3 | **Pass:** created `fresh-folder/New.md`; UI Undo removed the note and empty folder, UI Redo restored both and the exact text. Restore uses system trash. |
+| 4 | **Failed, fixed, passed on repeat:** initial title-only turn had no summary/Undo because `changedAnything` omitted `retitled`. Repeat Revised Roadmap → Desktop Roadmap retained Retitled and Undo. Following the user's report, only the new title is clickable; clicking opened Roadmap. Missing-link refresh also retains its previous confirmed state instead of flickering. |
+| 5 | **Pass in optional Ask first:** native shell `mv inbox/Roadmap.md archive/deep/Roadmap.md` waited for a real permission card; source existed and target did not before approval. Plain request and Show command exposed exact `mv`. Allowed once. Summary Moved Desktop Roadmap to archive/deep and Updated links in Linked and Launch; open editor followed. Inbound/outbound relative links changed correctly, then UI Undo restored the exact full Markdown tree. **Default Edit notes does not require this approval.** |
+| 6 | **Pass in Ask first:** native `rm -- archive/Note03.md` card allowed once; Deleted summary; UI Undo restored exact original text. Default approval is not promised. |
+| 7 | **Pass:** rejected Note06 deletion; Declined appeared, no checkpoint, original note unchanged. |
+| 8 | **Pass:** pressed Stop while Note09 edit permission waited; saved card recorded Declined/allowed false, no checkpoint, exact original note unchanged. |
+| 9 | **Unrun:** actual concurrent editor typing and preservation by turn Undo. Host simulation remains separate. |
+| 10 | **Unrun:** actual same-file unsaved typing/conflict choice. |
+| 11 | **Pass:** opened native picker and selected Ask first (wire mode `read-only`); attempted edit requested permission and Stop left the note unchanged. |
+| 12 | **Pass for default hiding/raw steps/edit diffs; output not separately exercised:** Show details started collapsed; expansion exposed Codex Editing files/read title and +1 −1; diff disclosure displayed Monday removal and Tuesday addition. |
+| 13 | **Unrun:** actual inline selection Keep/Discard. |
+| 14 | **Unrun:** actual single-file window; host-only result above remains separate. |
+| 15 | **Unrun for Gemini:** not installed. |
+
+OpenCode native desktop checks remain unrun in this follow-up. Claude/Gemini and all Windows/macOS checks remain unrun.
+
+Additional regressions found while checking native output: the mode picker loaded before a cold warm session was ready (now polls readiness with cleanup); collapsed Codex tools could join sentences such as `note.Friday.` (now adds separation at tool boundaries); native permission buttons auto-focused and stole editor focus (removed, with a focused-editor regression). Known Codex persistent command choices now use Allow once / Allow similar commands / Don't allow; the original exact grant scope stays inside Show command and wire option IDs are unchanged. Command details no longer truncate at 500 characters, where an important command tail could disappear. Unknown agent options keep their own names. The permission review fixes are regression-tested; post-rebuild live review is recorded only if actually observed.
 
 ## Repeating backend checks
 

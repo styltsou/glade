@@ -182,6 +182,23 @@ export function warmAssistant(): Promise<boolean> {
   return invoke<boolean>("assistant_warm");
 }
 
+/** Wait for the warm session before loading its modes; the first warm call only starts it. */
+export function whenAssistantReady(onReady: () => void): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = Date.now() + 120_000;
+  async function check() {
+    try {
+      const ready = await warmAssistant();
+      if (stopped) return;
+      if (ready) onReady();
+      else if (Date.now() < deadline) timer = setTimeout(check, 500);
+    } catch { /* A failed agent is retried when its settings change or the panel reopens. */ }
+  }
+  void check();
+  return () => { stopped = true; clearTimeout(timer); };
+}
+
 export function forgetConversation(conversation: string): Promise<void> {
   return invoke("assistant_forget", { conversation });
 }

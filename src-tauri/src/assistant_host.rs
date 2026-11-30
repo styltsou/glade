@@ -128,7 +128,7 @@ fn decline_waiting(session: &str) {
     }
 }
 
-/// What the approval card shows: the tool call's title and kind, a short detail (a command or a
+/// What the approval card shows: the tool call's title and kind, its detail (a command or a
 /// path), the files it touches, and the options the agent offers, in its order.
 fn permission_card(id: &str, request: &serde_json::Value) -> String {
     let call = &request["toolCall"];
@@ -139,8 +139,7 @@ fn permission_card(id: &str, request: &serde_json::Value) -> String {
             serde_json::Value::String(text) => Some(text.clone()),
             serde_json::Value::Array(parts) => Some(parts.iter().filter_map(|p| p.as_str()).collect::<Vec<_>>().join(" ")),
             _ => None,
-        })
-        .map(|text| text.chars().take(500).collect::<String>());
+        });
     let locations: Vec<&str> = call["locations"].as_array().map(|all| all.iter().filter_map(|l| l["path"].as_str()).take(20).collect()).unwrap_or_default();
     let options: Vec<serde_json::Value> = request["options"].as_array().map(|all| all.iter().take(8).map(|o| serde_json::json!({ "id": o["optionId"], "name": o["name"], "kind": o["kind"] })).collect()).unwrap_or_default();
     serde_json::json!({
@@ -531,6 +530,14 @@ mod tests {
         assert_eq!(card["detail"], "rm old.md");
         assert_eq!(card["locations"], serde_json::json!(["/notes/old.md"]));
         assert_eq!(card["options"][1], serde_json::json!({ "id": "never", "name": "Reject", "kind": "reject_once" }));
+    }
+
+    #[test]
+    fn permission_card_preserves_the_end_of_a_long_command_for_review() {
+        let command = format!("printf '{}' > note.md; rm other.md", "x".repeat(600));
+        let request = serde_json::json!({ "toolCall": { "kind": "execute", "rawInput": { "command": command } } });
+        let card: serde_json::Value = serde_json::from_str(&permission_card("long", &request)).unwrap();
+        assert_eq!(card["detail"], command);
     }
 
     #[test]

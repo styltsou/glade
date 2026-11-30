@@ -24,5 +24,6 @@ export interface TurnCheckpoint {
 }
 
 export function changedAnything(summary: CheckpointSummary): boolean {
-  return summary.changed.length + summary.created.length + summary.deleted.length + summary.moved.length > 0;
+  return summary.changed.length + summary.created.length + summary.deleted.length + summary.moved.length +
+    (summary.retitled?.length ?? 0) + (summary.relinked?.length ?? 0) > 0;
 }

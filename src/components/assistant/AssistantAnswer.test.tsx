@@ -122,6 +122,53 @@ it("asks in plain words, keeps the command one click away, then shows one line p
 });
 
 
+it("keeps Codex command buttons plain, preserves approval scope and leaves editor focus alone", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  document.body.append(host);
+  const editor = document.createElement("textarea");
+  document.body.append(editor);
+  editor.focus();
+  root = createRoot(host);
+  const onPermission = vi.fn();
+  const scope = "Yes, and don't ask again for commands that start with `mv inbox/Roadmap.md archive/Roadmap.md`";
+  const message: ChatMessage = {
+    id: "codex-permission", role: "assistant", text: "", state: "incomplete",
+    permissions: [{ id: "r1", title: "mv inbox/Roadmap.md archive/Roadmap.md", kind: "execute", detail: "mv inbox/Roadmap.md archive/Roadmap.md", locations: [], options: [
+      { id: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+      { id: "accept_execpolicy_amendment", name: scope, kind: "allow_always" },
+      { id: "cancel", name: "No, and tell Codex what to do differently", kind: "reject_once" },
+    ] }],
+  };
+  try {
+    await act(async () => root.render(<AssistantAnswer message={message} running copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} onPermission={onPermission} />));
+    expect(document.activeElement).toBe(editor);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".assistant-approval-actions button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["Allow once", "Allow similar commands", "Don't allow"]);
+    const details = host.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(scope);
+    await act(async () => buttons[1].click());
+    expect(onPermission).toHaveBeenCalledWith("r1", "accept_execpolicy_amendment");
+  } finally {
+    editor.remove();
+    host.remove();
+  }
+});
+
+it("keeps separate sentences when hiding a tool between provider messages", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  const text = "I will read the note.Friday.";
+  const message: ChatMessage = {
+    id: "joined", role: "assistant", text, state: "complete",
+    tools: [{ id: "read", kind: "read", status: "completed", at: "I will read the note.".length }],
+  };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  expect([...host.querySelectorAll(".assistant-markdown p")].map((p) => p.textContent)).toEqual(["I will read the note.", "Friday."]);
+  expect(host.querySelectorAll(".assistant-tool")).toHaveLength(0);
+  expect(message.text).toBe(text);
+});
+
 it("shows each step where it happened, with file links and changed lines, under Details", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(host);
@@ -173,6 +220,25 @@ it("lists what a turn changed, offers Undo for all of it, and says what Undo lef
   expect([...host.querySelectorAll(".assistant-checkpoint li")].map((li) => li.textContent)[0]).toBe("Edited plan · undone");
   expect(host.querySelector('button[aria-label="Redo changes"]')).not.toBeNull();
   expect(host.textContent).toContain("Left plan as is: changed since, so it was left as is.");
+});
+
+it("links the new title in a retitle summary and leaves the old title as plain history", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  openNote.mockClear();
+  const message: ChatMessage = {
+    id: "retitle", role: "assistant", text: "Done.", state: "complete",
+    checkpoint: { id: "cp", state: "applied", summary: {
+      changed: [], created: [], deleted: [], moved: [], yours: [],
+      retitled: [{ path: "plan.md", from: "Old title", to: "New title", edited: false }],
+    } },
+  };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  const line = host.querySelector(".assistant-checkpoint li")!;
+  expect(line.textContent).toBe("Retitled Old title → New title");
+  expect([...line.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["New title"]);
+  await act(async () => line.querySelector<HTMLButtonElement>("button")!.click());
+  expect(openNote).toHaveBeenCalledWith("plan.md");
 });
 
 it("shows plain steps while the agent works, naming notes and never quoting commands", async () => {

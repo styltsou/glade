@@ -4,6 +4,7 @@ import { assistantEditorFor, runAssistant, type AssistantEditor, type AssistantS
 import { notifyNoteMove } from "@/lib/noteMoves";
 import { flushOpenEditors } from "@/lib/fileChanges";
 import { invoke } from "@tauri-apps/api/core";
+import type { CheckpointSummary } from "@/lib/checkpoints";
 
 // The app's rename actions, as the chat calls them.
 const store = vi.hoisted(() => ({
@@ -21,7 +22,7 @@ vi.mock("@/store", () => ({ useStore: { getState: () => store } }));
 
 // What the checkpoint commands answer in these tests.
 const checkpoints = vi.hoisted(() => ({
-  summary: { changed: [] as string[], created: [] as string[], deleted: [] as string[], moved: [] as [string, string][], yours: [] as string[] },
+  summary: { changed: [], created: [], deleted: [], moved: [], yours: [] } as CheckpointSummary,
   outcome: { restored: [] as string[], skipped: [] as [string, string][] },
 }));
 // Saved chats live in Glade's app data; here, in memory.
@@ -434,6 +435,19 @@ describe("turn checkpoints", () => {
     vi.mocked(invoke).mockClear();
     await useAssistant.getState().send("notes", "And another", []);
     expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "checkpoint_create")).toBe(false);
+  });
+
+  it.each([
+    { retitled: [{ path: "plan.md", from: "Plan", to: "New plan", edited: false }] },
+    { relinked: ["plan.md"] },
+  ])("keeps the summary and Undo when the only changes are $retitled $relinked", async (changes) => {
+    checkpoints.summary = { changed: [], created: [], deleted: [], moved: [], yours: [], ...changes };
+    await useAssistant.getState().send("notes", "Change the title", []);
+    const message = useAssistant.getState().chats.notes.messages[1];
+    expect(message.checkpoint).toMatchObject({ id: "cp1", summary: changes });
+    vi.mocked(invoke).mockClear();
+    await useAssistant.getState().toggleEdits("notes", message.id);
+    expect(invoke).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: true });
   });
 
   it("undoes and redoes the whole turn, saving open notes first and listing what it left alone", async () => {

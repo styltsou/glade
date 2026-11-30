@@ -16,6 +16,8 @@ export interface NamedNote { path: string | null; name: string }
 export interface FriendlyLine {
   kind: "read" | "edit" | "create" | "delete" | "move" | "rename" | "retitle" | "links" | "search" | "work" | "fetch";
   lead: string;
+  /** Previous title, shown as plain history before the current note link. */
+  from?: string;
   notes: NamedNote[];
   tail?: string;
   /** The rest beyond the notes listed. */
@@ -86,7 +88,7 @@ export function lineText(line: FriendlyLine): string {
   const list = names.length + (line.more ?? 0) > 1
     ? `${names.slice(0, -1).join(", ")}${line.more ? `, ${names[names.length - 1]} and ${line.more} more` : ` and ${names[names.length - 1]}`}`
     : names[0] ?? "";
-  return [line.lead, list, line.tail].filter(Boolean).join(" ");
+  return [line.lead, line.from && `${line.from} →`, list, line.tail].filter(Boolean).join(" ");
 }
 
 /**
@@ -98,7 +100,7 @@ export function describeChanges(summary: CheckpointSummary, titleOf: TitleOf, un
   const name = (path: string): NamedNote => ({ path, name: titleOf(path) || stem(path) });
   const gone = (path: string): NamedNote => ({ path: null, name: stem(path) });
   const lines: FriendlyLine[] = [];
-  for (const r of summary.retitled ?? []) lines.push({ kind: "retitle", lead: "Retitled", notes: [{ path: r.path, name: r.from }], tail: `→ ${r.to}${r.edited ? " and edited it" : ""}` });
+  for (const r of summary.retitled ?? []) lines.push({ kind: "retitle", lead: "Retitled", from: r.from, notes: [{ path: r.path, name: r.to }], ...(r.edited ? { tail: "and edited it" } : {}) });
   for (const path of summary.changed) lines.push({ kind: "edit", lead: "Edited", notes: [name(path)] });
   for (const path of summary.created) lines.push({ kind: "create", lead: "Created", notes: [undone ? gone(path) : name(path)] });
   for (const [from, to] of summary.moved) {
