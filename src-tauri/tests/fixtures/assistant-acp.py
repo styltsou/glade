@@ -18,8 +18,20 @@ def update(kind, text, session="fixture"):
 pending = None
 mode_switched = False
 modes = {}
+configs = {}
 sessions = 0
 scenario = ""
+
+def config_options(session):
+    model, effort = configs.get(session, ("standard", "medium"))
+    efforts = ["low", "medium"] if model == "light" else ["medium", "high"]
+    return [
+        {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": model,
+         "options": [{"value": "standard", "name": "Standard"}, {"value": "light", "name": "Light"}]},
+        {"id": "effort", "name": "Reasoning", "category": "thought_level", "type": "select", "currentValue": effort,
+         "options": [{"value": value, "name": value.title()} for value in efforts]},
+    ]
+
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
@@ -29,7 +41,8 @@ for line in sys.stdin:
         send({"id": request_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
     elif method == "session/new":
         sessions += 1
-        send({"id": request_id, "result": {"sessionId": f"fixture-{sessions}", "modes": {
+        session = f"fixture-{sessions}"
+        send({"id": request_id, "result": {"sessionId": session, "configOptions": config_options(session), "modes": {
             "currentModeId": "read-only", "availableModes": [
                 {"id": "read-only", "name": "Read only"},
                 {"id": "write", "name": "Write", "description": "Edit files"}]
@@ -39,10 +52,27 @@ for line in sys.stdin:
         mode_switched = True
         modes[request["params"]["sessionId"]] = request["params"]["modeId"]
         send({"id": request_id, "result": {}})
+    elif method == "session/set_config_option":
+        session = request["params"]["sessionId"]
+        key, value = request["params"]["configId"], request["params"]["value"]
+        model, effort = configs.get(session, ("standard", "medium"))
+        if key == "model" and value in ("standard", "light"):
+            model, effort = value, "medium"
+        elif key == "effort" and value in (["low", "medium"] if model == "light" else ["medium", "high"]):
+            effort = value
+        else:
+            send({"id": request_id, "error": {"code": -32602, "message": "Invalid option"}})
+            continue
+        configs[session] = (model, effort)
+        send({"id": request_id, "result": {"configOptions": config_options(session)}})
     elif method == "session/prompt":
         pending = request_id
         scenario = request["params"]["prompt"][0]["text"]
         session = request["params"]["sessionId"]
+        if scenario.startswith("config:"):
+            update("agent_message_chunk", ":".join(configs.get(session, ("standard", "medium"))), session)
+            send({"id": pending, "result": {"stopReason": "end_turn"}})
+            continue
         if scenario.startswith("mode:"):
             update("agent_message_chunk", "mode:" + modes.get(session, "read-only"), session)
             send({"id": pending, "result": {"stopReason": "end_turn"}})

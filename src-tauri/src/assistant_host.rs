@@ -46,6 +46,7 @@ pub type Modes = Arc<Mutex<Option<serde_json::Value>>>;
 enum Command {
     Turn(Turn),
     Forget(String),
+    Configure { id: String, value: String, reply: oneshot::Sender<Result<serde_json::Value, String>> },
 }
 
 /// What a host was started with; a change in settings starts a new one.
@@ -158,11 +159,15 @@ struct Host {
     alive: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
     modes: Modes,
+    options: Modes,
 }
 
 /// One warm agent per window.
 #[derive(Default)]
-pub struct AgentHosts(Mutex<HashMap<String, Host>>);
+pub struct AgentHosts(
+    Mutex<HashMap<String, Host>>,
+    Mutex<HashMap<(String, &'static str), Arc<Mutex<Vec<(String, String)>>>>>,
+);
 
 impl AgentHosts {
     /// Starts the window's agent unless the same one is already running. Returns whether it is ready.
@@ -174,7 +179,9 @@ impl AgentHosts {
             }
         }
         // Dropping the old sender ends that host once its running turns finish.
-        hosts.insert(window.to_owned(), start(key)?);
+        let choices = self.1.lock().map_err(|_| "Assistant state is unavailable")?
+            .entry((window.to_owned(), key.provider.id())).or_default().clone();
+        hosts.insert(window.to_owned(), start(key, choices)?);
         Ok(false)
     }
 
@@ -209,17 +216,35 @@ impl AgentHosts {
         modes
     }
 
+    pub fn options(&self, window: &str) -> Option<serde_json::Value> {
+        let hosts = self.0.lock().ok()?;
+        let host = hosts.get(window)?;
+        let options = host.options.lock().ok()?.clone();
+        options
+    }
+
+    pub async fn configure(&self, window: &str, id: String, value: String) -> Result<serde_json::Value, String> {
+        let (reply, answer) = oneshot::channel();
+        {
+            let hosts = self.0.lock().map_err(|_| "Assistant state is unavailable")?;
+            let host = hosts.get(window).ok_or("The agent is not ready yet")?;
+            host.commands.send(Command::Configure { id, value, reply }).map_err(|_| "The assistant stopped unexpectedly")?;
+        }
+        answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
+    }
+
     fn provider(&self, window: &str) -> Option<Provider> {
         self.0.lock().ok()?.get(window).map(|h| h.key.provider)
     }
 }
 
-fn start(key: HostKey) -> Result<Host, String> {
+fn start(key: HostKey, preferred: Arc<Mutex<Vec<(String, String)>>>) -> Result<Host, String> {
     let (commands, receiver) = mpsc::unbounded_channel();
     let alive = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
     let modes: Modes = Arc::default();
-    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone(), modes: modes.clone() };
+    let options: Modes = Arc::default();
+    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone(), modes: modes.clone(), options: options.clone() };
     std::thread::Builder::new()
         .name("glade-agent".into())
         .spawn(move || {
@@ -231,7 +256,7 @@ fn start(key: HostKey) -> Result<Host, String> {
                 }
             };
             let mut receiver = receiver;
-            let error = runtime.block_on(tokio::task::LocalSet::new().run_until(serve(key, &mut receiver, ready, modes))).err();
+            let error = runtime.block_on(tokio::task::LocalSet::new().run_until(serve(key, &mut receiver, ready, modes, options, preferred))).err();
             alive.store(false, Ordering::Relaxed);
             // Turns that never reached the agent learn why.
             receiver.close();
@@ -247,7 +272,23 @@ fn start(key: HostKey) -> Result<Host, String> {
 
 type Sinks = Arc<Mutex<HashMap<String, (Emit, Arc<AtomicUsize>)>>>;
 
-async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>, offered: Modes) -> Result<(), String> {
+/// Only expose the agent's model and reasoning selectors; unsupported choices remain untouched.
+fn picker_options(options: &[SessionConfigOption]) -> serde_json::Value {
+    let options = serde_json::to_value(options).unwrap_or_default();
+    serde_json::Value::Array(options.as_array().into_iter().flatten().filter(|o| {
+        o["type"] == "select" && matches!(o["category"].as_str(), Some("model" | "thought_level"))
+    }).cloned().collect())
+}
+
+fn selected_options(options: &[SessionConfigOption]) -> Vec<(String, String)> {
+    let mut choices: Vec<_> = picker_options(options).as_array().into_iter().flatten().filter_map(|o| {
+        Some((o["category"] != "model", o["id"].as_str()?.to_owned(), o["currentValue"].as_str()?.to_owned()))
+    }).collect();
+    choices.sort_by_key(|(later, _, _)| *later);
+    choices.into_iter().map(|(_, id, value)| (id, value)).collect()
+}
+
+async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>, offered: Modes, options: Modes, remembered: Arc<Mutex<Vec<(String, String)>>>) -> Result<(), String> {
     let HostKey { provider, entry, model, folder, file } = key;
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
@@ -394,16 +435,26 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                                 *offered = Some(serde_json::json!({ "current": shown, "available": available }));
                             }
                         }
-                        Ok::<(SessionId, Option<String>), agent_client_protocol::Error>((session.session_id, current))
+                        Ok::<(SessionId, Option<String>, Vec<SessionConfigOption>), agent_client_protocol::Error>((session.session_id, current, session.config_options.unwrap_or_default()))
                     }
                 }
             };
             // A session is opened ahead of time, so the first message does not wait for it.
             let mut spare = Some(open().await?);
+            let mut preferred = remembered.lock().map(|choices| choices.clone()).unwrap_or_default();
+            if let Some((session, _, initial)) = &mut spare {
+                for (id, value) in &preferred {
+                    if selected_options(initial).iter().any(|(current_id, current)| current_id == id && current == value) { continue; }
+                    *initial = cx.send_request(SetSessionConfigOptionRequest::new(session.clone(), id.clone(), SessionConfigOptionValue::value_id(value.clone())))
+                        .block_task().await?.config_options;
+                }
+                if let Ok(mut shared) = options.lock() { *shared = Some(picker_options(initial)); }
+            }
             ready.store(true, Ordering::Relaxed);
             let mut sessions: HashMap<String, SessionId> = HashMap::new();
             // Each session's mode, so a turn switches only when the user chose another one.
             let mut session_modes: HashMap<String, Option<String>> = HashMap::new();
+            let mut session_options: HashMap<String, Vec<SessionConfigOption>> = HashMap::new();
             let running = Arc::new(AtomicUsize::new(0));
             loop {
                 let command = tokio::select! {
@@ -416,15 +467,50 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                         sessions.remove(&conversation);
                         continue;
                     }
+                    Command::Configure { id, value, reply } => {
+                        if running.load(Ordering::Relaxed) != 0 {
+                            let _ = reply.send(Err("Wait for the current response to finish before changing the model.".into()));
+                            continue;
+                        }
+                        if spare.is_none() { spare = open().await.ok(); }
+                        let Some((session, _, config)) = spare.as_mut() else {
+                            let _ = reply.send(Err("The agent could not open a session.".into()));
+                            continue;
+                        };
+                        // Reject values not advertised by the agent, including grouped selections.
+                        let advertised = picker_options(config);
+                        let valid = advertised.as_array().into_iter().flatten().any(|option| {
+                            option["id"] == id && option["options"].as_array().into_iter().flatten().any(|item| {
+                                item["value"] == value || item["options"].as_array().into_iter().flatten().any(|nested| nested["value"] == value)
+                            })
+                        });
+                        if !valid {
+                            let _ = reply.send(Err("That option is no longer offered by the agent.".into()));
+                            continue;
+                        }
+                        let result = cx.send_request(SetSessionConfigOptionRequest::new(session.clone(), id.clone(), SessionConfigOptionValue::value_id(value.clone()))).block_task().await;
+                        match result {
+                            Ok(result) => {
+                                *config = result.config_options;
+                                preferred = selected_options(config);
+                                if let Ok(mut saved) = remembered.lock() { *saved = preferred.clone(); }
+                                let shown = picker_options(config);
+                                if let Ok(mut shared) = options.lock() { *shared = Some(shown.clone()); }
+                                let _ = reply.send(Ok(shown));
+                            }
+                            Err(error) => { let _ = reply.send(Err(format!("Could not change the agent option: {error}"))); }
+                        }
+                        continue;
+                    }
                     Command::Turn(turn) => turn,
                 };
                 let known = sessions.get(&turn.conversation).cloned();
                 let session = match known.clone() {
                     Some(session) => session,
                     None => match spare.take() {
-                        Some((session, current)) => { session_modes.insert(session.0.to_string(), current); session }
+                        Some((session, current, config)) => { session_modes.insert(session.0.to_string(), current); session_options.insert(session.0.to_string(), config); session }
                         None => match open().await {
-                            Ok((session, current)) => { session_modes.insert(session.0.to_string(), current); session }
+                            Ok((session, current, config)) => { session_modes.insert(session.0.to_string(), current); session_options.insert(session.0.to_string(), config); session }
                             Err(_) => {
                                 let _ = turn.reply.send(Err(format!("{} could not open a session. Try again.", provider.name())));
                                 continue;
@@ -433,6 +519,20 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                     },
                 };
                 sessions.insert(turn.conversation.clone(), session.clone());
+                let mut config = session_options.get(session.0.as_ref()).cloned().unwrap_or_default();
+                let mut config_error = None;
+                for (id, value) in &preferred {
+                    if selected_options(&config).iter().any(|(current_id, current)| current_id == id && current == value) { continue; }
+                    match cx.send_request(SetSessionConfigOptionRequest::new(session.clone(), id.clone(), SessionConfigOptionValue::value_id(value.clone()))).block_task().await {
+                        Ok(result) => config = result.config_options,
+                        Err(error) => { config_error = Some(error.to_string()); break; }
+                    }
+                }
+                session_options.insert(session.0.to_string(), config);
+                if let Some(error) = config_error {
+                    let _ = turn.reply.send(Err(format!("Could not apply the selected agent options: {error}")));
+                    continue;
+                }
                 // The mode the user picked, if the agent offers it and the session isn't in it yet.
                 if let Some(wanted) = turn.mode.clone() {
                     let offers = offered.lock().ok().and_then(|o| o.clone()).is_some_and(|o| o["available"].as_array().is_some_and(|all| all.iter().any(|m| m["id"] == wanted.as_str())));

@@ -136,6 +136,8 @@ pub fn run() {
             assistant::assistant_permission,
             assistant::assistant_fs_reply,
             assistant::assistant_modes,
+            assistant::assistant_session_options,
+            assistant::assistant_set_session_option,
             initialize_app,
             list_vault,
             read_note,

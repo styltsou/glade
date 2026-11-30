@@ -368,6 +368,21 @@ pub fn assistant_modes(window: tauri::Window, hosts: tauri::State<'_, AgentHosts
     hosts.modes(window.label())
 }
 
+/// Model and reasoning selectors advertised by the agent for its session.
+#[tauri::command]
+pub fn assistant_session_options(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Option<serde_json::Value> {
+    hosts.options(window.label())
+}
+
+/// Change an advertised option on a ready session, and use it for subsequent turns.
+#[tauri::command]
+pub async fn assistant_set_session_option(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, id: String, value: String) -> Result<serde_json::Value, String> {
+    if id.is_empty() || id.len() > 128 || value.is_empty() || value.len() > 256 {
+        return Err("Invalid agent option.".into());
+    }
+    hosts.configure(window.label(), id, value).await
+}
+
 /// The file a single-file window shows, which the agent may read and write through Glade.
 fn open_file(window: &tauri::Window) -> Option<PathBuf> {
     match window.state::<Workspaces>().target(window.label())? {
@@ -1162,6 +1177,42 @@ mod tests {
         assert_eq!(text.lock().unwrap().as_str(), "outside:refused");
         assert_eq!(std::fs::read_to_string(notes.join("new/copy.md")).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nunsaved\n");
         assert!(!outer.path().join("escape.md").exists());
+    }
+
+    #[test]
+    fn model_and_effort_choices_follow_sessions_and_update_dependent_options() {
+        let (_parent, _directory, script) = fixture_directory();
+        let hosts = AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        hosts.warm("window", key.clone()).unwrap();
+        let started = std::time::Instant::now();
+        while hosts.options("window").is_none() && started.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
+        assert_eq!(hosts.options("window").unwrap()[0]["currentValue"], "standard");
+        let options = runtime.block_on(hosts.configure("window", "model".into(), "light".into())).unwrap();
+        assert_eq!(options[0]["currentValue"], "light");
+        assert_eq!(options[1]["options"][0]["value"], "low");
+        assert!(runtime.block_on(hosts.configure("window", "effort".into(), "high".into())).is_err());
+        runtime.block_on(hosts.configure("window", "effort".into(), "low".into())).unwrap();
+        let turn = |conversation: &str| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let sink = text.clone();
+            let emit: assistant_host::Emit = Arc::new(move |event| { if event.kind == "text" { sink.lock().unwrap().push_str(&event.text); } Ok(()) });
+            let (_stop, receiver) = watch::channel(false);
+            hosts.send("window", key.clone(), assistant_host::Turn { conversation: conversation.into(), full: "config:".into(), next: "config:".into(), emit, stop: receiver, reply, mode: None }).unwrap();
+            runtime.block_on(answer).unwrap().unwrap();
+            let answer = text.lock().unwrap().clone();
+            answer
+        };
+        assert_eq!(turn("first"), "light:low");
+        assert_eq!(turn("second"), "light:low");
+        runtime.block_on(hosts.configure("window", "model".into(), "standard".into())).unwrap();
+        assert_eq!(turn("first"), "standard:medium");
+        runtime.block_on(hosts.configure("window", "model".into(), "light".into())).unwrap();
+        runtime.block_on(hosts.configure("window", "effort".into(), "low".into())).unwrap();
+        hosts.stop_window("window");
+        assert_eq!(turn("after-restart"), "light:low");
     }
 
     /// The mode picker: the agent's own modes are listed once a session is open, and a turn

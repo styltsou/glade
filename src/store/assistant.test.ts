@@ -152,6 +152,9 @@ it("saves open notes before the agent runs, so it reads what the user sees", asy
 
 it("supports related notes in a single-file window without claiming turn-wide Undo", async () => {
   expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("Your working directory is the user's notes folder");
+  expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("only access files outside it when the user explicitly asks");
+  expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("An explicit request to read or change a named outside file is such a request");
+  expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("even when no notes are attached");
   expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("A single file is open, not a folder: /elsewhere/todo.md");
   expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("find and read related notes when the user asks");
   expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("may change other files when requested and permitted");

@@ -5,7 +5,7 @@ import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, Pen
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth } from "@/store/assistant";
 import { useStore } from "@/store";
-import { assistantEditorFor, assistantModes, currentAssistantEditor, whenAssistantReady, type AgentModes, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
+import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -44,10 +44,24 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   // The agent's own modes, known once it has opened a session; the choice is kept per agent.
   const [agentModes, setAgentModes] = useState<AgentModes | null>(null);
+  const [agentOptions, setAgentOptions] = useState<AgentOption[]>([]);
+  const [settingOption, setSettingOption] = useState(false);
+  const optionRequest = useRef(0);
   const chosenMode = useAssistant((s) => (status ? s.modes[status.agent] : undefined));
   // Another agent has other modes: ask again (they arrive once its session is open).
-  useEffect(() => { useAssistant.getState().setAgent(status?.agent ?? null); if (status) loadModes(); else setAgentModes(null); }, [status?.agent]);
-  const loadModes = () => void assistantModes().then((modes) => { if (alive.current) setAgentModes(modes); }).catch(() => {});
+  useEffect(() => { optionRequest.current++; useAssistant.getState().setAgent(status?.agent ?? null); setAgentOptions([]); setSettingOption(false); if (status) loadModes(); else setAgentModes(null); }, [status?.agent]);
+  const loadModes = () => {
+    const request = optionRequest.current;
+    void assistantModes().then((modes) => { if (alive.current && request === optionRequest.current) setAgentModes(modes); }).catch(() => {});
+    void assistantSessionOptions().then((options) => { if (alive.current && request === optionRequest.current) setAgentOptions(options ?? []); }).catch(() => {});
+  };
+  async function chooseOption(id: string, value: string) {
+    const request = ++optionRequest.current;
+    setSettingOption(true);
+    try { const options = await setAssistantSessionOption(id, value); if (alive.current && request === optionRequest.current) setAgentOptions(options); }
+    catch (cause) { if (alive.current && request === optionRequest.current) setError(String(cause)); }
+    finally { if (alive.current && request === optionRequest.current) setSettingOption(false); }
+  }
   const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   const [chatsOpen, setChatsOpen] = useState(false);
@@ -128,7 +142,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   /** `preset` sends a ready-made message (a starter) and leaves any draft in the box alone. */
   async function send(preset?: string) {
     const text = preset ?? prompt;
-    if (!text.trim() || run || preparing) return;
+    if (!text.trim() || run || preparing || settingOption) return;
     setPreparing(true);
     setError("");
     try {
@@ -249,7 +263,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             }
             if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
           }} />
-          <div className="flex items-center gap-1.5 px-2.5 pb-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
             <DropdownMenu><DropdownMenuTrigger asChild><button type="button" className="assistant-icon" aria-label="Add attachments"><Plus className="size-4" /></button></DropdownMenuTrigger><DropdownMenuContent side="top" align="start" data-assistant><DropdownMenuItem onSelect={() => void attachFiles()}><Paperclip className="size-3.5" />Attach files…</DropdownMenuItem>{activeNote && !includeNote && <DropdownMenuItem onSelect={() => setIncludeNote(true)}><FileText className="size-3.5" />Add current note</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
             <DropdownMenu onOpenChange={(open) => { if (open) void loadAgents(); }}>
               <DropdownMenuTrigger asChild><button type="button" className="assistant-agent-button" aria-label="Select agent">{status ? AGENT_NAMES[status.agent] : "Agent"}<ChevronDown className="size-3.5 opacity-60" /></button></DropdownMenuTrigger>
@@ -265,6 +279,20 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 <DropdownMenuItem className="gap-2.5 px-2.5 py-2" onSelect={openAISettings}><Settings2 className="size-4" />Configure agents…</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {agentOptions.map((option) => {
+              const values = option.options.flatMap((value) => "options" in value ? value.options : [value]);
+              const current = values.find((value) => value.value === option.currentValue);
+              return <DropdownMenu key={option.id}>
+                <Tip label={option.name}><DropdownMenuTrigger asChild><button type="button" className="assistant-agent-button max-w-44" aria-label={option.name} disabled={!!run || settingOption}><span className="truncate">{current?.name ?? option.name}</span><ChevronDown className="size-3.5 shrink-0 opacity-60" /></button></DropdownMenuTrigger></Tip>
+                <DropdownMenuContent side="top" align="start" collisionPadding={8} className="max-h-72 min-w-56 max-w-80 overflow-y-auto p-1.5" data-assistant>
+                  <DropdownMenuLabel className="text-xs">{option.name}</DropdownMenuLabel>
+                  {values.map((value) => <DropdownMenuItem key={value.value} className="items-start gap-2.5 px-2.5 py-2" onSelect={() => void chooseOption(option.id, value.value)}>
+                    <Check className={`mt-0.5 size-3.5 shrink-0 ${value.value === option.currentValue ? "" : "invisible"}`} />
+                    <span className="min-w-0"><span className="block">{value.name}</span>{value.description && <span className="block text-xs text-muted-foreground">{value.description}</span>}</span>
+                  </DropdownMenuItem>)}
+                </DropdownMenuContent>
+              </DropdownMenu>;
+            })}
             {status && agentModes && agentModes.available.length > 1 && (() => {
               const current = chosenMode ?? agentModes.current;
               const modes = agentModes.available.map((mode) => describeMode(status.agent, mode));
@@ -285,7 +313,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
               );
             })()}
             <span className="flex-1" />
-            {run ? <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button> : <Button type="submit" className="assistant-send" size="icon-sm" aria-label="Send message" disabled={!prompt.trim() || preparing || status?.available === false}><ArrowUp className="size-4" /></Button>}
+            {run ? <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button> : <Button type="submit" className="assistant-send" size="icon-sm" aria-label="Send message" disabled={!prompt.trim() || preparing || settingOption || status?.available === false}><ArrowUp className="size-4" /></Button>}
           </div>
         </div>
         </div>

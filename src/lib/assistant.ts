@@ -177,6 +177,20 @@ export async function assistantModes(): Promise<AgentModes | null> {
   return (await invoke<AgentModes | null>("assistant_modes")) ?? null;
 }
 
+export interface AgentOptionValue { value: string; name: string; description?: string | null }
+export interface AgentOption {
+  id: string; name: string; category: "model" | "thought_level"; type: "select";
+  currentValue: string; options: (AgentOptionValue | { group: string; name: string; options: AgentOptionValue[] })[];
+}
+
+export function assistantSessionOptions(): Promise<AgentOption[] | null> {
+  return invoke("assistant_session_options");
+}
+
+export function setAssistantSessionOption(id: string, value: string): Promise<AgentOption[]> {
+  return invoke("assistant_set_session_option", { id, value });
+}
+
 /** Starts the agent ahead of the first message. */
 export function warmAssistant(): Promise<boolean> {
   return invoke<boolean>("assistant_warm");

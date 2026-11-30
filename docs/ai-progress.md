@@ -50,11 +50,16 @@ This is the implementation checklist and handoff record for Glade's AI features.
 These checkboxes describe source code present now, not an installed desktop release or live verification of every agent.
 
 - [x] Single-file chat explains that agent-native tools may access other files according to their permissions and that turn-wide Undo requires opening a folder. The agent is instructed to find and read related notes and make requested changes where permitted; Glade client `fs/*` operations remain restricted to the open file.
+- [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Choices follow conversations and survive a warm-host restart within the window, but are not saved across app restarts. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
 
 ## Latest verification — 2026-11-30
 
 | Check | Result |
 | --- | --- |
+| Model picker and note discovery (2026-11-30), Linux, Codex GPT-6-Luna / medium | **Partial live pass:** chose model and effort in the composer; searched an unattached 20-note scratch folder, answered with three correct sources, and opened a cited note. A search did not report a matching sibling outside the root; an explicitly named sibling was read and quoted after the prompt was corrected. All 20 Markdown hashes stayed unchanged. Scope is an instruction, not a sandbox. Other providers and platforms unrun for the picker and discovery. |
+| Model picker and note discovery (2026-11-30): full frontend suite | **864 passed**, 83 files. |
+| Model picker and note discovery (2026-11-30): full Rust library suite | **154 passed**, 7 opt-in live/benchmark tests ignored. |
+| Model picker and note discovery (2026-11-30): TypeScript | **Passed** (`bun x tsc --noEmit`). |
 | Zed route 6 fixes (2026-11-30): full frontend suite (`bun run test --maxWorkers=2`) | **853 passed**; 79 files |
 | Zed route 6 fixes (2026-11-30): full Rust library suite (`cargo test -j 3 --lib`) | **152 passed**, 7 opt-in live/benchmark tests ignored |
 | Zed route 6 fixes (2026-11-30): TypeScript (`bun x tsc --noEmit`) | **Passed** |
@@ -118,7 +123,8 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [ ] Investigate the single-file editor remaining on Loading in one reused isolated session; a fresh isolated session loaded normally.
 - [ ] Live end-to-end checks for Claude Code and Gemini CLI.
 - [ ] Equivalent sandbox support and validation for platforms beyond Linux.
-- [ ] Tool-based note discovery (`list_folder`, `search_notes`, `read_note`) instead of attached snapshots only.
+- [ ] Check native-tool note discovery and model/effort selectors with Claude Code and Gemini CLI; OpenCode's current quota was unavailable. The user chose existing agent search tools rather than adding separate Glade search tools.
+- [ ] Persist per-agent model and effort selections across app restarts, and verify agents that do not advertise ACP model/thinking selectors; the current picker depends on the agent's advertised options.
 - [ ] Properties and tags as chat actions. (Creating notes and folders is done, through `<glade-create>` blocks rather than tools.)
 - [ ] Live desktop check of creating notes and folders with each agent, including Undo/Redo and a note opened before Undo.
 - [ ] Live desktop check of the approval card and of a rename made in a terminal while the note is open with unsaved text.
@@ -130,6 +136,12 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-11-30 — Model choices and finding notes
+
+- **Implemented:** composer selectors use each agent's ACP model and thought-level options, reapply choices to conversations and after a host restart within the window, and refresh dependent options. Citations to known notes in the current root open them. The folder prompt asks the agent to search and read the root without requiring attachments, and allows explicitly requested outside access subject to native permissions. Outside changes are not covered by folder Undo.
+- **Live:** in a private Xvfb scratch window, Codex GPT-6-Luna with medium effort initially claimed it needed attachments. After correcting the prompt, it searched and read three notes, correctly answered and cited them, and a citation opened its note. A green-lantern search returned no in-root match without reporting the outside sibling. The first explicit outside-read request was incorrectly refused; after clarifying the instruction, a fresh request read and quoted the named sibling. All 20 scratch Markdown notes matched their pre-check hashes. These are examples, not proof of a hard boundary; no OpenCode quota was used.
+- **Automated:** the fake ACP agent checks model selection, dependent effort options, invalid values, conversation reuse and host restart; frontend regressions cover the discovery instructions and safe clickable citations. Other agents' selectors and discovery remain live-unverified. Windows/macOS were unavailable. Model/effort choices currently reset when the app restarts.
 
 ### 2026-11-30 — Single-file second-brain decision
 
