@@ -1,5 +1,7 @@
 mod commands;
 mod assistant;
+#[cfg(test)]
+mod assistant_live;
 mod assistant_agents;
 mod assistant_auth;
 mod assistant_chats;

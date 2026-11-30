@@ -27,6 +27,19 @@ describe("plain wording for agent activity", () => {
     expect(say({ id: "9", kind: "delete", status: "pending", locations: ["/notes/a.md", "/notes/b.md"] })).toBe("Deleting a and b");
   });
 
+  it("words Codex patch deletions as deletions, while empty replacements remain edits", () => {
+    const say = (diffs: NonNullable<Parameters<typeof describeTool>[0]["diffs"]>) => lineText(describeTool({
+      id: "codex-patch", title: "Editing files", kind: "edit", status: "in_progress", diffs,
+    }, root, titleOf)!);
+    expect(say([{ path: "/notes/roadmap.md", old: "# Roadmap", new: "", deleted: true }])).toBe("Deleting 2027 Roadmap");
+    expect(say([{ path: "/notes/roadmap.md", old: "# Roadmap", new: "" }])).toBe("Editing 2027 Roadmap");
+    expect(say([{ path: "/notes/roadmap.md", deleted: true, large: true }])).toBe("Deleting 2027 Roadmap");
+    expect(say([
+      { path: "/notes/roadmap.md", old: "# Roadmap", new: "", deleted: true },
+      { path: "/notes/index.md", old: "a", new: "b" },
+    ])).toBe("Editing 2027 Roadmap and Index");
+  });
+
   it("summarises a turn from its checkpoint, the way the reader cares about", () => {
     const lines = describeChanges({
       changed: ["index.md"], created: ["ideas/launch.md"], deleted: ["old/first.md"],

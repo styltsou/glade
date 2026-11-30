@@ -1,6 +1,6 @@
 # Planned: agents work with their own tools (the Zed route)
 
-**Status: steps 1–5 implemented (2026-11-30, not checked live with a real agent); step 6 (live checks on each platform) remains.** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
+**Status: steps 1–5 implemented (2026-11-30); step 6 has partial Linux ACP-host checks. Native desktop checks and other platforms remain. Codex in-folder move/delete approvals failed the intended policy (see the progress record).** Decided on 2026-11-29. The implemented design is in [ai-assistance-acp.md](ai-assistance-acp.md) and [ai-progress.md](../ai-progress.md).
 
 ## Start here (for coding agents)
 

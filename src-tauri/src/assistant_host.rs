@@ -390,7 +390,9 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                         if let Some(modes) = &session.modes {
                             let available: Vec<serde_json::Value> = modes.available_modes.iter().map(|m| serde_json::json!({ "id": m.id.0.to_string(), "name": m.name, "description": m.description })).collect();
                             if let Ok(mut offered) = offered.lock() {
-                                *offered = Some(serde_json::json!({ "current": current, "available": available }));
+                                // Opening a spare must not replace the active conversation's mode.
+                                let shown = offered.as_ref().map(|o| o["current"].clone()).unwrap_or_else(|| serde_json::json!(current));
+                                *offered = Some(serde_json::json!({ "current": shown, "available": available }));
                             }
                         }
                         Ok::<(SessionId, Option<String>), agent_client_protocol::Error>((session.session_id, current))
@@ -440,9 +442,12 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                         && cx.send_request(SetSessionModeRequest::new(session.clone(), wanted.clone())).block_task().await.is_ok()
                     {
                         session_modes.insert(session.0.to_string(), Some(wanted.clone()));
-                        if let Ok(mut offered) = offered.lock() {
-                            if let Some(offered) = offered.as_mut() { offered["current"] = wanted.into(); }
-                        }
+                    }
+                }
+                // This also handles returning to an existing session without choosing a new mode.
+                if let Ok(mut offered) = offered.lock() {
+                    if let Some(offered) = offered.as_mut() {
+                        offered["current"] = session_modes.get(session.0.as_ref()).cloned().flatten().into();
                     }
                 }
                 let text = if known.is_some() { turn.next } else { turn.full };

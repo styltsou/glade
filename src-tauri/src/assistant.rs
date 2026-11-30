@@ -698,11 +698,17 @@ pub(crate) fn tool_event(update: &serde_json::Value) -> Option<serde_json::Value
                     let old = item["oldText"].as_str();
                     let new = item["newText"].as_str().unwrap_or_default();
                     let small = old.map_or(0, str::len) <= MAX_DIFF_TEXT && new.len() <= MAX_DIFF_TEXT;
-                    diffs.push(if small {
+                    let mut diff = if small {
                         serde_json::json!({ "path": path, "old": old, "new": new })
                     } else {
                         serde_json::json!({ "path": path, "created": old.is_none(), "large": true })
-                    });
+                    };
+                    // Codex labels apply_patch deletions as edits; an empty replacement alone
+                    // could also mean truncating a file, so keep its explicit diff metadata.
+                    if item["_meta"]["kind"] == "delete" {
+                        diff["deleted"] = true.into();
+                    }
+                    diffs.push(diff);
                 }
                 Some("content") => {
                     if let Some(part) = item["content"]["text"].as_str() {
@@ -1106,6 +1112,22 @@ mod tests {
         assert_eq!(clip("ééé", 3), "é…");
     }
 
+    #[test]
+    fn codex_deletion_metadata_survives_without_guessing_from_empty_text() {
+        let call = serde_json::json!({
+            "toolCallId": "delete", "kind": "edit", "content": [
+                { "type": "diff", "path": "/notes/gone.md", "oldText": "# Gone", "newText": "", "_meta": { "kind": "delete" } },
+                { "type": "diff", "path": "/notes/empty.md", "oldText": "# Empty", "newText": "", "_meta": { "kind": "update" } },
+                { "type": "diff", "path": "/notes/big.md", "oldText": "x".repeat(MAX_DIFF_TEXT + 1), "newText": "", "_meta": { "kind": "delete" } }
+            ]
+        });
+        let tool = tool_event(&call).unwrap();
+        assert_eq!(tool["diffs"][0]["deleted"], true);
+        assert!(tool["diffs"][1].get("deleted").is_none());
+        assert_eq!(tool["diffs"][2]["deleted"], true);
+        assert_eq!(tool["diffs"][2]["large"], true);
+    }
+
     /// Reads and writes through Glade: an open editor's unsaved body comes back under the file's
     /// frontmatter, writes land on disk, and paths outside the folder are refused.
     #[test]
@@ -1161,6 +1183,11 @@ mod tests {
             let text = text.lock().unwrap().clone();
             text
         };
+        // The first chosen mode must survive opening the spare session. A second turn is a
+        // barrier: it cannot run until that background session has finished opening.
+        assert_eq!(turn("first", Some("write")), "mode:write");
+        assert_eq!(turn("first", None), "mode:write");
+        assert_eq!(hosts.modes("window").unwrap()["current"], "write");
         assert_eq!(turn("a", None), "mode:read-only");
         let modes = hosts.modes("window").unwrap();
         assert_eq!(modes["available"][1], serde_json::json!({ "id": "write", "name": "Write", "description": "Edit files" }));

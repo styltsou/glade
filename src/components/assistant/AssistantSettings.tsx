@@ -113,14 +113,16 @@ export function AssistantSettings() {
     </Section>
 
     <Section heading="Changes to files and folders">
-      {alwaysAllowed.length ? alwaysAllowed.map((kind) => (
+      <Row label="Agent permissions" hint="The agent's selected mode controls when it asks. Some modes allow commands, moves and deletions inside your notes folder without asking. Glade shows permission requests the agent sends." />
+    </Section>
+
+    {alwaysAllowed.length > 0 && <Section heading="Permissions for older chats">
+      {alwaysAllowed.map((kind) => (
         <Row key={kind} label={ALLOWED_LABELS[kind]} hint="Allowed in every chat without asking.">
           <Button variant="outline" size="sm" onClick={() => useAssistant.getState().revokeAlwaysAllowed(kind)}>Ask again</Button>
         </Row>
-      )) : (
-        <Row label="Asks first" hint="The assistant asks before it renames, moves or deletes files and folders. Text edits and title changes apply right away, with Undo." />
-      )}
-    </Section>
+      ))}
+    </Section>}
 
     <Section heading="Chat history">
       <Row label="Saved chats" hint={cleared ? "All chats were deleted." : "Kept on this device, per folder. Open them from the history button in the assistant."}>
@@ -148,6 +150,6 @@ export function AssistantSettings() {
     </Collapsible>
 
     {error && <p role="alert" className="mt-3 text-[12px] text-destructive whitespace-pre-wrap">{error}</p>}
-    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">The agent works in your open notes folder with its own tools: it reads notes there and edits them, and asks before running commands, using the web or touching anything outside the folder. What it reads is sent through the agent's own model service and account. It runs with a private home that holds only its sign-in, not your agent settings. Chats are saved on this device only.</p>
+    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">The agent works in your open notes folder with its own tools and permissions. What it reads is sent through the agent's own model service and account. It runs with a private home that holds only its sign-in, not your agent settings. Chats are saved on this device only.</p>
   </div>;
 }

@@ -103,7 +103,7 @@ export interface PermissionCard {
 }
 
 /** One file a tool call changed. `old` is null for a new file; `large` diffs carry no text. */
-export interface ToolDiff { path: string; old?: string | null; new?: string; created?: boolean; large?: boolean }
+export interface ToolDiff { path: string; old?: string | null; new?: string; created?: boolean; deleted?: boolean; large?: boolean }
 
 /** An ACP tool call, or a change to one: only the fields it carries are set. */
 export interface ToolUpdate {

@@ -65,7 +65,10 @@ export function describeTool(tool: ToolUpdate, root: string | null, titleOf: Tit
     case "read":
       return notes.length ? { kind: "read", lead: pick("Reading", "Read", "Couldn't read"), notes, more } : { kind: "read", lead: pick("Reading your notes", "Read your notes", "Couldn't read a note"), notes: [] };
     case "edit": {
-      const created = (tool.diffs ?? []).length > 0 && (tool.diffs ?? []).every((d) => d.old === null || d.created);
+      const diffs = tool.diffs ?? [];
+      const deleted = diffs.length > 0 && diffs.every((d) => d.deleted);
+      if (deleted) return { kind: "delete", lead: pick("Deleting", "Deleted", "Couldn't delete"), notes, more };
+      const created = diffs.length > 0 && diffs.every((d) => d.old === null || d.created);
       if (created) return { kind: "create", lead: pick("Creating", "Created", "Couldn't create"), notes, more };
       return notes.length ? { kind: "edit", lead: pick("Editing", "Edited", "Couldn't edit"), notes, more } : { kind: "edit", lead: pick("Editing a note", "Edited a note", "Couldn't edit a note"), notes: [] };
     }
