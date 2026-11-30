@@ -22,8 +22,9 @@ vi.mock("@/lib/graphLayoutRunner", () => ({ runGraphLayout: (_graph: unknown, in
 } }));
 vi.mock("sigma", () => ({ default: class {
   camera = { ratio: 0.5, getState: () => ({ x: 0.4, y: 0.6, ratio: 0.5, angle: 0 }), setState: vi.fn(), animate: vi.fn(), zoomIn: vi.fn(), zoomOut: vi.fn() };
-  constructor() { mocks.renderers.push(this); }
-  on() {}
+  options: any; handlers: Record<string, (...args: any[]) => void> = {};
+  constructor(_graph: unknown, _host: unknown, options: unknown) { this.options = options; mocks.renderers.push(this); }
+  on(name: string, handler: (...args: any[]) => void) { this.handlers[name] = handler; }
   refresh = vi.fn();
   kill = vi.fn();
   getCamera() { return this.camera; }
@@ -123,4 +124,15 @@ it("cancels the layout and releases the renderer on unmount, retaining the camer
   expect(renderer.kill).toHaveBeenCalledOnce();
   expect(session.camera).toEqual({ x: 0.4, y: 0.6, ratio: 0.5, angle: 0 });
   expect(session.bbox).toEqual({ x: [-1, 1], y: [-2, 2] });
+});
+
+
+it("highlights only node shapes without changing node size", async () => {
+  render(); await finish(0);
+  const renderer = mocks.renderers[0];
+  expect(renderer.options.settings.nodeLabelEvents).toEqual({ click: "separate" });
+  expect(renderer.handlers.clickNodeLabel).toBeDefined();
+  expect(renderer.handlers.enterNodeLabel).toBeUndefined();
+  act(() => renderer.handlers.enterNode({ node: "a.md" }));
+  expect(renderer.options.nodeReducer("a.md", session.graph.getNodeAttributes("a.md")).size).toBeUndefined();
 });

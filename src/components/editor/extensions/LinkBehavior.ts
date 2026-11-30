@@ -73,8 +73,9 @@ export const LinkBehavior = Extension.create({
               event.preventDefault();
               const modifier = event.metaKey || event.ctrlKey;
               // Plain clicks while editing just place the cursor.
-              if (editor.isEditable && !modifier) return true;
-              void openLink(href, modifier, paneNotePath(editor) ?? undefined);
+              if (editor.isEditable && !modifier && !event.altKey) return true;
+              const mode = event.altKey ? "side" : modifier ? "tab" : "active";
+              void openLink(href, modifier, paneNotePath(editor) ?? undefined, mode);
               return true;
             },
             auxclick(_view, event) {

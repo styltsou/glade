@@ -50,7 +50,7 @@ export async function resolveTypedHref(input: string, from: string | null): Prom
 }
 
 /** Follow a link from the active note. Never executes anything. */
-export async function openLink(href: string, modifier: boolean, fromPath?: string): Promise<void> {
+export async function openLink(href: string, modifier: boolean, fromPath?: string, mode: "active" | "tab" | "side" = "active"): Promise<void> {
   const store = useStore.getState();
   const from = fromPath ?? store.activeNote?.path;
   if (!from) return;
@@ -69,11 +69,13 @@ export async function openLink(href: string, modifier: boolean, fromPath?: strin
       break;
     }
     case "inside":
-      store.linkNavigate(info.rel!);
+      if (mode === "active") store.linkNavigate(info.rel!);
+      else void store.openNote(info.rel!, mode);
       break;
     case "outside":
       // Plain click: view it here as a loose file. Modifier: open its folder.
-      if (modifier) store.openPath(dirName(info.abs!));
+      if (mode !== "active") void store.openNote(info.abs!, mode);
+      else if (modifier) store.openPath(dirName(info.abs!));
       else store.linkNavigate(info.abs!);
       break;
     case "missing":

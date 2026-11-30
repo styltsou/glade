@@ -15,6 +15,7 @@ export interface VaultSlice {
   sidebarQuery: string;
   idToPath: Record<string, string>;
   noteCache: Record<string, NoteData>;
+  noteLoadErrors: Record<string, string>;
   noteScrollPositions: Record<string, number>;
 
   loadVault: (refresh?: boolean) => Promise<void>;
@@ -65,6 +66,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   sidebarQuery: "",
   idToPath: {},
   noteCache: {},
+  noteLoadErrors: {},
   noteScrollPositions: {},
 
   loadVault: async (refresh = false) => {
@@ -205,7 +207,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   },
 
   clearCache: () => {
-    set({ noteCache: {}, entries: [], isVaultLoaded: false });
+    set({ noteCache: {}, noteLoadErrors: {}, entries: [], isVaultLoaded: false });
   },
 
   goHome: () => {

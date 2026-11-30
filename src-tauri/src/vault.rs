@@ -10,6 +10,13 @@ use crate::types::{NoteCard, NoteMeta, TagCount, VaultEntry, PREVIEW_LENGTH};
 use crate::workspace_state;
 
 static VAULT_TREE_CACHE: RwLock<Option<(PathBuf, Vec<VaultEntry>)>> = RwLock::new(None);
+static CREATED_DIRS: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
+/// Keep folders created during this session visible until they contain notes.
+pub fn remember_created_dir(path: PathBuf) {
+    if let Ok(mut dirs) = CREATED_DIRS.write() { dirs.push(path); }
+}
+
 static TAGS_CACHE: RwLock<Option<(PathBuf, Vec<TagCount>)>> = RwLock::new(None);
 
 fn get_home_dir() -> Option<PathBuf> {
@@ -79,7 +86,7 @@ pub struct Scan {
     /// Markdown files, relative to the root, sorted.
     pub files: Vec<PathBuf>,
     /// Folders to show, relative to the root: those with markdown below them,
-    /// plus empty folders (so a freshly created folder doesn't vanish).
+    /// plus folders created in this session.
     pub dirs: Vec<PathBuf>,
 }
 
@@ -100,20 +107,13 @@ pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
         .build();
 
     let mut files: Vec<PathBuf> = Vec::new();
-    let mut all_dirs: HashSet<PathBuf> = HashSet::new();
-    let mut has_child: HashSet<PathBuf> = HashSet::new();
 
     for entry in walker.flatten() {
         let Ok(rel) = entry.path().strip_prefix(root) else { continue };
         if rel.as_os_str().is_empty() {
             continue;
         }
-        if let Some(parent) = rel.parent() {
-            has_child.insert(parent.to_path_buf());
-        }
-        if entry.file_type().map_or(false, |t| t.is_dir()) {
-            all_dirs.insert(rel.to_path_buf());
-        } else if is_markdown(rel) && files.len() < MAX_MARKDOWN_FILES {
+        if !entry.file_type().map_or(false, |t| t.is_dir()) && is_markdown(rel) && files.len() < MAX_MARKDOWN_FILES {
             files.push(rel.to_path_buf());
         }
     }
@@ -129,16 +129,16 @@ pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
             cur = d.parent();
         }
     }
-    for d in &all_dirs {
-        if !has_child.contains(d) {
-            // Empty folder: keep visible, along with its ancestors.
-            let mut cur = Some(d.as_path());
-            while let Some(a) = cur {
-                if a.as_os_str().is_empty() {
-                    break;
+    if let Ok(mut dirs) = CREATED_DIRS.write() {
+        dirs.retain(|path| path.is_dir());
+        for path in dirs.iter() {
+            if let Ok(d) = path.strip_prefix(root) {
+                let mut cur = Some(d);
+                while let Some(a) = cur {
+                    if a.as_os_str().is_empty() { break; }
+                    shown.insert(a.to_path_buf());
+                    cur = a.parent();
                 }
-                shown.insert(a.to_path_buf());
-                cur = a.parent();
             }
         }
     }
@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn tree_shows_only_folders_with_markdown_but_keeps_empty_folders() {
+    fn tree_shows_only_folders_with_markdown() {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         touch(r, "src/main.ts");
@@ -409,14 +409,24 @@ mod tests {
 
         let scan = scan_root(r).unwrap();
         assert_eq!(names(&scan.files), ["src/a/b/notes.md"]);
-        assert_eq!(names(&scan.dirs), ["fresh", "src", "src/a", "src/a/b"]);
+        assert_eq!(names(&scan.dirs), ["src", "src/a", "src/a/b"]);
 
         let tree = build_vault_tree_inner(r).unwrap();
         let top: Vec<_> = tree.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(top, ["fresh", "src"]);
-        let leaf = &tree[1].children[0].children[0].children[0];
+        assert_eq!(top, ["src"]);
+        let leaf = &tree[0].children[0].children[0].children[0];
         assert_eq!(leaf.path, "src/a/b/notes.md");
         assert!(!leaf.is_dir);
+    }
+
+    #[test]
+    fn created_folder_remains_visible_without_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("parent/new")).unwrap();
+        remember_created_dir(dir.path().join("parent/new"));
+        assert_eq!(names(&scan_root(dir.path()).unwrap().dirs), ["parent", "parent/new"]);
+        fs::remove_dir(dir.path().join("parent/new")).unwrap();
+        assert!(scan_root(dir.path()).unwrap().dirs.is_empty());
     }
 
     #[test]

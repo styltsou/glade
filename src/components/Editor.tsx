@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { NoteEditor } from "@/components/editor/NoteEditor";
+import { NoteLinkPreview } from "@/components/editor/NoteLinkPreview";
 import { NoteHeader } from "@/components/editor/NoteHeader";
 import { TableOfContents } from "@/components/editor/TableOfContents";
 import { ReferencesPanel, useNoteLinks } from "@/components/editor/ReferencesPanel";
@@ -51,16 +52,19 @@ export interface EditorProps {
   split: boolean;
 }
 
-export function Editor({ path, focused, onFocus, split }: EditorProps) {
+export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps) {
   const target = useStore((state) => state.target);
   const activeNote = useStore(
     (state) => state.noteCache[path] ?? (state.activeNote?.path === path ? state.activeNote : null),
   );
   const fetchNote = useStore((state) => state.fetchNote);
+  const loadError = useStore((state) => state.noteLoadErrors[path]);
+  const hasCachedNote = useStore((state) => !!state.noteCache[path]);
+  const filesVersion = useStore((state) => state.filesVersion);
   const [overlayEl, setOverlayEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     void fetchNote(path);
-  }, [path, fetchNote]);
+  }, [path, fetchNote, filesVersion]);
   const saveNote = useStore((state) => state.saveNote);
   const selectNote = useStore((state) => state.selectNote);
   const noteScrollPositions = useStore((state) => state.noteScrollPositions);
@@ -113,7 +117,6 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
   conflictRef.current = conflict !== null;
   const externalPath = isAbsolutePath(path) ? path : `${target?.path ?? ""}/${path}`;
   const externalEvent = useStore((state) => state.externalChanges[externalPath]);
-  const filesVersion = useStore((state) => state.filesVersion);
   const reloadNote = useStore((state) => state.reloadNote);
 
   const { saveStatus, setSaveStatusWithRef, saveNow, scheduleAutosave } = useSaveNote({
@@ -767,6 +770,10 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
     };
   }
 
+  if (loadError && !hasCachedNote) {
+    return <div className="m-auto flex flex-col items-center gap-3 p-6 text-center text-sm text-muted-foreground"><p>Couldn’t open this note.</p><p className="max-w-md text-xs">{loadError}</p><button type="button" className="rounded-md bg-muted px-3 py-1.5 text-foreground" onClick={() => void useStore.getState().loadNote(path)}>Try again</button></div>;
+  }
+
   if (!activeNote) {
     return (
       <div className="flex flex-col flex-1 h-full bg-background items-center justify-center select-none">
@@ -879,6 +886,7 @@ export function Editor({ path, focused, onFocus, split }: EditorProps) {
           )}
         </AnimatePresence>
     </div>
+    <NoteLinkPreview pane={paneRef} from={path} paneIndex={paneIndex} />
     </PaneProvider>
   );
 }

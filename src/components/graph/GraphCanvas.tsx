@@ -173,12 +173,13 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
           // Labels blinking on every scroll tick reads as flicker; only large
           // graphs need to drop them while the camera moves.
           hideLabelsOnMove: graph.order > 2000, enableNodeDrag: false,
-          nodeLabelEvents: "extend",
+          // Separate label picking keeps hover on the node itself, while labels stay clickable.
+          nodeLabelEvents: { click: "separate" },
           zoomDuration: reducedMotion ? 0 : 150,
           doubleClickZoomingDuration: reducedMotion ? 0 : 150,
         },
         styles: { nodes: { size: { attribute: "size" }, label: { attribute: "label" }, labelFont: '"IBM Plex Sans", sans-serif', labelSize: 12.5, labelPosition: "below", backdropColor: colors.background, backdropShadowBlur: 0, cursor: "pointer" }, edges: { size: 1 } },
-        nodeReducer(path, data) {
+        nodeReducer(path) {
           const current = latest.current;
           if (!current.visible.has(path)) return { visibility: "hidden", labelVisibility: "hidden" };
           const active = hovered.current ?? focused.current;
@@ -193,7 +194,6 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
             color: path === active || match ? colors.accent : colors.node,
             opacity: connected && (!current.searching || match || path === active) ? 1 : 0.15,
             labelColor: lit || match ? colors.ink : colors.label, labelVisibility,
-            size: path === active ? data.size + 2 : data.size,
             backdropColor: colors.background,
           };
         },
@@ -228,11 +228,14 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     sigma.on("enterNode", ({ node }) => highlight(node));
     sigma.on("leaveNode", () => highlight(null));
     sigma.on("clickStage", () => { focused.current = null; highlight(null); });
-    sigma.on("clickNode", ({ node, event }) => {
-      const original = event.original;
-      const mode = "altKey" in original && original.altKey ? "side" : "tab";
-      void useStore.getState().openNote(node, mode);
-    });
+    const openNode = (node: string, side: boolean) => {
+      const mode = side ? "side" : "tab";
+      const store = useStore.getState();
+      const note = session.snapshot?.nodes.find((item) => item.path === node);
+      void store.openNote(node, mode, note ? { path: node, title: note.title, tags: note.tags } : undefined);
+    };
+    sigma.on("clickNode", ({ node, event }) => openNode(node, "altKey" in event.original && event.original.altKey));
+    sigma.on("clickNodeLabel", ({ node, event }) => openNode(node, "altKey" in event.original && event.original.altKey));
     // Resizing the canvas clears it. Render in the same frame (rendering resizes
     // first) so collapsing a sidebar or splitting a pane never shows a blank
     // frame. The empty partial refresh skips re-indexing the graph.

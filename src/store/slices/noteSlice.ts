@@ -1,3 +1,4 @@
+import { readNote } from "@/lib/readNote";
 import { StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
@@ -240,6 +241,7 @@ const noteActions = (
     const target = get().target;
     const filesVersion = get().filesVersion;
     const { noteCache } = get();
+    set((state: StoreState) => ({ noteLoadErrors: { ...state.noteLoadErrors, [path]: "" } }));
     
     if (partial || noteCache[path]) {
       const cached = noteCache[path];
@@ -261,7 +263,7 @@ const noteActions = (
     }
 
     try {
-      const note = await invoke<NoteData>("read_note", { path });
+      const note = await readNote(path, target ? `${target.kind}:${target.path}` : "", filesVersion);
       if (get().target !== target || get().filesVersion !== filesVersion) return;
       
       set((state: StoreState) => ({ 
@@ -276,9 +278,7 @@ const noteActions = (
       }
     } catch (e) {
       if (get().target !== target || get().filesVersion !== filesVersion) return;
-      if (!get().activeNote) {
-        set({ vaultError: String(e) });
-      }
+      set((state: StoreState) => ({ noteLoadErrors: { ...state.noteLoadErrors, [path]: String(e) } }));
     }
   },
 

@@ -34,8 +34,9 @@ Nodes are sized by link count (4px radius for an unlinked note, up to 13px for
 hubs at the fitted zoom) and grow as you zoom in. Note titles appear below
 nodes. A collision grid shows about one label per 70px cell at the fitted zoom
 (best-linked notes first) and fills in as you zoom in. Hovering a note names it
-and all its neighbours, hides other labels and highlights its connections.
-Labels use the bundled IBM Plex Sans font.
+and all its neighbours, hides other labels and highlights its connections. Only
+the node itself triggers hover; its size stays fixed while highlighted. Labels
+remain clickable and use the bundled IBM Plex Sans font.
 
 ## Rendering and layout
 

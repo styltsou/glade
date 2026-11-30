@@ -1,5 +1,5 @@
+import { readNote } from "@/lib/readNote";
 import { StateCreator } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
 import type { NoteData } from "@/types";
 import * as T from "@/lib/tabs";
 import type { StoreState } from "../index";
@@ -12,7 +12,7 @@ export interface TabsSlice {
   openNote: (path: string, mode?: "active" | "tab" | "side", partial?: Partial<NoteData>) => Promise<void>;
   /** Make `activeNote` (and the folder overview) follow the focused pane's active tab. */
   syncFocusedNote: () => Promise<void>;
-  /** Put a note in the cache without making it the active one (for other panes). */
+  /** Fetch an uncached note and synchronize it if its pane is focused. */
   fetchNote: (path: string) => Promise<void>;
   /** Show a folder overview in the active tab (null = the root). */
   openFolderTab: (folder: string | null) => void;
@@ -97,11 +97,16 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
       if (get().noteCache[path]) return;
       const { target, filesVersion } = get();
       try {
-        const note = await invoke<NoteData>("read_note", { path });
+        const note = await readNote(path, target ? `${target.kind}:${target.path}` : "", filesVersion);
         if (get().target !== target || get().filesVersion !== filesVersion) return;
-        set((s: StoreState) => ({ noteCache: { ...s.noteCache, [path]: note } }));
-      } catch {
-        // The pane shows an empty state until the file is readable.
+        set((s: StoreState) => ({
+          noteCache: { ...s.noteCache, [path]: note },
+          noteLoadErrors: { ...s.noteLoadErrors, [path]: "" },
+          ...(T.focusedPath(s.tabsState) === path ? { activeNote: note, currentFolder: null } : {}),
+        }));
+      } catch (error) {
+        if (get().target === target && get().filesVersion === filesVersion)
+          set((s: StoreState) => ({ noteLoadErrors: { ...s.noteLoadErrors, [path]: String(error) } }));
       }
     },
 

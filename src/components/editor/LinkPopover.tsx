@@ -4,7 +4,7 @@ import { PenLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { readableHref } from "@/lib/links";
-import { resolveTypedHref } from "@/lib/openLink";
+import { classifyLinks, resolveTypedHref } from "@/lib/openLink";
 import { paneNotePath } from "./extensions/PaneNote";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -60,6 +60,7 @@ export function LinkInteractionPopover({ editor }: { editor: Editor }) {
     };
     const inside = (t: EventTarget | null) =>
       t instanceof Node && Boolean(hovered?.anchor.contains(t) || cardRef.current?.contains(t));
+    let request = 0;
     const show = (anchor: HTMLAnchorElement) => {
       if (editing) return;
       const next = anchor.getAttribute("href");
@@ -69,15 +70,30 @@ export function LinkInteractionPopover({ editor }: { editor: Editor }) {
       setHovered((cur) => (cur?.anchor === anchor && cur.href === next ? cur : { anchor, href: next }));
     };
     const over = (e: PointerEvent) => {
-      const a = anchorOf(e.target);
-      if (a) show(a);
+      const anchor = anchorOf(e.target);
+      if (!anchor || anchor.contains(e.relatedTarget as Node | null) || editing) return;
+      const href = anchor.getAttribute("href");
+      const from = paneNotePath(editor);
+      if (!href || !from) return void show(anchor);
+      const current = ++request;
+      void classifyLinks(from, [href]).then(([info]) => {
+        if (current !== request || !anchor.isConnected || paneNotePath(editor) !== from) return;
+        // Note links have their own richer preview; keep this card for other links.
+        const note = info.kind === "inside" || info.kind === "outside" ||
+          (info.kind === "missing" && /\.(md|mdx|markdown)$/i.test(info.abs ?? ""));
+        if (!note) show(anchor);
+        else closeHover();
+      }).catch(() => { if (current === request && anchor.isConnected) show(anchor); });
     };
     const out = (e: PointerEvent) => {
-      if (anchorOf(e.target) && !inside(e.relatedTarget)) scheduleClose();
+      const anchor = anchorOf(e.target);
+      if (anchor && !anchor.contains(e.relatedTarget as Node | null)) request++;
+      if (anchor && !inside(e.relatedTarget)) scheduleClose();
     };
     dom.addEventListener("pointerover", over);
     dom.addEventListener("pointerout", out);
     return () => {
+      request++;
       cancelClose();
       dom.removeEventListener("pointerover", over);
       dom.removeEventListener("pointerout", out);

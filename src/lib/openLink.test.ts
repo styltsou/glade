@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { invoke, openUrl, store } = vi.hoisted(() => ({
 	invoke: vi.fn(),
 	openUrl: vi.fn(),
-	store: { linkNavigate: vi.fn(), setMissingLink: vi.fn() },
+	store: { linkNavigate: vi.fn(), setMissingLink: vi.fn(), openNote: vi.fn() },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
@@ -45,6 +45,12 @@ describe("resolveTypedHref", () => {
 });
 
 describe("openLink", () => {
+	it("opens local notes in the requested destination", async () => {
+		await openLink("notes.md", true, "a.md", "tab");
+		expect(store.openNote).toHaveBeenCalledWith("notes.md", "tab");
+		await openLink("notes.md", false, "a.md", "side");
+		expect(store.openNote).toHaveBeenCalledWith("notes.md", "side");
+	});
 	it.each([
 		["https://x.com/README.md", "https://x.com/README.md"],
 		["www.example.com", "https://www.example.com"],

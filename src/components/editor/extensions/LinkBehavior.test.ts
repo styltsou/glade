@@ -2,7 +2,7 @@ import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "@/store";
-import { classifyLinks, type LinkInfo } from "@/lib/openLink";
+import { classifyLinks, openLink, type LinkInfo } from "@/lib/openLink";
 import { LinkBehavior } from "./LinkBehavior";
 import { PaneNote } from "./PaneNote";
 
@@ -15,6 +15,7 @@ const info = (kind: LinkInfo["kind"]): LinkInfo[] => [{ href: "target.md", kind,
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(classifyLinks).mockReset();
+  vi.mocked(openLink).mockReset();
   useStore.setState(initial, true);
   editor = new Editor({ extensions: [StarterKit, PaneNote, LinkBehavior], content: '<p><a href="target.md">Target</a></p>' });
   (editor.storage as unknown as { paneNote: { path: string } }).paneNote.path = `/notes/from-${++sequence}.md`;
@@ -49,4 +50,19 @@ it("ignores a link check that finishes after the filesystem changes again", asyn
   finish(info("missing"));
   await Promise.resolve();
   expect(editor.view.dom.querySelector(".link-missing")).toBeNull();
+});
+
+
+it.each([true, false])("uses the same destinations in editability mode %s", (editable) => {
+  editor.setEditable(editable);
+  const anchor = editor.view.dom.querySelector("a")!;
+  const from = (editor.storage as unknown as { paneNote: { path: string } }).paneNote.path;
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+  expect(openLink).toHaveBeenLastCalledWith("target.md", true, from, "tab");
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  expect(openLink).toHaveBeenLastCalledWith("target.md", false, from, "side");
+  vi.mocked(openLink).mockClear();
+  anchor.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  if (editable) expect(openLink).not.toHaveBeenCalled();
+  else expect(openLink).toHaveBeenCalledWith("target.md", false, from, "active");
 });

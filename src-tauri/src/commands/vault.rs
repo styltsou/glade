@@ -136,6 +136,7 @@ pub async fn create_folder(window: tauri::Window, path: String) -> Result<(), Ap
     }
 
     fs::create_dir_all(&full_path)?;
+    vault::remember_created_dir(full_path);
     
     // Invalidate vault tree cache
     vault::invalidate_vault_cache();
@@ -178,6 +179,7 @@ pub async fn rename_folder(window: tauri::Window, path: String, new_name: String
         .to_string_lossy()
         .to_string();
     move_at(&vault_path, &path, &new_rel)?;
+    vault::remember_created_dir(new_full_path);
 
     vault::invalidate_vault_cache();
     
