@@ -138,6 +138,11 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ## Change log
 
+### 2026-11-30 — Manual testing guide
+
+- Added [Try the latest Glade](try-latest.md): Windows/Linux prerequisites, AI-enabled development runs, manual source updates, agent setup, and an optional AI-enabled Windows installer. Corrected outdated README Landlock/setup wording and its hard-coded installer version.
+- Documentation-only: commands reviewed against repository scripts and Tauri prerequisites; no new builds, provider calls or Windows checks were run. Current local commits must be pushed to a source branch or shared as a source archive before another person can try that exact revision. No release, tag or push was made.
+
 ### 2026-11-30 — Remember chat model choices
 
 - **Implemented:** Glade saves the last selected agent and its model/effort options with each chat, and remembers choices per agent for new chats. Reopening a chat restores the saved agent and advertised options before sending; unavailable choices block sending until another is selected. Chat history remains in Glade's app data and defaults in persisted UI settings.

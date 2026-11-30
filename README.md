@@ -138,6 +138,8 @@ To uninstall, delete `~/.local/lib/glade`, `~/.local/bin/glade`, `~/.local/share
 
 ### Build from source
 
+To try the newest AI features without waiting for a release, follow [Try the latest Glade](docs/try-latest.md). It covers Windows and Linux setup, running with AI enabled, and updating manually.
+
 #### Windows: build and install
 
 Takes about 15 minutes the first time, most of it downloads and the first compile.
@@ -166,7 +168,7 @@ bun run tauri build --bundles nsis
 **3. Install.** The installer is created at:
 
 ```text
-src-tauri\target\release\bundle\nsis\Glade_0.1.0_x64-setup.exe
+src-tauri\target\release\bundle\nsis\Glade_<version>_x64-setup.exe
 ```
 
 Run it. Windows will warn that the app is from an unknown publisher (it isn't code-signed): click **More info → Run anyway**. Glade then appears in the Start menu, and `.md` files can be opened with it.
@@ -238,8 +240,8 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 AI assistance is not in release builds yet. It is moving to agents working with their own tools, as in Zed, which also removes the Linux-only requirement: see the [plan](./docs/specs/ai-native-agent-tools.md). It is on in development (`bun run tauri dev`) and in builds made with `VITE_GLADE_AI=1`, for example `VITE_GLADE_AI=1 bun run install:local`.
 
 - [x] **Codex/Linux preview** — Sidebar chat, `@note` and text-file attachments, inline writing and selection rewriting with Keep/Discard. `Cmd/Ctrl+Shift+J` opens chat; `Cmd/Ctrl+J` asks about a selection.
-- [x] **AI settings** — Settings → AI configures the ACP runtime and model and checks the connection. Glade reuses an existing Nudge-managed runtime when found; no second Codex installation is needed. Requires Linux Landlock ABI 3 or newer. See [setup and implementation status](./docs/specs/ai-assistance-acp.md).
-- [ ] **More agents and platforms** — Additional validated ACP providers and equivalent process isolation on other platforms.
+- [x] **AI settings** — Settings → AI detects agents, installs their adapters and helps with sign-in. The composer offers advertised models and effort levels. Agents use their own permissions; Linux Landlock is not required. See [setup and implementation status](./docs/specs/ai-assistance-acp.md).
+- [ ] **More live verification** — Codex and OpenCode have partial Linux coverage. Claude Code, Gemini CLI, Windows and macOS remain live-unverified; see the [progress record](./docs/ai-progress.md).
 - [ ] **Automatic title generation** — Suggest a title based on note content.
 - [ ] **Note summaries** — Generate summaries stored in frontmatter.
 

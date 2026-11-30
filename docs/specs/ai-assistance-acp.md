@@ -5,6 +5,8 @@ Reviewed: 2026-11-30.
 
 For the current checklist, latest verification and remaining work, see [AI feature progress](../ai-progress.md). This specification also contains historical proposals; they are not completion claims.
 
+For trying current source builds without a release, see [Try the latest Glade](../try-latest.md).
+
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 > That plan supersedes the MCP tool design and the Linux sandbox requirement described below.
 
