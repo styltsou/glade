@@ -54,7 +54,7 @@ ACP has no methods for creating folders, deleting, moving or renaming. Agents do
 
 ### Running agents
 
-- The agent's working directory is the open notes folder. A single open file has no folder to work in, so AI is unavailable there (or works read-only on that file; to decide).
+- The agent's working directory is the open notes folder. In a single-file window it starts in an empty private working folder with the open file attached. It may use its own tools for related files when requested and permitted by the agent's mode; Glade does not promise a single-file sandbox. The panel explains that turn-wide Undo is unavailable and suggests opening a folder for checkpoints. Client-provided `fs/*` access remains restricted to the open file.
 - The Landlock sandbox and Glade's per-agent deny lists are removed. On Linux, Landlock may stay as an optional extra boundary that allows the notes folder and the agent's own home; to decide.
 - Defaults use each agent's native permission model (decision updated after Linux live checks, 2026-11-30):
   - **Codex:** native Workspace access, labelled **Edit notes** (Codex's sandbox: writes only inside the folder, no network); approvals on request. This includes in-folder shell moves and deletions without a card. Offer native Read-only as **Ask first**, which asks before writes. Keep requested changes easy to undo rather than introducing a Glade command policy.
@@ -114,7 +114,7 @@ Agents change files without Glade's involvement, so per-action undo records can'
 
 ## Order of work
 
-1. **Run agents in the folder with their own tools.** Remove the sandbox and deny lists, set safe defaults, wire `session/request_permission` to the approval card, save open notes before each turn. Drop the `<glade-*>` instructions. **Done 2026-11-30** (see the change log in [ai-progress.md](../ai-progress.md)). Interim choices made there, still open below: Landlock is not applied anywhere; the default lets edits inside the folder go ahead; a single open file gives the agent an empty folder of its own and the file's path.
+1. **Run agents in the folder with their own tools.** Remove the sandbox and deny lists, set safe defaults, wire `session/request_permission` to the approval card, save open notes before each turn. Drop the `<glade-*>` instructions. **Done 2026-11-30** (see the change log in [ai-progress.md](../ai-progress.md)). Interim choices made there, still open below: Landlock is not applied anywhere; the default lets edits inside the folder go ahead; a single open file gives the agent an empty folder of its own and the file's path (the broader-access decision below supersedes the earlier proposed single-file restriction).
 2. **Show tool calls** as activity lines with diffs and file links. **Done 2026-11-30.**
 3. **Checkpoints and turn Undo/Redo.** **Done 2026-11-30.** Notes Glade saved during the turn count as the user's and are left out; non-Markdown files aren't covered.
 4. **`fs/read_text_file` and `fs/write_text_file`** (helps Gemini CLI, and any agent that adopts them). **Done 2026-11-30.** Reads come from the open editor (its unsaved body under the frontmatter on disk), else disk; writes go to disk, so the checkpoint counts them as the agent's.
@@ -125,4 +125,4 @@ Agents change files without Glade's involvement, so per-action undo records can'
 
 - Keep Landlock on Linux as an extra layer, or rely on agents' own boundaries everywhere for one behavior on all platforms?
 - Permission defaults for agents not yet checked live: confirm Claude/Gemini behavior. Codex's default is native folder-scoped Edit notes, with optional Ask first (decided after Linux checks).
-- AI with a single open file: unavailable, or read-only?
+- Single-file mode (decided 2026-11-30): allow agent-native access to related files when asked, subject to the agent’s permissions. Explain that no turn-wide Undo is available; open a folder for checkpoints. Further live checks should verify the experience for each agent, without claiming a hard sandbox.

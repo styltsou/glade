@@ -20,6 +20,7 @@ import { MAX_FOLDER_NOTES, isInside, mentionTargets, notesInFolder, rankMentions
 import { onNoteMove } from "@/lib/noteMoves";
 import { relocatePath } from "@/lib/fileChanges";
 import type { ChatReference } from "@/lib/assistantReferences";
+import { SingleFileNotice } from "@/components/assistant/SingleFileNotice";
 
 const STARTERS = [
   { text: "Summarize this note", icon: TextAlignStart },
@@ -33,6 +34,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const messages = useAssistant((s) => s.chats[scope]?.messages);
   const run = useAssistant((s) => s.runs[scope]);
   const activeNote = useStore((s) => s.activeNote);
+  const singleFile = useStore((s) => s.target?.kind === "file");
   const entries = useStore((s) => s.entries);
   const noteCache = useStore((s) => s.noteCache);
   const [prompt, setPrompt] = useState("");
@@ -208,6 +210,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
         {STARTERS.map(({ text, icon: Icon }) => <button key={text} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>)}
       </div>}
+      <SingleFileNotice visible={singleFile} />
       {waitingPermission && run ? <div className="assistant-compose-area shrink-0">
         <PermissionRequest card={waitingPermission} running onAnswer={(option) => useAssistant.getState().answerPermission(scope, run.id, waitingPermission.id, option)} />
         <Button type="button" variant="ghost" size="sm" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}>Stop response</Button>

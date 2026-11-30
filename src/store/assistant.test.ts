@@ -150,9 +150,12 @@ it("saves open notes before the agent runs, so it reads what the user sees", asy
   expect(vi.mocked(flushOpenEditors).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(runAssistant).mock.invocationCallOrder[0]);
 });
 
-it("tells the agent to work in the folder with its own tools, or on the one open file", async () => {
+it("supports related notes in a single-file window without claiming turn-wide Undo", async () => {
   expect(instructionsFor({ kind: "folder", path: "/notes" })).toContain("Your working directory is the user's notes folder");
   expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("A single file is open, not a folder: /elsewhere/todo.md");
+  expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("find and read related notes when the user asks");
+  expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("may change other files when requested and permitted");
+  expect(instructionsFor({ kind: "file", path: "/elsewhere/todo.md" })).toContain("no folder checkpoint or turn-wide Undo");
   store.target = { kind: "folder", path: "/notes" };
   await useAssistant.getState().send("notes", "Find my plans", []);
   store.target = null;
