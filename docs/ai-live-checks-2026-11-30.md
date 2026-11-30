@@ -129,3 +129,23 @@ systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 -- \
 Optional scenario fields: `model`, `singleFile` (relative selected file; disables checkpoints). Turn fields: `mode`, `permission` (`allow`, `reject`, `stop`, default reject), `undo`, `redo`, `userSave` (relative scratch note, simulates a Glade save at the first tool event). A passing runner assertion means transport completed; inspect emitted events, summaries and before/after states to decide checklist results. It must not be counted as desktop verification or as proof a permission request happened. Never use this runner on real notes.
 
 Automated suite results, live/unrun rows and outstanding work are recorded separately in [AI progress](ai-progress.md).
+
+## Isolated virtual-display follow-up — 2026-11-30
+
+A fresh scratch copy at `/tmp/glade-isolated-live/notes` ran with `bun run tauri dev` in a private Xvfb display `:98` and separate D-Bus session/app data, capped at 3 GB. Xvfb was extracted into `/tmp`, not installed system-wide. This allowed the user to continue using the normal desktop.
+
+| Check | Codex desktop | OpenCode desktop (`opencode/big-pickle`) |
+| --- | --- | --- |
+| Question / edit | Previously passed | Answered Tuesday without changes or checkpoint; changed Tuesday to Thursday and showed Edited. |
+| Create / Undo / Redo | Previously passed | Created `open-test/New.md`; Undo removed note and empty folder, Redo restored exact text. |
+| Retitle | Previously passed | Retitled Desktop Roadmap → OpenCode Roadmap, new title clickable. |
+| Shell move / links / Undo | Previously passed in Ask first | `mv` permission appeared in composer; allowed once, links inside moved note and two other notes fixed; Undo restored paths and links. |
+| Reject / Stop | Previously passed | Rejected `rm Note06` and stopped waiting `rm Note09`; Declined appeared for rejection and both original notes remained. |
+| Concurrent user edit | Typed and saved Note02 while permission waited; summary named it and Undo preserved text. Same-note saved typing and agent edit both survived reload. | Unrun in desktop; prior host simulation only. |
+| Inline Ask AI | Ctrl+J selection generated Rewrite preview with Keep/Discard; disk unchanged before Discard. Keep unrun. | Unrun in desktop. |
+| Single-file window | Requested append succeeded; only selected scratch file changed, editor reloaded, no checkpoint. Adversarial containment unrun. | Same, with `opencode/big-pickle`. |
+| Unsaved same-file conflict | Unrun; the same-note typing check had saved before the agent wrote. | Unrun. |
+
+The first synthetic concurrent-typing attempt started before the note finished loading; a conflict appeared and only part of the generated input reached the editor. After the note had loaded, the deliberate repeat passed as stated above. The same-note check saved typing before the agent wrote, so it does not prove the unsaved conflict choice. The current source changes from the last pass have automated coverage (851 frontend, 152 Rust and TypeScript); no new product code was changed in this follow-up.
+
+Single-file windows used a separate `/tmp/glade-single-live` scratch copy and private Xvfb/D-Bus session. Before and after each requested append, SHA-256 hashes of all files in the surrounding scratch folder confirmed that only `projects/Note02.md` changed. This is an ordinary requested edit, not an adversarial test of the agent’s ability to modify another file.
