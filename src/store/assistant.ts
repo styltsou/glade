@@ -41,6 +41,8 @@ export interface ChatMessage {
 export interface Conversation {
   id: string;
   messages: ChatMessage[];
+  agent?: string;
+  agentOptions?: Record<string, Record<string, string>>;
   /** From the first message; shown in the history list. */
   title?: string;
   /** Last change, in milliseconds. */
@@ -94,6 +96,9 @@ interface AssistantState {
   /** The agent in use (from its status), and the mode chosen for each agent, by agent id. */
   agent: string | null;
   modes: Record<string, string>;
+  optionDefaults: Record<string, Record<string, string>>;
+  setChatAgent(scope: string, agent: string): void;
+  setChatOptions(scope: string, agent: string, options: Record<string, string>): void;
   setAgent(agent: string | null): void;
   setMode(agent: string, mode: string): void;
   /** Answers an approval card. */
@@ -291,6 +296,21 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   alwaysAllowed: [],
   agent: null,
   modes: {},
+  optionDefaults: {},
+  setChatAgent: (scope, agent) => {
+    set((s) => {
+      const chat = s.chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+      return { chats: { ...s.chats, [scope]: { ...chat, agent } } };
+    });
+    touch(scope);
+  },
+  setChatOptions: (scope, agent, options) => {
+    set((s) => {
+      const chat = s.chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+      return { optionDefaults: { ...s.optionDefaults, [agent]: options }, chats: { ...s.chats, [scope]: { ...chat, agent, agentOptions: { ...chat.agentOptions, [agent]: options } } } };
+    });
+    touch(scope);
+  },
   setAgent: (agent) => set({ agent }),
   setMode: (agent, mode) => set((s) => ({ modes: { ...s.modes, [agent]: mode } })),
   answerApproval: (scope, messageId, decision) => {
@@ -452,7 +472,9 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   },
   send: async (scope, text, context, labels, references) => {
     if (!text.trim() || get().runs[scope]) return;
-    const conversation = get().chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+    const existing = get().chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+    const agent = get().agent;
+    const conversation = agent ? { ...existing, agent, agentOptions: { ...existing.agentOptions, [agent]: existing.agentOptions?.[agent] ?? get().optionDefaults[agent] ?? {} } } : existing;
     const id = crypto.randomUUID();
     const user: ChatMessage = { id: crypto.randomUUID(), role: "user", text: text.trim(), context: labels ?? context.map((n) => n.title), references: references ?? context.map((n) => ({ path: n.path, title: n.title, external: n.path.startsWith("attachment:") })), snapshots: context.map(contextFor), at: Date.now() };
     const answer: ChatMessage = { id, role: "assistant", text: "", state: "incomplete", at: Date.now() };
@@ -546,7 +568,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   name: "glade-assistant-v1",
   version: 1,
   // Chats live in Glade's app data; the window only remembers the panel.
-  partialize: ({ open, width, alwaysAllowed, modes }) => ({ open, width, alwaysAllowed, modes }),
+  partialize: ({ open, width, alwaysAllowed, modes, optionDefaults }) => ({ open, width, alwaysAllowed, modes, optionDefaults }),
   // Version 0 kept chats in window storage. They move to app data once, then leave it.
   migrate: (persisted, version) => {
     const state = (persisted ?? {}) as { open?: boolean; width?: number; chats?: Record<string, Conversation> };

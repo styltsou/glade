@@ -59,7 +59,7 @@ vi.mock("@/lib/assistant", async (original) => ({
 }));
 
 beforeEach(() => {
-  localStorage.clear(); saved.clear(); useAssistant.setState({ chats: {}, history: {}, runs: {}, alwaysAllowed: [] }); vi.mocked(runAssistant).mockClear();
+  localStorage.clear(); saved.clear(); useAssistant.setState({ chats: {}, history: {}, runs: {}, alwaysAllowed: [], agent: null, optionDefaults: {} }); vi.mocked(runAssistant).mockClear();
   store.moveEntry.mockReset().mockResolvedValue(null);
   store.deleteEntry.mockReset().mockResolvedValue(null);
   store.commitTitle.mockReset().mockImplementation(async (path, title) => {
@@ -78,6 +78,22 @@ beforeEach(() => {
 
 /** The chat turns sent, leaving out title requests. */
 const chatCalls = () => vi.mocked(runAssistant).mock.calls.filter((call) => !call[3]?.conversation?.startsWith("title-"));
+
+it("saves choices with a chat while keeping a per-agent default for new chats", async () => {
+  useAssistant.getState().setAgent("codex");
+  useAssistant.getState().setChatOptions("notes", "codex", { model: "luna", effort: "medium" });
+  await useAssistant.getState().send("notes", "Hello", []);
+  const first = useAssistant.getState().chats.notes.id;
+  await vi.waitFor(() => expect(saved.get(first)?.agentOptions?.codex).toEqual({ model: "luna", effort: "medium" }));
+  useAssistant.getState().newChat("notes");
+  await useAssistant.getState().send("notes", "Another", []);
+  expect(useAssistant.getState().chats.notes.agentOptions?.codex).toEqual({ model: "luna", effort: "medium" });
+  useAssistant.getState().setChatOptions("notes", "codex", { model: "other", effort: "low" });
+  expect(JSON.parse(localStorage.getItem("glade-assistant-v1")!).state.optionDefaults.codex.model).toBe("other");
+  await useAssistant.getState().openChat("notes", first);
+  expect(useAssistant.getState().chats.notes.agentOptions?.codex.model).toBe("luna");
+  expect(useAssistant.getState().optionDefaults.codex.model).toBe("other");
+});
 
 it("retains the original unsaved note snapshot in later turns after its chip is removed", async () => {
   const snapshot: AssistantSnapshot = { scope: "notes", path: "draft.md", title: "Draft", content: "Unsaved note text", document: "{}", from: 0, to: 0, selected: "", editable: true, raw: false, blocked: false };

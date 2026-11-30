@@ -191,13 +191,30 @@ export function setAssistantSessionOption(id: string, value: string): Promise<Ag
   return invoke("assistant_set_session_option", { id, value });
 }
 
+/** Restore in advertised order (model before effort); never substitute an unavailable choice. */
+export async function restoreAgentOptions(options: AgentOption[], wanted: Record<string, string>, set: (id: string, value: string) => Promise<AgentOption[]> = setAssistantSessionOption): Promise<AgentOption[]> {
+  const order = [...options].sort((a, b) => Number(a.category !== "model") - Number(b.category !== "model"));
+  for (const id of Object.keys(wanted)) if (!order.some((option) => option.id === id)) throw new Error("A saved model or thinking option is no longer available. Choose another.");
+  for (const { id } of order) {
+    const value = wanted[id];
+    if (value === undefined) continue;
+    const option = options.find((item) => item.id === id);
+    if (!option || !option.options.flatMap((item) => "options" in item ? item.options : [item]).some((item) => item.value === value)) throw new Error("A saved model or thinking option is no longer available. Choose another.");
+    if (option.currentValue !== value) {
+      options = await set(id, value);
+      if (!options.some((item) => item.id === id && item.currentValue === value)) throw new Error("The agent could not restore the saved model or thinking option. Choose another.");
+    }
+  }
+  return options;
+}
+
 /** Starts the agent ahead of the first message. */
 export function warmAssistant(): Promise<boolean> {
   return invoke<boolean>("assistant_warm");
 }
 
 /** Wait for the warm session before loading its modes; the first warm call only starts it. */
-export function whenAssistantReady(onReady: () => void): () => void {
+export function whenAssistantReady(onReady: () => void, onError?: (cause: unknown) => void): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = Date.now() + 120_000;
@@ -207,7 +224,8 @@ export function whenAssistantReady(onReady: () => void): () => void {
       if (stopped) return;
       if (ready) onReady();
       else if (Date.now() < deadline) timer = setTimeout(check, 500);
-    } catch { /* A failed agent is retried when its settings change or the panel reopens. */ }
+      else onError?.("The agent took too long to start. Choose an agent or check Settings → AI.");
+    } catch (cause) { if (!stopped) onError?.(cause); }
   }
   void check();
   return () => { stopped = true; clearTimeout(timer); };

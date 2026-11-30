@@ -374,6 +374,16 @@ pub fn assistant_session_options(window: tauri::Window, hosts: tauri::State<'_, 
     hosts.options(window.label())
 }
 
+/// Discover a ready agent's advertised models without changing the active agent or sending a prompt.
+#[tauri::command]
+pub async fn assistant_agent_options(window: tauri::Window, provider: Provider) -> Result<serde_json::Value, String> {
+    let root = window.state::<Workspaces>().root(window.label());
+    let settings = assistant_get_config()?;
+    let entry = assistant_launch::locate(provider, root.as_deref(), (settings.agent == provider).then_some(settings.executable.as_str()))
+        .ok_or("This agent is not set up yet")?;
+    assistant_host::catalog(assistant_host::HostKey { provider, entry, model: String::new(), folder: agent_folder(&window), file: open_file(&window) }).await
+}
+
 /// Change an advertised option on a ready session, and use it for subsequent turns.
 #[tauri::command]
 pub async fn assistant_set_session_option(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, id: String, value: String) -> Result<serde_json::Value, String> {
@@ -1177,6 +1187,16 @@ mod tests {
         assert_eq!(text.lock().unwrap().as_str(), "outside:refused");
         assert_eq!(std::fs::read_to_string(notes.join("new/copy.md")).unwrap(), "---\ntags: [work]\n---\n# Plan\n\nunsaved\n");
         assert!(!outer.path().join("escape.md").exists());
+    }
+
+    #[test]
+    fn model_discovery_uses_a_separate_session_without_a_prompt() {
+        let (_parent, _directory, script) = fixture_directory();
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let options = runtime.block_on(assistant_host::catalog(key)).unwrap();
+        assert_eq!(options[0]["currentValue"], "standard");
+        assert_eq!(options[0]["options"][1]["value"], "light");
     }
 
     #[test]

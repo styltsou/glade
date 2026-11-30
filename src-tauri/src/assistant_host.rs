@@ -169,6 +169,26 @@ pub struct AgentHosts(
     Mutex<HashMap<(String, &'static str), Arc<Mutex<Vec<(String, String)>>>>>,
 );
 
+/// A short-lived session used only for discovery. Dropping its hosts stops the process.
+pub async fn catalog(key: HostKey) -> Result<serde_json::Value, String> {
+    let hosts = AgentHosts::default();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    hosts.warm("catalog", key)?;
+    loop {
+        let ready = {
+            let all = hosts.0.lock().map_err(|_| "Assistant state is unavailable")?;
+            let host = all.get("catalog").ok_or("The agent stopped while listing models")?;
+            if !host.alive.load(Ordering::Relaxed) { return Err("The agent could not list its models. Check Settings → AI.".into()); }
+            host.ready.load(Ordering::Relaxed)
+        };
+        if ready {
+            return Ok(hosts.options("catalog").unwrap_or_else(|| serde_json::json!([])));
+        }
+        if tokio::time::Instant::now() >= deadline { return Err("The agent took too long to list its models. Try again.".into()); }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 impl AgentHosts {
     /// Starts the window's agent unless the same one is already running. Returns whether it is ready.
     pub fn warm(&self, window: &str, key: HostKey) -> Result<bool, String> {

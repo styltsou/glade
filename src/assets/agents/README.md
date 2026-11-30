@@ -1,0 +1,1 @@
+Provider marks from [Simple Icons](https://github.com/simple-icons/simple-icons), distributed under CC0-1.0. OpenAI: version 13.0.0; Anthropic, OpenCode and Google Gemini: fetched 2026-11-30. Trademarks belong to their respective owners.

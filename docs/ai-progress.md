@@ -50,12 +50,13 @@ This is the implementation checklist and handoff record for Glade's AI features.
 These checkboxes describe source code present now, not an installed desktop release or live verification of every agent.
 
 - [x] Single-file chat explains that agent-native tools may access other files according to their permissions and that turn-wide Undo requires opening a folder. The agent is instructed to find and read related notes and make requested changes where permitted; Glade client `fs/*` operations remain restricted to the open file.
-- [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Choices follow conversations and survive a warm-host restart within the window, but are not saved across app restarts. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
+- [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Chats save their last agent and choices, with per-agent defaults for new chats. Saved choices are restored before sending; unavailable choices require a new selection. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
 
 ## Latest verification — 2026-11-30
 
 | Check | Result |
 | --- | --- |
+| Saved choices and combined picker (2026-11-30): automated checks | Full frontend suite **867 passed** (85 files) before the final shadcn effort/background/paperclip adjustments; final focused checks recorded in the change log below. Rust **155 passed**, 7 ignored; one earlier fixture-start failure passed on isolated and full reruns. No new live provider/headless checks. |
 | Model picker and note discovery (2026-11-30), Linux, Codex GPT-6-Luna / medium | **Partial live pass:** chose model and effort in the composer; searched an unattached 20-note scratch folder, answered with three correct sources, and opened a cited note. A search did not report a matching sibling outside the root; an explicitly named sibling was read and quoted after the prompt was corrected. All 20 Markdown hashes stayed unchanged. Scope is an instruction, not a sandbox. Other providers and platforms unrun for the picker and discovery. |
 | Model picker and note discovery (2026-11-30): full frontend suite | **864 passed**, 83 files. |
 | Model picker and note discovery (2026-11-30): full Rust library suite | **154 passed**, 7 opt-in live/benchmark tests ignored. |
@@ -124,7 +125,7 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [ ] Live end-to-end checks for Claude Code and Gemini CLI.
 - [ ] Equivalent sandbox support and validation for platforms beyond Linux.
 - [ ] Check native-tool note discovery and model/effort selectors with Claude Code and Gemini CLI; OpenCode's current quota was unavailable. The user chose existing agent search tools rather than adding separate Glade search tools.
-- [ ] Persist per-agent model and effort selections across app restarts, and verify agents that do not advertise ACP model/thinking selectors; the current picker depends on the agent's advertised options.
+- [ ] Live-check restored agent, model and effort choices across chat/app restarts and switching agents; verify agents that do not advertise ACP model/thinking selectors. The current picker depends on the agent's advertised options.
 - [ ] Properties and tags as chat actions. (Creating notes and folders is done, through `<glade-create>` blocks rather than tools.)
 - [ ] Live desktop check of creating notes and folders with each agent, including Undo/Redo and a note opened before Undo.
 - [ ] Live desktop check of the approval card and of a rename made in a terminal while the note is open with unsaved text.
@@ -137,11 +138,19 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ## Change log
 
+### 2026-11-30 — Remember chat model choices
+
+- **Implemented:** Glade saves the last selected agent and its model/effort options with each chat, and remembers choices per agent for new chats. Reopening a chat restores the saved agent and advertised options before sending; unavailable choices block sending until another is selected. Chat history remains in Glade's app data and defaults in persisted UI settings.
+- **Composer:** mode sits beside attachments; a single model/effort trigger sits before Send, with the provider's SVG mark, a heavier model name and quieter effort text. The popup lists plain model names grouped by agent, supports typing to jump to a name without a search box, and has a separate one-line Effort/select row. Selection checks sit on the right; mode descriptions wrap. Other ready agents' model lists load through short-lived ACP sessions without prompts, sequentially, without switching the active chat agent.
+- The paperclip opens the file chooser directly; notes can still be attached with `@` mentions.
+- The model popup matches the composer's background; Effort uses the existing shadcn Select in its footer row. Provider marks render as SVG images rather than the CSS mask that appeared as a square in the user's screenshot.
+- **Verification:** final TypeScript check and 33 focused frontend tests passed, covering saved chat choices, per-agent defaults, model-before-effort restoration, unavailable options, grouped selection, keyboard typeahead and the shadcn effort select. The earlier full frontend run passed 867 tests; Rust passed 155 with 7 ignored. These changes have not been verified with a real desktop or provider; no headless app run was made for this task.
+
 ### 2026-11-30 — Model choices and finding notes
 
 - **Implemented:** composer selectors use each agent's ACP model and thought-level options, reapply choices to conversations and after a host restart within the window, and refresh dependent options. Citations to known notes in the current root open them. The folder prompt asks the agent to search and read the root without requiring attachments, and allows explicitly requested outside access subject to native permissions. Outside changes are not covered by folder Undo.
 - **Live:** in a private Xvfb scratch window, Codex GPT-6-Luna with medium effort initially claimed it needed attachments. After correcting the prompt, it searched and read three notes, correctly answered and cited them, and a citation opened its note. A green-lantern search returned no in-root match without reporting the outside sibling. The first explicit outside-read request was incorrectly refused; after clarifying the instruction, a fresh request read and quoted the named sibling. All 20 scratch Markdown notes matched their pre-check hashes. These are examples, not proof of a hard boundary; no OpenCode quota was used.
-- **Automated:** the fake ACP agent checks model selection, dependent effort options, invalid values, conversation reuse and host restart; frontend regressions cover the discovery instructions and safe clickable citations. Other agents' selectors and discovery remain live-unverified. Windows/macOS were unavailable. Model/effort choices currently reset when the app restarts.
+- **Automated:** the fake ACP agent checks model selection, dependent effort options, invalid values, conversation reuse and host restart; frontend regressions cover the discovery instructions and safe clickable citations. Other agents' selectors and discovery remain live-unverified. Windows/macOS were unavailable. At the time, model/effort choices reset when the app restarted; the later entry above addresses persistence.
 
 ### 2026-11-30 — Single-file second-brain decision
 
