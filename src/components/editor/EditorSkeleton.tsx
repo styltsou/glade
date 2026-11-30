@@ -1,13 +1,22 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { PaneProvider } from "@/components/editor/PaneContext";
+import { BookOpen, Copy, Link2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
-export function EditorSkeleton() {
+export function EditorSkeleton({ path }: { path?: string | null }) {
+  const parent = path?.split("/").slice(0, -1).join("/") || null;
   return (
-    <div className="flex flex-col flex-1 h-full bg-background overflow-hidden">
-      <div className="flex items-center px-4 py-2 border-b shrink-0">
-        <Skeleton className="h-6 w-32" />
-        <div className="flex items-center gap-2 ml-auto">
-          <Skeleton className="h-6 w-16" />
-          <Skeleton className="h-6 w-16" />
+    <PaneProvider value={{ path: path ?? null }}>
+    <div className="@container/pane flex flex-col flex-1 h-full min-w-0 bg-background overflow-hidden" aria-busy="true" aria-label="Loading note">
+      <div className="flex h-10 shrink-0 items-center justify-between select-none">
+        <div className="flex items-center pl-3 h-full min-w-0">
+          {path && <Breadcrumbs path={parent} file={path} />}
+        </div>
+        <div className="flex items-center gap-1 h-full shrink-0 text-muted-foreground self-center -mt-px pr-1">
+          <Button variant="ghost" size="icon-sm" disabled aria-label="Table of contents"><BookOpen className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon-sm" disabled aria-label="Links"><Link2 className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon-sm" disabled aria-label="Copy as Markdown"><Copy className="h-4 w-4" /></Button>
         </div>
       </div>
       <div className="flex flex-1 overflow-auto px-10 py-8">
@@ -26,5 +35,6 @@ export function EditorSkeleton() {
         </div>
       </div>
     </div>
+    </PaneProvider>
   );
 }

@@ -100,7 +100,7 @@ export function PaneArea() {
                 <GraphView key={rootPath} root={rootPath} />
               </Suspense>
             ) : pane.path ? (
-              <Suspense fallback={<EditorSkeleton />}>
+              <Suspense fallback={<EditorSkeleton path={pane.path} />}>
                 <Editor
                   path={pane.path}
                   paneIndex={index}
@@ -110,7 +110,7 @@ export function PaneArea() {
                 />
               </Suspense>
             ) : targetKind === "file" ? (
-              <EditorSkeleton />
+              <EditorSkeleton path={rootPath} />
             ) : (
               <HomeView />
             )}

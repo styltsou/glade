@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { useStore } from "@/store";
 import * as T from "@/lib/tabs";
 import { PaneArea } from "./PaneArea";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -70,7 +71,7 @@ async function openFile() {
   await import("./Editor");
   await act(async () => {
     await useStore.getState().applyTarget({ kind: "file", path });
-    root.render(<PaneArea />);
+    root.render(<TooltipProvider><PaneArea /></TooltipProvider>);
   });
   // Let the editor's deferred heading update settle inside act as well.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });

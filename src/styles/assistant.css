@@ -21,7 +21,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-context-pill:hover { background: hsl(var(--foreground) / 0.075); color: hsl(var(--foreground)); }
 .assistant-pill-x:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .assistant-composer-stack { position: relative; isolation: isolate; }
-.assistant-composer { position: relative; z-index: 1; overflow: hidden; border: 1px solid hsl(var(--border) / 0.8); border-radius: var(--radius-lg); background: hsl(var(--background)); box-shadow: 0 2px 5px hsl(var(--foreground) / 0.025); transition: border-color 120ms, box-shadow 120ms; }
+.assistant-composer { position: relative; z-index: 1; overflow: hidden; border: 1px solid hsl(var(--border) / 0.8); border-radius: var(--radius-lg); background: hsl(var(--background)); box-shadow: 0 2px 5px hsl(var(--foreground) / 0.025); }
 .assistant-composer:focus-within { border-color: hsl(var(--primary)); box-shadow: 0 0 0 1px hsl(var(--primary) / 0.12); }
 .assistant-attachment-tray { position: absolute; z-index: 0; left: 0; right: 0; bottom: calc(100% - 16px); padding-bottom: 18px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: hsl(var(--sidebar-accent)); transform-origin: bottom center; }
 .assistant-mention-heading { padding: 10px 14px 4px; font-size: 11px; line-height: 16px; font-weight: 500; color: hsl(var(--muted-foreground) / 0.85); }

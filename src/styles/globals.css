@@ -488,7 +488,6 @@ kbd {
 [data-slot="popover-content"].link-popover {
   box-shadow: none !important;
   border-color: hsl(var(--border) / 0.8) !important;
-  transition: border-color 100ms var(--ease-ui);
 }
 
 [data-slot="popover-content"].link-popover.link-card {

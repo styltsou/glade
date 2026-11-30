@@ -9,7 +9,7 @@ function InputGroup({ className, ...props }: React.ComponentProps<"div">) {
       role="group"
       data-slot="input-group"
       className={cn(
-        "flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-transparent shadow-xs transition-[border-color,box-shadow] dark:bg-input/30",
+        "flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-transparent shadow-xs dark:bg-input/30",
         "has-[[data-slot=input-group-control]:focus:not([aria-invalid=true])]:border-primary has-[[data-slot=input-group-control]:focus-visible]:ring-2 has-[[data-slot=input-group-control]:focus-visible:not([aria-invalid=true])]:ring-primary/20",
         "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]]:ring-destructive/20",
         className
