@@ -140,7 +140,7 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ### 2026-11-30 — Manual testing guide
 
-- Added [Try the latest Glade](try-latest.md): Windows/Linux prerequisites, AI-enabled development runs, manual source updates, agent setup, and an optional AI-enabled Windows installer. Corrected outdated README Landlock/setup wording and its hard-coded installer version.
+- Added [Try the latest Glade](try-latest.md): Windows/Linux prerequisites, installed AI-enabled local builds, manual rebuilds after source updates, and agent setup. The guide prioritizes the Linux local installer and Windows installer over development mode. Corrected outdated README Landlock/setup wording and its hard-coded installer version.
 - Documentation-only: commands reviewed against repository scripts and Tauri prerequisites; no new builds, provider calls or Windows checks were run. Current local commits must be pushed to a source branch or shared as a source archive before another person can try that exact revision. No release, tag or push was made.
 
 ### 2026-11-30 — Remember chat model choices

@@ -138,7 +138,7 @@ To uninstall, delete `~/.local/lib/glade`, `~/.local/bin/glade`, `~/.local/share
 
 ### Build from source
 
-To try the newest AI features without waiting for a release, follow [Try the latest Glade](docs/try-latest.md). It covers Windows and Linux setup, running with AI enabled, and updating manually.
+To try the newest AI features without waiting for a release, follow [Try the latest Glade](docs/try-latest.md). It covers installed local builds for Linux and Windows, enabling AI, and rebuilding after source updates.
 
 #### Windows: build and install
 
