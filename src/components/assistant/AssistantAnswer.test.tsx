@@ -122,6 +122,19 @@ it("asks in plain words, keeps the command one click away, then shows one line p
 });
 
 
+it("moves waiting permissions out of the answer while retaining the decision in history", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  const card = { id: "r", title: "rm old.md", kind: "execute", locations: [], options: [{ id: "no", name: "Reject", kind: "reject_once" }] };
+  const message: ChatMessage = { id: "asking", role: "assistant", text: "", state: "incomplete", permissions: [card] };
+  const render = () => act(async () => root.render(<AssistantAnswer message={message} running copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} permissionsInComposer />));
+  await render();
+  expect(host.querySelector(".assistant-approval")).toBeNull();
+  message.permissions = [{ ...card, answer: { name: "Reject", allowed: false } }];
+  await render();
+  expect(host.querySelector(".assistant-permission-done")?.textContent).toBe("Declined: run a command in your notes folder");
+});
+
 it("keeps Codex command buttons plain, preserves approval scope and leaves editor focus alone", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   document.body.append(host);

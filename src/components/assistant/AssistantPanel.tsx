@@ -13,7 +13,7 @@ import { openAISettings } from "@/components/SettingsDialog";
 import type { NoteData } from "@/types";
 import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, selectAgent, type AgentInfo } from "@/lib/assistantAgents";
 import { parseEdits } from "@/lib/assistantEdits";
-import { AssistantAnswer } from "@/components/assistant/AssistantAnswer";
+import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
 import { MAX_FOLDER_NOTES, isInside, mentionTargets, notesInFolder, rankMentions, type MentionTarget } from "@/lib/assistantMentions";
@@ -67,6 +67,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
   const pickerOpen = !!match && !pickerDismissed;
   const runningText = run ? messages?.find((m) => m.id === run.id)?.text ?? "" : "";
+  const waitingPermission = run ? messages?.find((m) => m.id === run.id)?.permissions?.find((card) => !card.answer) : undefined;
   const runningParts = run ? parseEdits(runningText) : null;
   const editingNote = runningParts?.editing ?? null;
   const streaming = !!runningParts?.display;
@@ -199,6 +200,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 onCopy={(text) => void writeText(text).then(() => setCopied(message.id)).catch((cause) => setError(String(cause)))}
                 onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)}
                 onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)}
+                permissionsInComposer
                 onPermission={(request, option) => useAssistant.getState().answerPermission(scope, message.id, request, option)} />)}
           {run && <RunStatus key={run.id} activity={run.activity} streaming={streaming} editing={editingNote} />}
         </div>
@@ -206,7 +208,11 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
         {STARTERS.map(({ text, icon: Icon }) => <button key={text} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>)}
       </div>}
-      <form className="assistant-compose-area relative shrink-0" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      {waitingPermission && run ? <div className="assistant-compose-area shrink-0">
+        <PermissionRequest card={waitingPermission} running onAnswer={(option) => useAssistant.getState().answerPermission(scope, run.id, waitingPermission.id, option)} />
+        <Button type="button" variant="ghost" size="sm" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}>Stop response</Button>
+        {error && <p role="alert" className="text-xs text-destructive whitespace-pre-wrap">{error}</p>}
+      </div> : <form className="assistant-compose-area relative shrink-0" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         {error && <p role="alert" className="mb-2 text-xs text-destructive whitespace-pre-wrap">{error}</p>}
         <div className="assistant-composer-stack">
         <AnimatePresence initial={false}>
@@ -280,7 +286,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
           </div>
         </div>
         </div>
-      </form>
+      </form>}
     </aside>
   );
 }

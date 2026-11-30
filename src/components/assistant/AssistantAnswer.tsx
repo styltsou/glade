@@ -149,7 +149,7 @@ function FriendlyToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
  * ("The agent wants to delete Roadmap"); the exact command is one click away, since approving
  * what you can't see would be unsafe. Afterwards it stays as one line saying what was chosen.
  */
-function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermission; running: boolean; onAnswer: (optionId: string | null) => void }) {
+export function PermissionRequest({ card, running, onAnswer }: { card: AnsweredPermission; running: boolean; onAnswer: (optionId: string | null) => void }) {
   const { root, titleOf, lookup } = useNaming();
   const asks = describePermission(card, root, titleOf);
   if (card.answer || !running) {
@@ -321,7 +321,7 @@ function Interleaved({ text, tools, live, detailed }: { text: string; tools: Too
 }
 
 /** An agent's answer: plain text on the panel, with the notes it changed listed under it. */
-export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove, onPermission }: {
+export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove, onPermission, permissionsInComposer = false }: {
   message: ChatMessage;
   running: boolean;
   copied: boolean;
@@ -329,6 +329,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   onToggleEdits: () => void;
   onApprove?: (decision: ApprovalDecision) => void;
   onPermission?: (requestId: string, optionId: string | null) => void;
+  permissionsInComposer?: boolean;
 }) {
   const now = useMinuteClock();
   const [details, setDetails] = useState(false);
@@ -341,7 +342,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
   return (
     <article className="assistant-answer min-w-0">
       {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} detailed={details} /> : display && <AssistantMarkdown text={display} />}
-      {message.permissions?.map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
+      {message.permissions?.filter((card) => !permissionsInComposer || card.answer || !running).map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
       {checkpoint && <CheckpointView checkpoint={checkpoint} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}

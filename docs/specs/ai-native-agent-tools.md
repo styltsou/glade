@@ -84,7 +84,7 @@ Most agents write to disk directly, which the file watcher already handles: edit
 - **While the agent works:** one plain line per step from the tool call's kind and files: "Reading *Roadmap*", "Editing *Roadmap*", "Searching your notes", "Looking something up online"; a shell step reads "Working in your notes", and a failed one "A step didn't work". The status line says the same. Thinking steps aren't shown.
 - **When the answer is done:** the steps fold away and the checkpoint's summary remains, one line per note: "Retitled *Roadmap* → *2027 Roadmap*", "Edited …", "Created …", "Renamed draft → final", "Moved *Inbox* to archive", "Deleted …", "Updated links in …". It comes from comparing the folder before and after, so shell changes are included and nothing is listed that didn't happen.
 - **Details:** a toggle on each answer shows every step as the agent reported it: its title, files, diffs and command output.
-- **Permission cards:** "The agent wants to delete *old drafts*" / "run a command in your notes folder", with the exact command behind "Show command", since approving what you can't see would be unsafe.
+- **Permission cards:** "The agent wants to delete *old drafts*" / "run a command in your notes folder", with the exact command behind "Show command". A pending request replaces the composer, with Stop available; the decision stays in chat and the draft returns.
 - **Agents are asked** to prefer their file tools to shell commands, which keeps most steps describable.
 
 Wording lives in `src/lib/friendlyActivity.ts`, shared by all of these.
