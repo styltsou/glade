@@ -55,6 +55,7 @@ describe("plain wording for agent activity", () => {
   it("phrases permission requests to complete 'The agent wants to …'", () => {
     const card = (kind: string, locations: string[] = []) => ({ id: "p", title: "rm -r old-drafts", kind, detail: "rm -r old-drafts", locations, options: [] });
     expect(lineText(describePermission(card("execute"), root, titleOf))).toBe("run a command in your notes folder");
+    expect(lineText(describePermission(card("execute"), null, titleOf))).toBe("run a command");
     expect(lineText(describePermission(card("delete", ["/notes/roadmap.md"]), root, titleOf))).toBe("delete 2027 Roadmap");
     expect(lineText(describePermission(card("fetch"), root, titleOf))).toBe("look something up online");
   });

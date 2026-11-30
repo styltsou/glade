@@ -49,6 +49,10 @@ function button(text: string): HTMLButtonElement {
   return [...document.querySelectorAll("button")].find((element) => element.textContent === text)!;
 }
 
+it("does not claim the draft came from a particular agent", () => {
+  expect(document.querySelector('[aria-label="AI writing draft"]')?.textContent).not.toContain("Codex");
+});
+
 it("keeps streamed output outside the note until Keep, then creates one undo step", async () => {
   await act(async () => { button("Shorten").click(); });
   await act(async () => { transport.emit?.({ kind: "text", text: "Clear wording." }); });

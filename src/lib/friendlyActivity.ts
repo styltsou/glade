@@ -124,7 +124,7 @@ export function describePermission(card: PermissionCard, root: string | null, ti
     case "delete": return { ...about("delete", "delete something in your notes folder"), kind: "delete" };
     case "move": return { ...about("move", "move something in your notes folder"), kind: "move" };
     case "fetch": return { kind: "fetch", lead: "look something up online", notes: [] };
-    case "execute": return { kind: "work", lead: "run a command in your notes folder", notes: [] };
+    case "execute": return { kind: "work", lead: root ? "run a command in your notes folder" : "run a command", notes: [] };
     default: return notes.length ? { kind: "work", lead: "use a tool on", notes, more } : { kind: "work", lead: "use one of its tools", notes: [] };
   }
 }

@@ -219,7 +219,7 @@ export function InlineAssistant({ editor, scope, path, snapshot, applySource }: 
     }}>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Sparkles className="size-3.5" /><span>{draft.base.selected ? "Rewrite selection" : "Write with AI"}</span>
-        <span className="ml-auto">Codex · draft</span>
+        <span className="ml-auto">Draft</span>
         <button type="button" aria-label="Discard AI draft" onClick={discard} className="assistant-icon"><X className="size-3.5" /></button>
       </div>
       {draft.output && <div className="my-3 max-h-96 overflow-auto"><AssistantMarkdown text={draft.output} /></div>}
