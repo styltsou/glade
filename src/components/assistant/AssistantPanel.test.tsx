@@ -50,3 +50,45 @@ it("keeps progress visible after streamed text and completed steps, and lets the
     vi.unstubAllGlobals();
   }
 });
+
+it("queues a follow-up without stopping the run and lets the user edit or remove it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    switch (command) {
+      case "assistant_status": return { agent: "codex", available: true, supported: true };
+      case "assistant_agents": return [{ id: "codex", installed: true, supported: true, auth: "signed-in" }];
+      case "assistant_warm": return true;
+      case "assistant_session_options": return [];
+      case "assistant_chats_list": return [];
+      default: return null;
+    }
+  });
+  const scope = "folder:/queue-test";
+  useStore.setState({ target: { kind: "folder", path: "/queue-test" }, entries: [], activeNote: null });
+  useAssistant.setState({ chats: { [scope]: { id: "chat", messages: [{ id: "answer", role: "assistant", text: "Working", state: "incomplete" }] } }, runs: { [scope]: { id: "answer", conversation: "chat", activity: "Working…" } }, optionDefaults: {} });
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const type = (input: HTMLTextAreaElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(async () => root.render(<TooltipProvider><AssistantPanel scope={scope} /></TooltipProvider>));
+    await act(async () => type(host.querySelector<HTMLTextAreaElement>('[aria-label="Message assistant"]')!, "Follow up"));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Queue message"]')!.click());
+    expect(useAssistant.getState().chats[scope].queue?.[0].text).toBe("Follow up");
+    expect(useAssistant.getState().runs[scope]?.id).toBe("answer");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Edit queued message 1"]')!.click());
+    expect(useAssistant.getState().chats[scope].queuePaused).toBe(true);
+    await act(async () => type(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit queued message 1"]')!, "Revised"));
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Save")!.click());
+    expect(useAssistant.getState().chats[scope].queue?.[0].text).toBe("Revised");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Remove queued message 1"]')!.click());
+    expect(useAssistant.getState().chats[scope].queue).toEqual([]);
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+    useAssistant.setState({ chats: {}, runs: {} });
+    useStore.setState({ target: null });
+    vi.unstubAllGlobals();
+  }
+});

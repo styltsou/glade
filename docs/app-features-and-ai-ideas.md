@@ -16,7 +16,8 @@
 - [ ] Suggest a title or short summary for a note.
 - [ ] Let users retry an answer with a different tone or length.
 - [x] Show a clear progress indicator and a stop button while AI is working.
-- [ ] Support queuing messages while AI is streaming, with controls to edit, cancel, or reorder queued messages.
+- [x] Support queuing messages while AI is streaming, with controls to edit or remove queued messages. *(2026-12-02; queued context is captured when added.)*
+- [ ] Allow reordering queued messages.
 - [ ] Support sending a message immediately while AI is streaming, if possible; decide whether this interrupts the response or steers the active turn.
 - [ ] Add a more fine-grained model picker and a thinking effort picker.
 - [ ] Decide whether to allow switching AI CLI/provider within the same session or require a new session, like Zed, considering session persistence.
@@ -64,7 +65,7 @@ What happens when the user edits a passage while AI is preparing changes to it? 
 
 ### Queuing and sending while streaming
 
-Define when a message waits, interrupts the response, or steers the active turn. Decide whether queued messages capture referenced note content when queued or when sent, especially if the user edits those notes in between.
+Queued messages wait for successful completion and capture referenced content when added. Direct steering or interrupting an active turn remains to be designed.
 
 ### How agents change files
 

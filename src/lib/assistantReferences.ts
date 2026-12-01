@@ -1,5 +1,5 @@
 import { relocatePath } from "@/lib/fileChanges";
-import type { NoteMove } from "@/lib/noteMoves";
+import { movedScope, type NoteMove } from "@/lib/noteMoves";
 import type { Conversation } from "@/store/assistant";
 
 export interface ChatReference { path: string; title: string; folder?: boolean; external?: boolean }
@@ -9,6 +9,11 @@ export function relocateChat(chat: Conversation, move: NoteMove): Conversation {
   const pathNow = (path: string) => relocatePath(path, move.from, move.to);
   return {
     ...chat,
+    queue: chat.queue?.map((item) => ({
+      ...item,
+      context: item.context.map((snapshot) => ({ ...snapshot, scope: movedScope(snapshot.scope, move), path: snapshot.path.startsWith("attachment:") ? snapshot.path : pathNow(snapshot.path) })),
+      references: item.references.map((reference) => ({ ...reference, path: reference.external ? reference.path : pathNow(reference.path) })),
+    })),
     messages: chat.messages.map((message) => {
       let references = message.references;
       // Older chats can recover note chips when each label has one snapshot.

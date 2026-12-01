@@ -49,6 +49,16 @@ export interface Conversation {
   updated?: number;
   /** Kinds of file action allowed without asking for the rest of this chat. */
   allowed?: ApprovalKind[];
+  queue?: QueuedFollowup[];
+  queuePaused?: boolean;
+}
+
+export interface QueuedFollowup {
+  id: string;
+  text: string;
+  context: AssistantSnapshot[];
+  labels: string[];
+  references: ChatReference[];
 }
 
 /** A tool call in an answer: everything its updates said, and where in the text it started. */
@@ -124,6 +134,12 @@ interface AssistantState {
   clearChats(): Promise<void>;
   /** `labels` names what was attached when it differs from the notes sent (a folder sends many notes). */
   send(scope: string, text: string, context: AssistantSnapshot[], labels?: string[], references?: ChatReference[]): Promise<void>;
+  queueFollowup(scope: string, chatId: string, text: string, context: AssistantSnapshot[], labels: string[], references: ChatReference[]): boolean;
+  editQueued(scope: string, id: string, text: string): void;
+  removeQueued(scope: string, id: string): void;
+  pauseQueue(scope: string): void;
+  resumeQueue(scope: string): void;
+  sendQueued(scope: string): void;
   moveReferences(move: NoteMove): void;
   stop(scope: string): Promise<void>;
   /** Reverses (or reapplies) the edits a message made, skipping notes changed since. */
@@ -390,7 +406,9 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   newChat: (scope) => {
     const run = get().runs[scope];
     if (run) { refusePending(run.id); void stopAssistant(run.id).catch(() => {}); }
-    const previous = get().chats[scope]?.id;
+    const oldChat = get().chats[scope];
+    if (oldChat?.queue?.length) void saveChat(scope, { ...oldChat, queuePaused: true });
+    const previous = oldChat?.id;
     if (previous) void forgetConversation(previous).catch(() => {});
     // The chat being left stays in history; an empty one is simply not saved.
     set((s) => ({ chats: { ...s.chats, [scope]: { id: crypto.randomUUID(), messages: [] } }, runs: { ...s.runs, [scope]: undefined } }));
@@ -410,11 +428,15 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   openChat: async (scope, id) => {
     if (get().chats[scope]?.id === id) return;
     const run = get().runs[scope];
+    get().pauseQueue(scope);
     if (run) { refusePending(run.id); await stopAssistant(run.id).catch(() => {}); }
+    const oldChat = get().chats[scope];
+    if (oldChat?.queue?.length) await saveChat(scope, { ...oldChat, queuePaused: true });
     const chat = await invoke<Conversation>("assistant_chat_load", { id });
     set((s) => ({ chats: { ...s.chats, [scope]: chat }, runs: { ...s.runs, [scope]: undefined } }));
   },
   deleteChat: async (scope, id) => {
+    if (get().chats[scope]?.id === id) get().pauseQueue(scope);
     deletedChats.add(id);
     await savingChats.get(id);
     await invoke("assistant_chat_delete", { id });
@@ -423,6 +445,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     await refreshHistory(scope);
   },
   clearChats: async () => {
+    for (const scope of Object.keys(get().chats)) get().pauseQueue(scope);
     for (const run of Object.values(get().runs)) if (run) { refusePending(run.id); void stopAssistant(run.id).catch(() => {}); }
     for (const chat of Object.values(get().chats)) { deletedChats.add(chat.id); void forgetConversation(chat.id).catch(() => {}); }
     for (const id of savingChats.keys()) deletedChats.add(id);
@@ -511,6 +534,11 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   stop: async (scope) => {
     const run = get().runs[scope];
     if (!run) return;
+    set((s) => {
+      const chat = s.chats[scope];
+      return chat ? { chats: { ...s.chats, [scope]: { ...chat, queuePaused: true } } } : s;
+    });
+    touch(scope);
     // Stop while an approval card waits is a no.
     if (pendingApprovals.has(run.id)) return get().answerApproval(scope, run.id, "deny");
     // So is a permission request still waiting; the agent is told no as the turn stops.
@@ -518,9 +546,49 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     if (waiting) get().answerPermission(scope, run.id, waiting.id, null);
     await stopAssistant(run.id);
   },
+  queueFollowup: (scope, chatId, text, context, labels, references) => {
+    const chat = get().chats[scope];
+    if (!text.trim() || chat?.id !== chatId || (chat.queue?.length ?? 0) >= 10) return false;
+    const item = { id: crypto.randomUUID(), text: text.trim(), context, labels, references };
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queue: [...(chat.queue ?? []), item], queuePaused: chat.queuePaused || !s.runs[scope] } } }));
+    touch(scope);
+    return true;
+  },
+  editQueued: (scope, id, text) => {
+    const chat = get().chats[scope];
+    if (!chat?.queue?.some((item) => item.id === id) || !text.trim()) return;
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queue: chat.queue!.map((item) => item.id === id ? { ...item, text: text.trim() } : item) } } }));
+    touch(scope);
+  },
+  removeQueued: (scope, id) => {
+    const chat = get().chats[scope];
+    if (!chat?.queue?.some((item) => item.id === id)) return;
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queue: chat.queue!.filter((item) => item.id !== id) } } }));
+    touch(scope);
+  },
+  pauseQueue: (scope) => {
+    const chat = get().chats[scope];
+    if (!chat?.queue?.length) return;
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queuePaused: true } } }));
+    touch(scope);
+  },
+  resumeQueue: (scope) => {
+    const chat = get().chats[scope];
+    if (!chat?.queue?.length) return;
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queuePaused: false } } }));
+    if (!get().runs[scope]) get().sendQueued(scope); else touch(scope);
+  },
+  sendQueued: (scope) => {
+    const chat = get().chats[scope];
+    const next = chat?.queue?.[0];
+    if (!chat || !next || get().runs[scope]) return;
+    set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, queue: chat.queue!.slice(1), queuePaused: false } } }));
+    void get().send(scope, next.text, next.context, next.labels, next.references);
+  },
   send: async (scope, text, context, labels, references) => {
     if (!text.trim() || get().runs[scope]) return;
-    const existing = get().chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+    const currentChat = get().chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
+    const existing = currentChat.queue?.length ? currentChat : { ...currentChat, queuePaused: false };
     const agent = get().agent;
     const conversation = agent ? { ...existing, agent, agentOptions: { ...existing.agentOptions, [agent]: existing.agentOptions?.[agent] ?? get().optionDefaults[agent] ?? {} } } : existing;
     const id = crypto.randomUUID();
@@ -540,6 +608,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     let workspace = assistantScope();
     const unwatch = onNoteMove((move) => { scope = movedScope(scope, move); workspace = movedScope(workspace, move); });
     let checkpoint: string | null = null;
+    let completed = false;
     try {
       const isActive = () => get().runs[scope]?.id === id && get().chats[scope]?.id === conversation.id && assistantScope() === workspace;
       // The agent reads and changes files on disk, so it must see what the user sees.
@@ -604,6 +673,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
         });
       }, { conversation: conversation.id, next, mode: get().agent ? get().modes[get().agent!] : undefined });
       const complete = result.stopReason === "end_turn";
+      completed = complete;
       update((m) => ({ ...m, text: m.text || "No text was returned.", state: complete ? "complete" : "incomplete", at: Date.now(), permissions: declineUnanswered(m.permissions) }));
       // A new chat gets a name once its first answer is in, unless the agent already gave one.
       if (complete && !conversation.messages.length && !get().chats[scope]?.title) {
@@ -615,9 +685,17 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       if (checkpoint) {
         set((s) => s.runs[scope]?.id === id ? { runs: { ...s.runs, [scope]: { ...s.runs[scope]!, activity: "Finishing up…" } } } : s);
         const summary = await invoke<CheckpointSummary>("checkpoint_finish", { id: checkpoint }).catch(() => null);
+        if (!summary) completed = false;
         if (summary && (changedAnything(summary) || summary.yours.length)) update((m) => ({ ...m, checkpoint: { id: checkpoint!, state: "applied", summary } }));
       }
       set((s) => s.runs[scope]?.id === id ? { runs: { ...s.runs, [scope]: undefined } } : s);
+      const chat = get().chats[scope];
+      if (chat?.id === conversation.id && chat.queue?.length) {
+        if (completed && !chat.queuePaused && assistantScope() === workspace) get().sendQueued(scope);
+        else {
+          set((s) => s.chats[scope]?.id === conversation.id ? { chats: { ...s.chats, [scope]: { ...s.chats[scope], queuePaused: true } } } : s);
+        }
+      }
       if (get().chats[scope]?.id === conversation.id) touch(scope);
       unwatch();
     }

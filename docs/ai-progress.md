@@ -8,6 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Queued follow-ups (2026-12-02): while a turn is running, the composer can queue up to ten messages for that chat. They run in order after successful turns and checkpoint finalization. Each can be edited or removed; editing pauses the queue. Stop, errors, leaving the chat and reopening a saved chat leave queued messages paused until explicitly resumed. Attached context is captured when the message is queued, and queued note paths follow moves. If a turn finishes while context is being gathered, the new message waits for explicit sending.
 - [x] Per-note checkpoint Undo/Redo (2026-12-02): each note in a folder turn's review can be undone or redone independently, using saved before/after hashes and flushing open editors first. Later changes are left untouched with an inline explanation. Mixed states persist with the chat; whole-turn Undo/Redo accounts for notes already undone and reports skipped conflicts. A moved note with inbound links or changed content, or a note whose links are tied to a move in that turn, cannot be restored individually; use whole-turn Undo/Redo to keep those changes together. Single-file windows still have no folder checkpoint.
 - [x] Chat disclosures use a trailing chevron that changes direction with their native expanded state. Review, per-note comparisons, tool diffs, output and permission details open and close immediately to keep frequent and keyboard interactions responsive.
 - [x] Turn change review (2026-12-01): a completed folder turn offers **Review changes**, with a per-note comparison from the checkpoint's saved before/after copies. It includes edits, creations, deletions, moves, retitles and link updates, including shell changes, and remains available after Undo. The review says changes are already saved; Undo/Redo still acts on the whole turn. Copies load on demand, and unavailable or large comparisons are reported. This is post-change review, not staged approval; single-file windows have no turn checkpoint.
@@ -65,6 +66,8 @@ These checkboxes describe source code present now, not an installed desktop rele
 
 | Check | Result |
 | --- | --- |
+| Queued follow-ups (2026-12-02), automated | Full frontend suite **888 passed** across 87 files; production TypeScript and Vite build passed. Tests cover ordered sending, Stop, errors and explicit resume, switching chats, editing/removal and note moves. |
+| Queued follow-ups (2026-12-02), Linux desktop | A disposable Tauri window operated through AT-SPI with real Codex 5.6 Luna / Low queued a follow-up during a running command; it was sent after the first response and Codex answered it. A second queued message was edited, remained paused after the first response, and was removed. Stop and error handling were checked in automated tests, not in this live pass. |
 | Per-note Undo/Redo (2026-12-02), Linux desktop | A rebuilt Tauri app on an isolated Xvfb display with disposable notes and real Codex 5.6 Luna / Low changed two notes. Undoing Alpha alone restored it while Beta retained its change; Undo all and Redo all restored both states. After an external later edit to Beta, its individual Undo was refused and the edit preserved. Alpha's undone state survived restart, and individual Redo restored it. Move/link protection, created/deleted notes and symlink protection are covered by automated checks, not this live pass. |
 | Per-note Undo/Redo (2026-12-02), automated | Rust library suite **165 passed**, 7 opt-in tests ignored, before the final link-check guard; all **15 checkpoint tests** passed afterward. Full frontend suite **882 passed**; after the final summary-state change, **48 focused tests** and TypeScript passed. Checkpoint tests cover later edits, creation/deletion, ordinary moves, linked-move guards and symlink rejection. |
 | AI-enabled release build (2026-12-01) | `VITE_GLADE_AI=1 CARGO_BUILD_JOBS=3 bun run tauri build --no-bundle` completed; the resulting Linux release binary was built locally, but was not installed or launched in this check. |
@@ -133,6 +136,8 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 
 ## Remaining work
 
+- [ ] Consider reordering queued messages and live-check queue behavior with OpenCode. Current queues preserve insertion order and allow editing or removal.
+
 - Current verification priority is Linux with Codex and OpenCode. Windows/macOS and Claude/Gemini checks below are deferred at the user's request; they are not recorded as passed.
 - [ ] Verify mirrored panel positioning and resizing on Windows and macOS. Linux desktop checks covered the right-side hover preview, an 800px split window, keyboard chat resizing and layout restoration after restart; pointer resizing/highlight appearance on all platforms remains to be checked.
 
@@ -164,6 +169,13 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-02 — Queued chat follow-ups
+
+- **Implemented:** messages entered during a turn can wait in a chat-specific queue, with editing, removal and explicit resumption after a pause. The captured attachments and note references travel with each message; note paths track moves. Queues persist with saved chats and do not resume automatically after reopening.
+- **Live verification:** in an isolated Linux Tauri/AT-SPI window, Codex 5.6 Luna / Low completed a running turn and then the queued follow-up. Editing paused a second queue and removal worked. Stop, failures, switching chats and path moves are covered by automated checks; OpenCode and other platforms were not checked live for this feature.
+- **Automated verification:** full frontend suite 888 passed; TypeScript and production Vite build passed.
+- **Remaining:** queue reordering and live OpenCode coverage.
 
 ### 2026-12-02 — Undo one note from a turn
 

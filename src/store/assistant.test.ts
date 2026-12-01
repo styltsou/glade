@@ -81,6 +81,112 @@ beforeEach(() => {
 /** The chat turns sent, leaving out title requests. */
 const chatCalls = () => vi.mocked(runAssistant).mock.calls.filter((call) => !call[3]?.conversation?.startsWith("title-"));
 
+describe("queued follow-ups", () => {
+  afterEach(() => {
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, emit, options) => {
+      if (!options?.conversation?.startsWith("title-")) emit({ kind: "text", text: "A response" });
+      return { stopReason: "end_turn" };
+    });
+  });
+  it("sends queued messages in order after the active turn completes", async () => {
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, _emit, options) => {
+      if (options?.conversation?.startsWith("title-")) return { stopReason: "end_turn" };
+      if (chatCalls().length === 1) return new Promise((resolve) => { finish = resolve; });
+      return { stopReason: "end_turn" };
+    });
+    const first = useAssistant.getState().send("notes", "First", []);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const chat = useAssistant.getState().chats.notes;
+    expect(useAssistant.getState().queueFollowup("notes", chat.id, "Second", [], [], [])).toBe(true);
+    expect(useAssistant.getState().queueFollowup("notes", chat.id, "Third", [], [], [])).toBe(true);
+    expect(chatCalls()).toHaveLength(1);
+    finish({ stopReason: "end_turn" });
+    await first;
+    await vi.waitFor(() => expect(chatCalls()).toHaveLength(3));
+    expect(useAssistant.getState().chats.notes.messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["First", "Second", "Third"]);
+    expect(useAssistant.getState().chats.notes.queue).toEqual([]);
+  });
+
+  it("keeps queued work paused after Stop, and lets it be edited or removed", async () => {
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, _emit, options) => {
+      if (options?.conversation?.startsWith("title-")) return { stopReason: "end_turn" };
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const first = useAssistant.getState().send("notes", "First", []);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const chat = useAssistant.getState().chats.notes;
+    await useAssistant.getState().stop("notes");
+    expect(useAssistant.getState().queueFollowup("notes", chat.id, "Original", [], [], [])).toBe(true);
+    const item = useAssistant.getState().chats.notes.queue![0];
+    useAssistant.getState().editQueued("notes", item.id, "Revised");
+    finish({ stopReason: "end_turn" });
+    await first;
+    expect(chatCalls()).toHaveLength(1);
+    expect(useAssistant.getState().chats.notes).toMatchObject({ queuePaused: true, queue: [{ text: "Revised" }] });
+    useAssistant.getState().removeQueued("notes", item.id);
+    expect(useAssistant.getState().chats.notes.queue).toEqual([]);
+  });
+
+  it("does not send an old chat's queued message after switching chats", async () => {
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, _emit, options) => {
+      if (options?.conversation?.startsWith("title-")) return { stopReason: "end_turn" };
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const first = useAssistant.getState().send("notes", "First", []);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const old = useAssistant.getState().chats.notes;
+    useAssistant.getState().queueFollowup("notes", old.id, "Do not send yet", [], [], []);
+    useAssistant.getState().newChat("notes");
+    finish({ stopReason: "end_turn" });
+    await first;
+    expect(chatCalls()).toHaveLength(1);
+    await vi.waitFor(() => expect(saved.get(old.id)?.queuePaused).toBe(true));
+    expect(saved.get(old.id)?.queue?.[0].text).toBe("Do not send yet");
+  });
+
+  it("pauses after an error and resumes only when requested", async () => {
+    let fail!: (cause: Error) => void;
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, _emit, options) => {
+      if (options?.conversation?.startsWith("title-")) return { stopReason: "end_turn" };
+      if (chatCalls().length === 1) return new Promise((_resolve, reject) => { fail = reject; });
+      return { stopReason: "end_turn" };
+    });
+    const first = useAssistant.getState().send("notes", "First", []);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    const chat = useAssistant.getState().chats.notes;
+    useAssistant.getState().queueFollowup("notes", chat.id, "Follow up", [], [], []);
+    fail(new Error("agent failed"));
+    await first;
+    expect(chatCalls()).toHaveLength(1);
+    expect(useAssistant.getState().chats.notes.queuePaused).toBe(true);
+    useAssistant.getState().resumeQueue("notes");
+    await vi.waitFor(() => expect(chatCalls()).toHaveLength(2));
+    expect(useAssistant.getState().chats.notes.messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["First", "Follow up"]);
+  });
+
+  it("updates queued note paths when a note is moved", async () => {
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementation(async (_id, _prompt, _emit, options) => {
+      if (options?.conversation?.startsWith("title-")) return { stopReason: "end_turn" };
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const first = useAssistant.getState().send("notes", "First", []);
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    const chat = useAssistant.getState().chats.notes;
+    const note: AssistantSnapshot = { scope: "notes", path: "draft.md", title: "Draft", content: "Text", document: "", from: 0, to: 0, selected: "", editable: false, raw: false, blocked: false };
+    useAssistant.getState().queueFollowup("notes", chat.id, "Follow up", [note], ["Draft"], [{ path: "draft.md", title: "Draft" }]);
+    useAssistant.getState().pauseQueue("notes");
+    notifyNoteMove({ scope: "notes", from: "draft.md", to: "renamed.md" });
+    expect(useAssistant.getState().chats.notes.queue?.[0].context[0].path).toBe("renamed.md");
+    expect(useAssistant.getState().chats.notes.queue?.[0].references[0].path).toBe("renamed.md");
+    finish({ stopReason: "end_turn" });
+    await first;
+  });
+});
+
 it("saves choices with a chat while keeping a per-agent default for new chats", async () => {
   useAssistant.getState().setAgent("codex");
   useAssistant.getState().setChatOptions("notes", "codex", { model: "luna", effort: "medium" });

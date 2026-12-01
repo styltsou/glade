@@ -1,6 +1,16 @@
 .assistant-panel { padding: 0; }
 /* The pane's 1px edge contributes to the visible gap on the left. */
 .assistant-compose-area { padding: 6px 6px 6px 5px; }
+.assistant-queue { flex: none; max-height: 220px; overflow-y: auto; margin: 0 6px 4px; padding: 8px 10px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-md); background: hsl(var(--background)); font-size: 13px; }
+.assistant-queue-heading { font-weight: 500; }
+.assistant-queue-hint { color: hsl(var(--muted-foreground)); font-size: 12px; }
+.assistant-queue-item { margin-top: 6px; padding-top: 6px; border-top: 1px solid hsl(var(--border)); }
+.assistant-queue-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-queue-edit { width: 100%; min-height: 60px; padding: 6px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-sm); background: transparent; resize: vertical; }
+.assistant-queue-actions { display: flex; gap: 12px; margin-top: 4px; }
+.assistant-queue-actions button, .assistant-queue > button { color: hsl(var(--muted-foreground)); text-decoration: underline; text-underline-offset: 3px; }
+.assistant-queue-actions button:hover, .assistant-queue > button:hover { color: hsl(var(--foreground)); }
+.assistant-queue > button { margin-top: 8px; }
 .assistant-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: hsl(var(--muted-foreground)); flex-shrink: 0; }
 .assistant-icon:hover { background: hsl(var(--foreground) / 0.06); color: hsl(var(--foreground)); }
 .assistant-icon:focus-visible, .assistant-chip:focus-visible, .assistant-agent-button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }

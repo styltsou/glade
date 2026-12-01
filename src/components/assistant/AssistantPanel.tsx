@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { chatTitle, useAssistant, useAssistantWidth } from "@/store/assistant";
+import { chatTitle, useAssistant, useAssistantWidth, type QueuedFollowup } from "@/store/assistant";
 import { useStore } from "@/store";
 import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
@@ -173,7 +173,9 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   /** `preset` sends a ready-made message (a starter) and leaves any draft in the box alone. */
   async function send(preset?: string) {
     const text = preset ?? prompt;
-    if (!text.trim() || run || preparing || settingOption || restoreError) return;
+    if (!text.trim() || preparing || settingOption || restoreError) return;
+    const startChatId = useAssistant.getState().chats[scope]?.id;
+    const queuedFor = useAssistant.getState().runs[scope] ? startChatId : undefined;
     setPreparing(true);
     setError("");
     try {
@@ -203,12 +205,18 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       labels.push(...files.map((file) => file.name));
       references.push(...files.map((file) => ({ path: `attachment:${file.name}`, title: file.name, external: true })));
       for (const file of files) additional.push({ scope, path: `attachment:${file.name}`, title: file.name, content: file.content, selected: "", document: "", from: 0, to: 0, editable: false, raw: false, blocked: false });
+      const state = useAssistant.getState();
+      if (startChatId && state.chats[scope]?.id !== startChatId) throw new Error("The chat changed. Your draft is still here.");
+      const queueChat = queuedFor ?? (state.runs[scope] ? state.chats[scope]?.id : undefined);
+      if (queueChat && !state.queueFollowup(scope, queueChat, text, [...context, ...additional], labels, references)) {
+        throw new Error("This chat changed or its queue is full. Your draft is still here.");
+      }
       if (preset === undefined) setPrompt("");
       setAttachments([]);
       setFiles([]);
       following.current = true;
       if (status && agentOptions.length) useAssistant.getState().setChatOptions(scope, status.agent, Object.fromEntries(agentOptions.map((option) => [option.id, option.currentValue])));
-      void useAssistant.getState().send(scope, text, [...context, ...additional], labels, references);
+      if (!queueChat) void state.send(scope, text, [...context, ...additional], labels, references);
     } catch (cause) { setError(String(cause)); }
     finally { if (alive.current) setPreparing(false); }
   }
@@ -259,6 +267,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         {STARTERS.map(({ text, icon: Icon }) => <button key={text} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>)}
       </div>}
       <SingleFileNotice visible={singleFile} />
+      {!!chat?.queue?.length && <QueuedMessages key={chat.id} scope={scope} items={chat.queue} paused={!!chat.queuePaused || !run} running={!!run} canResume={!settingOption && !restoreError && !!status?.available} />}
       {waitingPermission && run ? <div className="assistant-compose-area shrink-0">
         <PermissionRequest card={waitingPermission} running onAnswer={(option) => useAssistant.getState().answerPermission(scope, run.id, waitingPermission.id, option)} />
         <Button type="button" variant="ghost" size="sm" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}>Stop response</Button>
@@ -326,12 +335,40 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 else useAssistant.getState().setChatAgent(scope, agent);
               }} />
             </div>
-            {run ? <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button> : <Button type="submit" className="assistant-send" size="icon-sm" aria-label="Send message" disabled={!prompt.trim() || preparing || settingOption || !!restoreError || status?.available === false}><ArrowUp className="size-4" /></Button>}
+            {run && <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button>}
+            {(!run || prompt.trim()) && <Button type="submit" className="assistant-send" size="icon-sm" aria-label={run ? "Queue message" : "Send message"} disabled={!prompt.trim() || preparing || settingOption || !!restoreError || status?.available === false}><ArrowUp className="size-4" /></Button>}
           </div>
         </div>
         </div>
       </form>}
     </aside>
+  );
+}
+
+function QueuedMessages({ scope, items, paused, running, canResume }: { scope: string; items: QueuedFollowup[]; paused: boolean; running: boolean; canResume: boolean }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  return (
+    <div className="assistant-queue" aria-label="Queued messages">
+      <div className="assistant-queue-heading">{paused ? "Queue paused" : "Queued"} · {items.length}</div>
+      <p className="assistant-queue-hint">Attached context is captured when queued.</p>
+      {items.map((item, index) => <div className="assistant-queue-item" key={item.id}>
+        {editing === item.id ? <>
+          <textarea aria-label={`Edit queued message ${index + 1}`} className="assistant-queue-edit" value={draft} maxLength={16000} onChange={(event) => setDraft(event.target.value)} />
+          <div className="assistant-queue-actions">
+            <button type="button" disabled={!draft.trim()} onClick={() => { useAssistant.getState().editQueued(scope, item.id, draft); setEditing(null); }}>Save</button>
+            <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </> : <>
+          <p>{item.text}</p>
+          <div className="assistant-queue-actions">
+            <button type="button" aria-label={`Edit queued message ${index + 1}`} onClick={() => { useAssistant.getState().pauseQueue(scope); setEditing(item.id); setDraft(item.text); }}>Edit</button>
+            <button type="button" aria-label={`Remove queued message ${index + 1}`} onClick={() => useAssistant.getState().removeQueued(scope, item.id)}>Remove</button>
+          </div>
+        </>}
+      </div>)}
+      {paused && <button type="button" className="assistant-queue-resume" disabled={!!editing || !canResume} onClick={() => useAssistant.getState().resumeQueue(scope)}>{running ? "Resume queue" : "Send queued messages"}</button>}
+    </div>
   );
 }
 
