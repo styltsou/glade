@@ -8,6 +8,7 @@ import { useStore } from "@/store";
 import { themes, type ThemeId, type ThemeMode } from "@/themes";
 import type { NoteLabel } from "@/store/slices/settingsSlice";
 import { AssistantSettings } from "@/components/assistant/AssistantSettings";
+import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Row, Section } from "@/components/SettingsParts";
@@ -43,6 +44,8 @@ export function SettingsDialog() {
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
   const resolvedMode = useStore((s) => s.resolvedMode);
+  const layout = useAssistant((s) => s.layout);
+  const setLayout = useAssistant((s) => s.setLayout);
   const noteLabel = useStore((s) => s.noteLabel);
   const setNoteLabel = useStore((s) => s.setNoteLabel);
 
@@ -100,6 +103,7 @@ export function SettingsDialog() {
                   />
                 </Row>
               </Section>
+              {AI_ENABLED && <Section heading="Layout"><Row label="Panel positions"><Select value={layout} onValueChange={(value) => setLayout(value as "chat-right" | "chat-left")}><SelectTrigger size="sm" className="w-56" aria-label="Panel positions"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="chat-right">Sidebar left, chat right</SelectItem><SelectItem value="chat-left">Chat left, sidebar right</SelectItem></SelectContent></Select></Row></Section>}
               <Section heading="Notes">
                 <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
                   <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />

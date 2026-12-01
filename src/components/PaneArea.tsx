@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { ResizeGrip } from "@/components/ResizeGrip";
 import { SPLIT_GAP, pageCorner, paneBox, tabsStartFlush, useSidebarVisible } from "@/lib/surfaces";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
+import { AI_ENABLED } from "@/lib/features";
+import { useAssistant } from "@/store/assistant";
 
 const Editor = lazy(() => import("@/components/Editor").then((m) => ({ default: m.Editor })));
 const GraphView = lazy(() => import("@/components/GraphView").then((m) => ({ default: m.GraphView })));
@@ -22,6 +24,7 @@ export function PaneArea() {
   const drop = useStore((s) => (s.tabDropTarget?.kind === "pane" ? s.tabDropTarget : null));
   const split = state.groups.length > 1;
   const sidebarVisible = useSidebarVisible();
+  const leftEdgeOccupied = useAssistant((s) => AI_ENABLED && s.layout === "chat-left" ? s.open : sidebarVisible);
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     const container = containerRef.current;
@@ -76,7 +79,7 @@ export function PaneArea() {
           <div
             id={`editor-workspace-${group.id}`} role="tabpanel" aria-labelledby={`file-tab-${pane.id}`}
             data-pane-index={index}
-            {...pageCorner(tabsStartFlush(index, sidebarVisible), group)}
+            {...pageCorner(tabsStartFlush(index, leftEdgeOccupied), group)}
             // Never dimmed: the page must stay exactly the colour of its tab.
             className="surface-page relative flex min-w-0 flex-1 flex-col overflow-hidden"
             onMouseDownCapture={() => split && state.focused !== index && focusGroup(index)}

@@ -90,6 +90,8 @@ interface ChatRun { id: string; conversation: string; activity: string }
 interface AssistantState {
   open: boolean;
   width: number;
+  layout: "chat-right" | "chat-left";
+  setLayout(layout: "chat-right" | "chat-left"): void;
   /** The open chat of each folder or file. */
   chats: Record<string, Conversation>;
   /** Saved chats of each folder or file, most recent first. */
@@ -165,28 +167,30 @@ export const MIN_ASSISTANT_WIDTH = 340;
 /** The note always keeps at least this much room beside the chat. */
 const NOTE_ROOM = 480;
 
-/** Beyond this, lines get too long to read comfortably, however large the screen. */
-const MAX_ASSISTANT_WIDTH = 900;
+/** Cap the chat on exceptionally wide windows. */
+const MAX_ASSISTANT_WIDTH = 1400;
 
-/** Up to 40% of the window and at most 900px; the note always keeps its room. */
-export function maxAssistantWidth(windowWidth = window.innerWidth): number {
-  return Math.max(MIN_ASSISTANT_WIDTH, Math.min(windowWidth - NOTE_ROOM, Math.round(windowWidth * 0.4), MAX_ASSISTANT_WIDTH));
+/** Up to half the space outside the sidebar; the note keeps its room. */
+export function maxAssistantWidth(windowWidth = window.innerWidth, sidebarWidth = 0): number {
+  const available = windowWidth - sidebarWidth;
+  return Math.max(MIN_ASSISTANT_WIDTH, Math.min(available - NOTE_ROOM, Math.round(available * 0.5), MAX_ASSISTANT_WIDTH));
 }
 
 /** The chosen width, fitted to the window as it is now. The choice itself is kept for a bigger window. */
-export function fitAssistantWidth(width: number, windowWidth?: number): number {
-  return Math.max(MIN_ASSISTANT_WIDTH, Math.min(width, maxAssistantWidth(windowWidth)));
+export function fitAssistantWidth(width: number, windowWidth?: number, sidebarWidth = 0): number {
+  return Math.max(MIN_ASSISTANT_WIDTH, Math.min(width, maxAssistantWidth(windowWidth, sidebarWidth)));
 }
 
 export function useAssistantWidth(): number {
   const width = useAssistant((s) => s.width);
+  const sidebarWidth = useStore((s) => s.target?.kind === "folder" && !s.homeOpen && !s.sidebarCollapsed ? s.sidebarWidth : 0);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   useEffect(() => {
     const resize = () => setWindowWidth(window.innerWidth);
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  return fitAssistantWidth(width, windowWidth);
+  return fitAssistantWidth(width, windowWidth, sidebarWidth);
 }
 
 /** Tidies a generated title: one line, no quotes, labels or closing period. */
@@ -294,6 +298,8 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   return {
   open: false,
   width: 400,
+  layout: "chat-right",
+  setLayout: (layout) => set({ layout }),
   chats: {},
   history: {},
   runs: {},
@@ -583,7 +589,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   name: "glade-assistant-v1",
   version: 1,
   // Chats live in Glade's app data; the window only remembers the panel.
-  partialize: ({ open, width, alwaysAllowed, modes, optionDefaults }) => ({ open, width, alwaysAllowed, modes, optionDefaults }),
+  partialize: ({ open, width, layout, alwaysAllowed, modes, optionDefaults }) => ({ open, width, layout, alwaysAllowed, modes, optionDefaults }),
   // Version 0 kept chats in window storage. They move to app data once, then leave it.
   migrate: (persisted, version) => {
     const state = (persisted ?? {}) as { open?: boolean; width?: number; chats?: Record<string, Conversation> };

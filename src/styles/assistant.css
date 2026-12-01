@@ -46,10 +46,17 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-starter:hover { color: hsl(var(--foreground)); }
 .assistant-starter:hover .assistant-starter-icon { color: hsl(var(--foreground) / 0.8); }
 .assistant-starter:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
-.app-frame:has(.assistant-resize-handle:hover) .pane-area > :last-child > .surface-page,
-[data-resizing="assistant"] .pane-area > :last-child > .surface-page {
+.app-frame:not([data-chat-layout="left"]):has(.assistant-resize-handle:hover) .pane-area > :last-child > .surface-page,
+[data-resizing="assistant"] .app-frame:not([data-chat-layout="left"]) .pane-area > :last-child > .surface-page {
   border-color: transparent;
   background-image: linear-gradient(hsl(var(--background)), hsl(var(--background))), linear-gradient(to left, hsl(var(--primary)), var(--edge) var(--radius-lg));
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+}
+.app-frame[data-chat-layout="left"]:has(.assistant-resize-handle:hover) .pane-area > :first-child > .surface-page,
+[data-resizing="assistant"] .app-frame[data-chat-layout="left"] .pane-area > :first-child > .surface-page {
+  border-color: transparent;
+  background-image: linear-gradient(hsl(var(--background)), hsl(var(--background))), linear-gradient(to right, hsl(var(--primary)), var(--edge) var(--radius-lg));
   background-origin: padding-box, border-box;
   background-clip: padding-box, border-box;
 }
@@ -79,6 +86,8 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-target { background: hsl(var(--primary) / 0.12); border-radius: 2px; }
 @media (max-width: 850px) {
   .assistant-tab-strip { padding-right: 150px !important; }
+  [data-chat-layout="left"] .assistant-tab-strip { padding-left: 0 !important; padding-right: 186px !important; }
+  [data-chat-layout="left"] .assistant-group-tabs { margin-left: var(--overlay-tabs-lead, 0px) !important; }
   .assistant-dock { position: absolute; z-index: 45; right: 0; top: 40px; bottom: 0; max-width: 92%; }
   .assistant-panel { max-width: 100%; box-shadow: var(--elev-pop); }
   .assistant-resize-handle { display: none; }
@@ -215,3 +224,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-checkpoint-list { margin-top: 4px; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .assistant-checkpoint-note { margin-top: 4px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .assistant-checkpoint-note[data-error] { color: hsl(var(--destructive)); }
+
+/* Mirrored panel positions. */
+[data-chat-layout="left"] .assistant-dock .assistant-panel { left: 0; right: auto; }
+@media (max-width: 850px) { [data-chat-layout="left"] .assistant-dock { left: 0; right: auto; } }

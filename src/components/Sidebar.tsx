@@ -1,9 +1,11 @@
+import { AI_ENABLED } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Network } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
 import { useStore } from "@/store";
+import { useAssistant } from "@/store/assistant";
 import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PinnedSection } from "@/components/sidebar/PinnedSection";
 import { TagsSection } from "@/components/sidebar/TagsSection";
@@ -24,6 +26,7 @@ const PEEK_INSET = FRAME_GAP + 1 + FRAME_GAP;
 // ─── Main Sidebar ─────────────────────────────────────────────────────────────
 
 export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) {
+  const right = useAssistant((s) => AI_ENABLED && s.layout === "chat-left");
   const loadVault = useStore((state) => state.loadVault);
   const openGraph = useStore((state) => state.openGraph);
   const loadTags = useStore((state) => state.loadTags);
@@ -80,7 +83,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
     }, () => {
       stopResize.current = null;
       setIsResizing(false);
-    });
+    }, { edge: right ? "right" : "left" });
   };
 
   return (
@@ -97,7 +100,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
             onPointerLeave={sidebarPreview.leave}
             // From under the toggle to the peek's right edge, so the pointer can come
             // straight down from the toggle.
-            style={{ left: FRAME_GAP, width: PEEK_INSET - FRAME_GAP + PEEK_WIDTH, height: PEEK_TOP }}
+            style={{ [right ? "right" : "left"]: FRAME_GAP, width: PEEK_INSET - FRAME_GAP + PEEK_WIDTH, height: PEEK_TOP }}
             className="absolute top-0 z-30"
           />
         )}
@@ -108,12 +111,12 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           aria-hidden={hidden}
           style={{
             width: floating ? PEEK_WIDTH : `var(--sidebar-live-width, ${sidebarWidth}px)`,
-            left: floating ? PEEK_INSET : 0,
+            [right ? "right" : "left"]: floating ? PEEK_INSET : 0,
             top: floating ? PEEK_TOP : 0,
             bottom: floating ? PEEK_INSET : 0,
             visibility: hidden ? "hidden" : "visible",
             opacity: hidden ? 0 : 1,
-            transform: hidden ? "translateX(-8px)" : "translateX(0)",
+            transform: hidden ? `translateX(${right ? 8 : -8}px)` : "translateX(0)",
             // Wiped away by the aside: it hides in one step once that is done.
             transitionDuration: hidden && !floating ? "0ms" : undefined,
             transitionDelay: !hidden ? "0ms" : floating ? "0ms, 0ms, 150ms" : "var(--dur-sidebar)",
@@ -146,14 +149,15 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
 
       {/* The invisible grab area straddles the page's border. */}
       {!sidebarCollapsed && (
-        <SidebarResizeHandle dragging={isResizing} onPointerDown={handlePointerDown} />
+        <SidebarResizeHandle right={right} dragging={isResizing} onPointerDown={handlePointerDown} />
       )}
     </div>
   );
 }
 
 /** Follow the pointer vertically while keeping the tooltip anchored to the seam horizontally. */
-function SidebarResizeHandle({ dragging, onPointerDown }: {
+function SidebarResizeHandle({ right, dragging, onPointerDown }: {
+  right: boolean;
   dragging: boolean;
   onPointerDown: React.PointerEventHandler<HTMLDivElement>;
 }) {
@@ -192,7 +196,7 @@ function SidebarResizeHandle({ dragging, onPointerDown }: {
         onPointerMove={trackPointer}
         onPointerLeave={closeTooltip}
         className="sidebar-resize-handle absolute top-0 z-40 cursor-ew-resize touch-none"
-        style={{ right: -reach / 2, bottom: FRAME_GAP, width: reach }}
+        style={{ [right ? "left" : "right"]: -reach / 2, bottom: FRAME_GAP, width: reach }}
       >
         <TooltipTrigger asChild>
           <span
@@ -203,7 +207,7 @@ function SidebarResizeHandle({ dragging, onPointerDown }: {
         </TooltipTrigger>
       </div>
       <TooltipContent
-        side="right"
+        side={right ? "left" : "right"}
         align="center"
         sideOffset={16}
         updatePositionStrategy="always"

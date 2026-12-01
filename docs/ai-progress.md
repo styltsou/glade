@@ -8,6 +8,8 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Panel layout and width (2026-12-01): General settings offers sidebar left/chat right or chat left/sidebar right, persisted per window storage. Chat can resize to half the width outside an open sidebar, with 480px reserved for the editor when space permits. The effort label has stronger contrast.
+
 - [x] Active-run clarity (2026-12-01): model/effort picker opens for browsing during a run with choices locked until it finishes; browsing sends no cancellation or option change. Streamed HTTP(S) citations and bare web URLs open in the browser with underlined accent styling and an external-link marker. Progress stays visible through streamed text, tool gaps and checkpoint finalization; parallel tool completion keeps the remaining tool's status. Tool input paths and Codex addition metadata are preserved, so reads name their notes and additions say "Creating …" while active. Simple read-only shell commands name notes too; unknown commands say "Running a command" / "Ran a command", rather than suggesting the whole turn finished.
 - [x] Release gate: AI is on in development builds and builds made with `VITE_GLADE_AI=1`, and left out of other production builds, including the GitHub release workflow (`src/lib/features.ts`).
 - [x] ACP service with Codex, Claude Code, OpenCode and Gemini CLI integrations; detection, registry installation, agent selection and sign-in flows.
@@ -115,6 +117,8 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 
 ## Remaining work
 
+- [ ] Verify mirrored panel positioning and resizing on Windows and macOS. Linux desktop checks covered the right-side hover preview, an 800px split window, keyboard chat resizing and layout restoration after restart; pointer resizing/highlight appearance on all platforms remains to be checked.
+
 **Next: the Zed route** — agents work in the notes folder with their own tools, Glade supervises (permissions, tool activity, checkpoints), and AI no longer needs the Linux-only sandbox. Plan, research and order of work: [Agents work with their own tools](specs/ai-native-agent-tools.md). Once it ships it replaces the `<glade-*>` actions, including creating notes and folders, and several items below.
 
 - [x] Zed route 1: run agents in the notes folder with their own tools; wire `session/request_permission` to the approval card; save open notes before each turn; drop the `<glade-*>` instructions. *(2026-11-30; automated tests only.)*
@@ -142,6 +146,17 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-01 — Chat and sidebar layout
+
+- Added a persistent panel position setting and mirrored sidebar/chat resize directions. Increased the chat width limit to half the space outside the visible sidebar, subject to editor room and a 1400px ceiling. Increased effort-label contrast.
+- **Verification:** TypeScript and focused frontend tests; a rebuilt Linux Tauri window with scratch data was operated via AT-SPI to select the mirrored layout, expand chat with the keyboard and collapse the right sidebar. Other platforms and touch layouts remain unverified live; a subsequent Linux restart check is recorded below.
+
+
+### 2026-12-01 — Finish mirrored layout checks
+
+- Moved the mirrored sidebar toggle to the right, added a pointer bridge into its floating preview, and moved sidebar/chat resize highlights to their adjacent page edges. Matched split-pane tab corner state and kept narrow-window tabs clear of navigation and window controls.
+- **Verification:** Linux Tauri/AT-SPI on a private display confirmed the right-side hover preview stays open while moving into it, split-pane tabs at 800px clear the title-bar controls, and the mirrored setting persists after restart. The full frontend suite passed 877 tests before the final pointer-bridge addition; TypeScript and focused checks were run after it. Other platforms and visual pointer-resize highlighting remain unverified.
 
 ### 2026-12-01 — Use the real app through Linux accessibility
 

@@ -19,6 +19,7 @@ const appWindow = getCurrentWindow();
 
 export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) {
   const assistantOpen = useAssistant((s) => s.open);
+  const chatLeft = useAssistant((s) => AI_ENABLED && s.layout === "chat-left");
   const [isMaximized, setIsMaximized] = useState(false);
   const target = useStore((state) => state.target);
   const homeOpen = useStore((state) => state.homeOpen);
@@ -71,13 +72,13 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
   // open, and the menu (padding 20, gap 8, chevron 14, text ≤ 118) when no folder
   // is (with one, it is at the foot of the sidebar), 2 apart.
   const controls = [
-    ...(folderOpen ? [32] : []),
+    ...(folderOpen && !chatLeft ? [32] : []),
     ...(navOpen ? [32, 32] : []),
     ...(folderOpen ? [] : [Math.min(42 + labelWidth, 160)]),
   ];
   const collapsedWidth = 6 + controls.reduce((sum, w) => sum + w, 0) + 2 * Math.max(controls.length - 1, 0);
-  const leftWidth = sidebarVisible ? `var(--sidebar-live-width, ${sidebarWidth}px)` : collapsedWidth;
-  const paneOffset = sidebarVisible ? 0 : FRAME_GAP - collapsedWidth;
+  const leftWidth = sidebarVisible && !chatLeft ? `var(--sidebar-live-width, ${sidebarWidth}px)` : collapsedWidth;
+  const paneOffset = sidebarVisible && !chatLeft ? 0 : FRAME_GAP - collapsedWidth;
 
   const handleMinimize = () => appWindow.minimize();
   const handleMaximize = () => appWindow.toggleMaximize();
@@ -110,6 +111,11 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
       <span ref={measureRef} aria-hidden className="pointer-events-none invisible absolute whitespace-nowrap text-[13px] font-semibold tracking-[-0.01em]">
         {label}
       </span>
+      {folderOpen && chatLeft && sidebarCollapsed && sidebarPreview.open && <div
+        data-sidebar-preview-zone aria-hidden="true"
+        onPointerEnter={sidebarPreview.enter} onPointerLeave={sidebarPreview.leave}
+        className="absolute right-1 top-8 z-30 h-2 w-72"
+      />}
       <div
         style={{ width: leftWidth }}
         // With the sidebar open, the arrows go to its right end, as far from the first
@@ -117,7 +123,7 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
         className={`sidebar-motion flex h-full shrink-0 items-center gap-0.5 overflow-hidden pl-1.5 ${sidebarVisible ? "pr-1" : "pr-0"}`}
       >
       {/* Sidebar toggle */}
-      {folderOpen && <Tip label={<span className="flex items-center gap-2">Toggle sidebar<span className="opacity-60">{formatShortcut(bindingFor("toggle-sidebar")!)}</span></span>}><button
+      {folderOpen && !chatLeft && <Tip label={<span className="flex items-center gap-2">Toggle sidebar<span className="opacity-60">{formatShortcut(bindingFor("toggle-sidebar")!)}</span></span>}><button
         onClick={() => { sidebarPreview.dismiss(); toggleSidebarCollapsed(); }}
         data-sidebar-preview-zone
         onPointerEnter={sidebarPreview.enter}
@@ -152,6 +158,11 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
 
       {/* Window controls */}
       <div className="flex shrink-0 items-center gap-1">
+        {folderOpen && chatLeft && <Tip label={<span className="flex items-center gap-2">Toggle sidebar<span className="opacity-60">{formatShortcut(bindingFor("toggle-sidebar")!)}</span></span>}><button
+          onClick={() => { sidebarPreview.dismiss(); toggleSidebarCollapsed(); }}
+          data-sidebar-preview-zone onPointerEnter={sidebarPreview.enter} onPointerLeave={sidebarPreview.leave}
+          aria-label="Toggle sidebar" aria-expanded={!sidebarCollapsed} className={iconButton}
+        ><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={!sidebarCollapsed} /></span></button></Tip>}
         {AI_ENABLED && navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
         <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
           <Minus className="h-4 w-4" />

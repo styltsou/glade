@@ -1,3 +1,4 @@
+import { AI_ENABLED } from "@/lib/features";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HIDDEN, SHOWN, SWAP } from "@/components/ui/icon-swap";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
@@ -66,8 +67,10 @@ function TabSlot({ id, transition, reordering, dragged, active, pin, flush, chil
   );
 }
 
-function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: number; lead: number; trailing: number }) {
-  const flush = tabsStartFlush(index, useSidebarVisible());
+function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGroup; index: number; lead: number; trailing: number; overlayLead?: number }) {
+  const sidebarVisible = useSidebarVisible();
+  const leftEdgeOccupied = useAssistant((s) => AI_ENABLED && s.layout === "chat-left" ? s.open : sidebarVisible);
+  const flush = tabsStartFlush(index, leftEdgeOccupied);
   const focused = useStore((s) => s.tabsState.focused === index);
   const split = useStore((s) => s.tabsState.groups.length > 1);
   const activate = useStore((s) => s.activateTab);
@@ -252,7 +255,7 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
   // Not flush, the tabs start 4px in and the first curve overlaps the empty
   // padding beside the folder name: the scroller reaches back for it. With no
   // tabs it is just that padding, so the + sits where the first tab would.
-  return <div className="sidebar-motion pointer-events-auto flex h-full min-w-0 items-center pr-1" style={{ marginLeft: lead, paddingLeft: flush ? 0 : 4, paddingRight: trailing || undefined }}>
+  return <div className="assistant-group-tabs sidebar-motion pointer-events-auto flex h-full min-w-0 items-center pr-1" style={{ marginLeft: lead, paddingLeft: flush ? 0 : 4, paddingRight: trailing || undefined, ...(overlayLead !== undefined ? { "--overlay-tabs-lead": `${overlayLead}px` } as React.CSSProperties : {}) }}>
     <div ref={viewport} role="tablist" aria-label={split ? `${index === 0 ? "Left" : "Right"} pane tabs` : "Open files"} data-tab-strip={index} data-no-drag className="sidebar-motion overlay-scroll relative flex h-full min-w-0 items-center overflow-x-auto overflow-y-hidden pr-1 scroll-pl-4 scroll-pr-2" style={{ flex: "0 1 auto", marginLeft: flush ? 0 : -CURVE, paddingLeft: flush ? 0 : CURVE }}>
       <AnimatePresence initial={false}>
       {group.tabs.map((tab, position) => {
@@ -363,14 +366,16 @@ function GroupTabs({ group, index, lead, trailing }: { group: TabGroup; index: n
 export function TabStrip({ trailingInset = 0, paneOffset = 0 }: { trailingInset?: number; paneOffset?: number }) {
   const assistantOpen = useAssistant((s) => s.open);
   const assistantWidth = useAssistantWidth();
+  const chatLeft = useAssistant((s) => AI_ENABLED && s.layout === "chat-left");
+  const sidebarWidth = useStore((s) => s.target?.kind === "folder" && !s.homeOpen && !s.sidebarCollapsed ? s.sidebarWidth : 0);
   const state = useStore((s) => s.tabsState);
   const split = state.groups.length > 1;
   const last = state.groups.length - 1;
   return (
-    <div className="assistant-tab-strip sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingRight: assistantOpen ? `var(--assistant-live-width, ${assistantWidth}px)` : FRAME_GAP }}>
+    <div className="assistant-tab-strip sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingLeft: chatLeft && assistantOpen ? `calc(var(--assistant-live-width, ${assistantWidth}px) - ${FRAME_GAP}px)` : undefined, paddingRight: chatLeft ? sidebarWidth + FRAME_GAP : assistantOpen ? `var(--assistant-live-width, ${assistantWidth}px)` : FRAME_GAP }}>
       {state.groups.map((group, index) => (
         <div key={group.id} className="h-full min-w-0 flex-1" style={paneBox(index, split, state.ratio)}>
-          <GroupTabs group={group} index={index} lead={index === 0 ? -paneOffset : 0} trailing={index === last ? trailingInset : 0} />
+          <GroupTabs group={group} index={index} lead={index === 0 && !(chatLeft && assistantOpen) ? -paneOffset : 0} overlayLead={index === 0 && chatLeft && assistantOpen ? -paneOffset : undefined} trailing={index === last ? trailingInset : 0} />
         </div>
       ))}
     </div>

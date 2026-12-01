@@ -5,6 +5,7 @@ import { useStore } from "@/store";
 import type { SidebarPreview } from "@/hooks/useSidebarPreview";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Sidebar } from "./Sidebar";
+import { useAssistant } from "@/store/assistant";
 
 vi.mock("@/components/sidebar/PinnedSection", () => ({ PinnedSection: () => null }));
 vi.mock("@/components/sidebar/TagsSection", () => ({ TagsSection: () => null }));
@@ -42,6 +43,17 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   useStore.setState(initial, true);
+  useAssistant.getState().setLayout("chat-right");
+});
+
+it("keeps the mirrored floating preview and resize handle on the right", () => {
+  act(() => useAssistant.getState().setLayout("chat-left"));
+  render(false);
+  expect(host.querySelector<HTMLElement>('[aria-label="Resize sidebar"]')?.style.left).toBe("-5px");
+  setCollapsed(true);
+  render(true);
+  expect(panel().style.right).toBe("13px");
+  expect(panel().style.left).toBe("");
 });
 
 it("closes as the docked panel, wiped by the aside, never as the floating card", () => {

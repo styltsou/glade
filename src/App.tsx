@@ -111,6 +111,7 @@ function SharedDialogs() {
 
 function App() {
   const assistantOpen = useAssistant((s) => s.open);
+  const chatLeft = useAssistant((s) => AI_ENABLED && s.layout === "chat-left");
   const initWorkspace = useStore((state) => state.initWorkspace);
   const applyTarget = useStore((state) => state.applyTarget);
   const workspaceReady = useStore((state) => state.workspaceReady);
@@ -328,19 +329,19 @@ function App() {
 
   return (
     <TooltipProvider disableHoverableContent>
-      <main className="app-frame flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
+      <main data-chat-layout={chatLeft ? "left" : "right"} className="app-frame flex flex-col h-screen w-full bg-background text-foreground overflow-hidden">
         <TitleBar sidebarPreview={sidebarPreview} />
         {/* The frame. Pulled up 1px so the pages' top edge runs under the tabs. */}
-        <div className="-mt-px flex min-h-0 w-full flex-1 overflow-hidden bg-sidebar">
+        <div className={`-mt-px flex min-h-0 w-full flex-1 overflow-hidden bg-sidebar ${chatLeft ? "flex-row-reverse" : ""}`}>
           {!showWelcome && target?.kind === "folder" && <Sidebar sidebarPreview={sidebarPreview} />}
           <div
             key={showWelcome ? "home" : "doc"}
-            style={{ marginLeft: sidebarVisible ? 0 : FRAME_GAP, marginRight: assistantOpen && !showWelcome && !rootMissing ? 0 : FRAME_GAP, marginBottom: FRAME_GAP }}
+            style={{ marginLeft: chatLeft ? (assistantOpen && !showWelcome && !rootMissing ? 0 : FRAME_GAP) : (sidebarVisible ? 0 : FRAME_GAP), marginRight: chatLeft ? (sidebarVisible ? 0 : FRAME_GAP) : (assistantOpen && !showWelcome && !rootMissing ? 0 : FRAME_GAP), marginBottom: FRAME_GAP }}
             className="document-area sidebar-motion relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden"
           >
               {showWelcome || rootMissing || restoring ? (
                 <div
-                  {...pageCorner(sidebarVisible, showWelcome ? undefined : firstGroup)}
+                  {...pageCorner(!chatLeft && sidebarVisible, showWelcome ? undefined : firstGroup)}
                   className="surface-page flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
                   {/* While saved tabs load the page stays blank rather than flashing the overview. */}

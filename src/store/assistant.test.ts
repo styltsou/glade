@@ -297,16 +297,22 @@ it("moves chats out of window storage once, keeping only the panel there", async
   await vi.waitFor(() => expect(saved.get("legacy")).toMatchObject({ scope: "notes", title: "From before" }));
 });
 
-it("gives the chat up to 40% of the window, at most 900px, while the note keeps at least 480px", () => {
-  expect(maxAssistantWidth(2560)).toBe(900); // 27"
-  expect(maxAssistantWidth(1728)).toBe(691); // 16"
-  expect(maxAssistantWidth(1440)).toBe(576); // 13-14"
-  expect(maxAssistantWidth(1280)).toBe(512);
-  expect(maxAssistantWidth(700)).toBe(340);
-  // The chosen width is drawn smaller in a small window, but kept for a bigger one.
-  expect(fitAssistantWidth(900, 1440)).toBe(576);
+it("fits chat to half the space outside the sidebar while preserving editor room", () => {
+  expect(maxAssistantWidth(2560)).toBe(1280);
+  expect(maxAssistantWidth(1440)).toBe(720);
+  expect(maxAssistantWidth(1440, 260)).toBe(590);
+  expect(maxAssistantWidth(1100, 260)).toBe(360);
+  expect(maxAssistantWidth(700, 260)).toBe(340);
+  expect(fitAssistantWidth(900, 1440, 260)).toBe(590);
   expect(fitAssistantWidth(900, 2560)).toBe(900);
   expect(fitAssistantWidth(200, 2560)).toBe(340);
+});
+
+it("keeps the chosen panel layout in persisted settings", () => {
+  useAssistant.getState().setLayout("chat-left");
+  const saved = useAssistant.persist.getOptions().partialize!(useAssistant.getState());
+  expect(saved).toMatchObject({ layout: "chat-left" });
+  useAssistant.getState().setLayout("chat-right");
 });
 
 it("tidies generated titles", () => {
