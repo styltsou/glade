@@ -34,9 +34,15 @@ const parent = (path: string) => (path.includes("/") ? path.slice(0, path.lastIn
 /** A path as the folder knows it: relative to `root`, or null outside it. */
 export function inFolder(path: string, root: string | null): string | null {
   if (!root) return null;
-  if (!path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path)) return path.replace(/^\.\//, "");
-  const prefix = root.endsWith("/") ? root : `${root}/`;
-  return path.startsWith(prefix) ? path.slice(prefix.length) : null;
+  path = path.replace(/\\/g, "/");
+  root = root.replace(/\\/g, "/");
+  if (path.startsWith("/") || /^[A-Za-z]:\//.test(path)) {
+    const prefix = root.endsWith("/") ? root : `${root}/`;
+    if (!path.startsWith(prefix)) return null;
+    path = path.slice(prefix.length);
+  }
+  const parts = path.split("/").filter((part) => part && part !== ".");
+  return parts.length && !parts.some((part) => part.startsWith(".")) ? parts.join("/") : null;
 }
 
 /** How a path reads in the chat: a note's title, else its file name. */
@@ -47,22 +53,70 @@ export function nameNote(path: string, root: string | null, titleOf: TitleOf): N
 }
 
 function named(paths: string[], root: string | null, titleOf: TitleOf): { notes: NamedNote[]; more?: number } {
-  const unique = [...new Set(paths)];
+  const unique = [...new Set(paths.map((path) => inFolder(path, root) ?? path))];
   const notes = unique.slice(0, MAX_NAMED).map((path) => nameNote(path, root, titleOf));
   return unique.length > MAX_NAMED ? { notes, more: unique.length - MAX_NAMED } : { notes };
 }
 
+/** Recognize only simple read-only shell steps. Anything ambiguous keeps the command label. */
+function commandActivity(tool: ToolUpdate): { kind: "read" | "search"; paths: string[] } | null {
+  const command = tool.command ?? tool.title ?? "";
+  if (!command || command.length > 20_000 || /[<>\\$`()]/.test(command)) return null;
+  const tokens = /[ \t\r]+|&&|;|\||\n|'[^']*'|"[^"]*"|[^\s'";&|<>\\$`()]+/gy;
+  const steps: string[][] = [[]];
+  let at = 0;
+  while (at < command.length) {
+    tokens.lastIndex = at;
+    const match = tokens.exec(command);
+    if (!match) return null;
+    const token = match[0];
+    at = tokens.lastIndex;
+    if (/^[ \t\r]+$/.test(token)) continue;
+    if (["&&", ";", "|", "\n"].includes(token)) {
+      if (!steps[steps.length - 1].length) return null;
+      steps.push([]);
+    } else steps[steps.length - 1].push(token.replace(/^(['"])(.*)\1$/s, "$2"));
+  }
+  let cwd = tool.cwd ?? "";
+  const paths: string[] = [];
+  let kind: "read" | "search" | null = null;
+  for (const [program, ...args] of steps) {
+    if (!program) return null;
+    if (program === "cd" && args.length === 1) {
+      cwd = args[0].startsWith("/") ? args[0] : [cwd, args[0]].filter(Boolean).join("/");
+      continue;
+    }
+    if (["rg", "grep", "find", "ls"].includes(program)) {
+      kind ??= "search";
+      // find's exec/delete actions are not searches alone.
+      if (program === "find" && args.some((arg) => ["-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"].includes(arg))) return null;
+      continue;
+    }
+    let files: string[];
+    if (program === "cat") files = args.filter((arg) => !arg.startsWith("-"));
+    else if (program === "sed" && args[0] === "-n" && /^\d+(?:,\d+|,\$)?p$/.test(args[1] ?? "")) files = args.slice(2);
+    else if (["head", "tail"].includes(program)) {
+      files = args.filter((arg, i) => !arg.startsWith("-") && !["-n", "-c"].includes(args[i - 1]) && !/^\d+$/.test(arg));
+    } else return null;
+    if (!files.length || files.some((path) => !NOTE.test(path) || /[*?\[\]{}]/.test(path))) return null;
+    kind = "read";
+    paths.push(...files.map((path) => path.startsWith("/") ? path : [cwd, path].filter(Boolean).join("/")));
+  }
+  return kind ? { kind, paths } : null;
+}
+
 /**
- * A tool call in plain words, or null for steps not worth a line (the agent thinking). Commands
- * are never quoted: a shell step reads "Working in your notes".
+ * A tool call in plain words, or null for thinking. Recognized shell reads name their notes;
+ * other commands remain honestly labelled as commands, without quoting the shell text.
  */
 export function describeTool(tool: ToolUpdate, root: string | null, titleOf: TitleOf): FriendlyLine | null {
   const running = tool.status === "pending" || tool.status === "in_progress" || !tool.status;
   const failed = tool.status === "failed";
   const pick = (doing: string, done: string, couldNot: string) => (failed ? couldNot : running ? doing : done);
-  const files = [...(tool.diffs ?? []).map((d) => d.path), ...(tool.locations ?? [])];
+  const command = tool.kind === "execute" ? commandActivity(tool) : null;
+  const files = [...(tool.diffs ?? []).map((d) => d.path), ...(tool.locations ?? []), ...(command?.paths ?? [])];
   const { notes, more } = named(files, root, titleOf);
-  switch (tool.kind) {
+  switch (command?.kind ?? tool.kind) {
     case "think": return null;
     case "read":
       return notes.length ? { kind: "read", lead: pick("Reading", "Read", "Couldn't read"), notes, more } : { kind: "read", lead: pick("Reading your notes", "Read your notes", "Couldn't read a note"), notes: [] };
@@ -74,11 +128,13 @@ export function describeTool(tool: ToolUpdate, root: string | null, titleOf: Tit
       if (created) return { kind: "create", lead: pick("Creating", "Created", "Couldn't create"), notes, more };
       return notes.length ? { kind: "edit", lead: pick("Editing", "Edited", "Couldn't edit"), notes, more } : { kind: "edit", lead: pick("Editing a note", "Edited a note", "Couldn't edit a note"), notes: [] };
     }
+    case "create": return notes.length ? { kind: "create", lead: pick("Creating", "Created", "Couldn't create"), notes, more } : { kind: "create", lead: pick("Creating a note", "Created a note", "Couldn't create a note"), notes: [] };
     case "delete": return { kind: "delete", lead: pick("Deleting", "Deleted", "Couldn't delete"), notes, more };
     case "move": return { kind: "move", lead: pick("Moving", "Moved", "Couldn't move"), notes, more };
     case "search": return { kind: "search", lead: pick("Searching your notes", "Searched your notes", "Couldn't search your notes"), notes: [] };
     case "fetch": return { kind: "fetch", lead: pick("Looking something up online", "Looked something up online", "Couldn't look it up online"), notes: [] };
-    default: return { kind: "work", lead: pick("Working in your notes", "Worked in your notes", "A step didn't work"), notes: [] };
+    case "execute": return { kind: "work", lead: pick("Running a command", "Ran a command", "A command didn't work"), notes, more };
+    default: return { kind: "work", lead: pick("Using a tool", "Used a tool", "A step didn't work"), notes, more };
   }
 }
 

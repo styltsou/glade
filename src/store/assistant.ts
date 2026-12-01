@@ -67,11 +67,15 @@ export function mergeTool(tools: ToolCall[] | undefined, update: ToolUpdate, at:
 }
 
 /** What the status line says while a tool runs, in plain words ("Reading Roadmap…"); never a command. */
-function toolActivity(tool: ToolCall): string | null {
-  if (tool.status === "completed" || tool.status === "failed") return "Working…";
+function toolActivity(tools: ToolCall[], fallback = "Working…"): string {
+  let tool: ToolCall | undefined;
+  for (const call of tools) {
+    if (call.kind !== "think" && call.status !== "completed" && call.status !== "failed") tool = call;
+  }
+  if (!tool) return fallback;
   const { target, noteCache } = useStore.getState();
   const line = describeTool(tool, target?.kind === "folder" ? target.path : null, (path) => noteCache?.[path]?.title);
-  return line ? `${lineText(line)}…` : null;
+  return line ? `${lineText(line)}…` : "Thinking…";
 }
 
 /** A permission request in an answer; `answer` is set once the user chose, or it was declined. */
@@ -515,13 +519,23 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
           if (event.kind === "permission") void answerPermission((JSON.parse(event.text) as PermissionCard).id, null);
           return;
         }
-        if (event.kind === "text") update((m) => ({ ...m, text: m.text + event.text }));
+        if (event.kind === "text") {
+          let activity = "Writing a response…";
+          update((m) => {
+            activity = toolActivity(m.tools ?? [], "Writing a response…");
+            return { ...m, text: m.text + event.text };
+          });
+          set((s) => {
+            const run = s.runs[scope];
+            return run?.id === id && run.activity !== "Waiting for your approval…" ? { runs: { ...s.runs, [scope]: { ...run, activity } } } : s;
+          });
+        }
         else if (event.kind === "tool") {
           const tool = JSON.parse(event.text) as ToolUpdate;
           let activity: string | null = null;
           update((m) => {
             const tools = mergeTool(m.tools, tool, m.text.length);
-            activity = toolActivity(tools.find((t) => t.id === tool.id)!);
+            activity = toolActivity(tools);
             return { ...m, tools };
           });
           if (activity) set((s) => {
@@ -555,6 +569,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       update((m) => ({ ...m, text: m.text ? `${m.text}\n\n${String(error)}` : String(error), state: "error", permissions: declineUnanswered(m.permissions) }));
     } finally {
       if (checkpoint) {
+        set((s) => s.runs[scope]?.id === id ? { runs: { ...s.runs, [scope]: { ...s.runs[scope]!, activity: "Finishing up…" } } } : s);
         const summary = await invoke<CheckpointSummary>("checkpoint_finish", { id: checkpoint }).catch(() => null);
         if (summary && (changedAnything(summary) || summary.yours.length)) update((m) => ({ ...m, checkpoint: { id: checkpoint!, state: "applied", summary } }));
       }

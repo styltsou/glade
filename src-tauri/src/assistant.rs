@@ -713,6 +713,24 @@ pub(crate) fn tool_event(update: &serde_json::Value) -> Option<serde_json::Value
     if let Some(locations) = update["locations"].as_array() {
         event["locations"] = locations.iter().filter_map(|l| l["path"].as_str()).take(50).collect::<Vec<_>>().into();
     }
+    // Some adapters name the file only in the tool input. Keep just the activity fields,
+    // rather than forwarding arbitrary input (which can include an entire note).
+    let input = &update["rawInput"];
+    if let Some(command) = input["command"].as_str() {
+        event["command"] = clip(command, MAX_DIFF_TEXT).into();
+    }
+    if let Some(cwd) = input["cwd"].as_str() {
+        event["cwd"] = clip(cwd, 4096).into();
+    }
+    if event.get("locations").and_then(|v| v.as_array()).is_none_or(Vec::is_empty) {
+        let path = ["file_path", "filePath", "path"].iter()
+            .filter_map(|key| input[*key].as_str())
+            .filter(|path| path.len() <= 4096)
+            .next();
+        if let Some(path) = path {
+            event["locations"] = serde_json::json!([path]);
+        }
+    }
     if let Some(content) = update["content"].as_array() {
         let mut diffs = Vec::new();
         let mut text = String::new();
@@ -732,6 +750,9 @@ pub(crate) fn tool_event(update: &serde_json::Value) -> Option<serde_json::Value
                     // could also mean truncating a file, so keep its explicit diff metadata.
                     if item["_meta"]["kind"] == "delete" {
                         diff["deleted"] = true.into();
+                    }
+                    if item["_meta"]["kind"] == "add" {
+                        diff["created"] = true.into();
                     }
                     diffs.push(diff);
                 }
@@ -1151,6 +1172,28 @@ mod tests {
         assert!(tool["diffs"][1].get("deleted").is_none());
         assert_eq!(tool["diffs"][2]["deleted"], true);
         assert_eq!(tool["diffs"][2]["large"], true);
+    }
+
+    #[test]
+    fn tool_activity_keeps_creation_metadata_and_file_inputs_before_completion() {
+        let call = serde_json::json!({
+            "toolCallId": "create", "kind": "edit", "status": "in_progress",
+            "rawInput": { "file_path": "/notes/New.md", "content": "private note text" },
+            "content": [{ "type": "diff", "path": "/notes/New.md", "oldText": "", "newText": "# New", "_meta": { "kind": "add" } }]
+        });
+        let tool = tool_event(&call).unwrap();
+        assert_eq!(tool["diffs"][0]["created"], true);
+        assert_eq!(tool["locations"], serde_json::json!(["/notes/New.md"]));
+        assert!(tool.get("rawInput").is_none());
+        let command = tool_event(&serde_json::json!({
+            "toolCallId": "read", "kind": "execute",
+            "rawInput": { "command": "cat 'New.md' && cat Plan.md", "cwd": "/notes" }
+        })).unwrap();
+        assert_eq!(command["command"], "cat 'New.md' && cat Plan.md");
+        assert_eq!(command["cwd"], "/notes");
+        let partial = tool_event(&serde_json::json!({ "toolCallId": "read", "status": "completed" })).unwrap();
+        assert!(partial.get("command").is_none());
+        assert!(partial.get("locations").is_none());
     }
 
     /// Reads and writes through Glade: an open editor's unsaved body comes back under the file's

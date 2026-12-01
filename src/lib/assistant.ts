@@ -114,6 +114,9 @@ export interface ToolUpdate {
   /** pending, in_progress, completed, failed */
   status?: string;
   locations?: string[];
+  /** Shell input when supplied by the adapter; used to describe simple read/search commands. */
+  command?: string;
+  cwd?: string;
   diffs?: ToolDiff[];
   /** A short excerpt of what it returned, such as a command's output. */
   output?: string;

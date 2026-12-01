@@ -6,6 +6,10 @@ import "./index.css";
 mockWindows("main");
 // Saved chats, in memory for the preview.
 const now = Date.now();
+const previewOptions = [
+  { id: "model", name: "Model", category: "model", type: "select", currentValue: "luna", options: [{ value: "luna", name: "Luna" }, { value: "small", name: "Small" }] },
+  { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "medium", name: "Medium" }, { value: "low", name: "Low" }] },
+];
 const savedChats = new Map<string, { id: string; scope: string; title: string; updated: number; messages: unknown[] }>([
   ["c1", { id: "c1", scope: "folder:/component-preview", title: "Summarize the polish ideas", updated: now - 3 * 60_000, messages: [{ id: "m1", role: "user", text: "Summarize the polish ideas" }, { id: "m2", role: "assistant", state: "complete", text: "Three themes stand out: spacing, motion and empty states." }] }],
   ["c2", { id: "c2", scope: "folder:/component-preview", title: "Delete the checked items in the grocery list", updated: now - 26 * 3600_000, messages: [{ id: "m3", role: "user", text: "Delete the checked items in the grocery list" }] }],
@@ -31,6 +35,8 @@ mockIPC((command, args) => {
   ];
   if (command === "assistant_sign_in" || command === "assistant_refresh_registry") return new Promise((resolve) => setTimeout(() => resolve(null), 1500));
   if (command === "assistant_warm") return true;
+  if (command === "assistant_session_options" || command === "assistant_agent_options") return previewOptions;
+  if (command === "assistant_set_session_option") { const option = previewOptions.find((option) => option.id === a.id); if (option) option.currentValue = a.value; return previewOptions; }
   // Codex's own modes, as its adapter offers them.
   if (command === "assistant_modes") return { current: "workspace-write", available: [
     { id: "read-only", name: "Read-only", description: "Requires approval to edit files and access the internet." },
@@ -68,12 +74,16 @@ if (new URLSearchParams(location.search).has("seed")) useAssistant.setState({ ch
 ] } } });
 // `?running` (or `?running=text`) shows a turn in progress: before its text, or while it streams.
 const running = new URLSearchParams(location.search).get("running");
+const streamingText = "I read the roadmap and checked [the source](https://example.com/guide).\n\nI'm creating a launch note with the next steps.";
 if (running !== null) useAssistant.setState({
   chats: { [scope]: { id: "running", messages: [
     { id: "ru", role: "user", text: "Summarize this note in three bullets" },
-    { id: "ra", role: "assistant", state: "incomplete", text: running === "text" ? "Here is the short version:\n\n- The note collects polish ideas" : "" },
+    { id: "ra", role: "assistant", state: "incomplete", text: running === "text" ? streamingText : "", ...(running === "text" ? { tools: [
+      { id: "read", kind: "execute", status: "completed", command: "cat roadmap.md", cwd: "/component-preview", at: streamingText.indexOf("\n\n") },
+      { id: "create", kind: "edit", status: "in_progress", diffs: [{ path: "/component-preview/launch.md", old: "", new: "# Launch ideas", created: true }], at: streamingText.length },
+    ] } : {}) },
   ] } },
-  runs: { [scope]: { id: "ra", conversation: "running", activity: "Starting Codex…" } },
+  runs: { [scope]: { id: "ra", conversation: "running", activity: running === "text" ? "Creating launch…" : "Starting Codex…" } },
 });
 // `?approval` shows an answer waiting for approval, and one already answered.
 if (new URLSearchParams(location.search).has("approval")) useAssistant.setState({

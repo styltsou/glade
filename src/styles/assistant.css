@@ -68,6 +68,10 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-markdown code { font-family: var(--font-mono); font-size: 0.9em; }
 .assistant-markdown :not(pre) > code { background: hsl(var(--muted)); padding: 1px 4px; border-radius: 3px; }
 .assistant-markdown blockquote { padding-left: 10px; border-left: 2px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); }
+.assistant-external-link { color: hsl(var(--primary)); text-decoration: underline; text-decoration-color: hsl(var(--primary) / 0.4); text-underline-offset: 3px; }
+.assistant-external-link:hover { text-decoration-color: currentColor; }
+.assistant-external-link:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; border-radius: 2px; }
+.assistant-external-icon { display: inline-block; margin-left: 2px; font-size: 0.8em; text-decoration: none; }
 .assistant-markdown table { border-collapse: collapse; display: block; overflow: auto; }
 .assistant-markdown :is(td,th) { padding: 4px 8px; border: 1px solid hsl(var(--border)); text-align: left; }
 .assistant-inline-host { display: block; white-space: normal; user-select: text; }
@@ -148,8 +152,9 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-action:hover { background: hsl(var(--foreground) / 0.06); color: hsl(var(--foreground)); }
 .assistant-action:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 
-/* A running turn: a shimmering status before its text arrives. */
+/* A running turn stays identifiable even between tool calls or after text has arrived. */
 .assistant-status { display: flex; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; }
+.assistant-running-dot { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; background: hsl(var(--primary)); }
 .assistant-status-time { font-size: 12px; font-variant-numeric: tabular-nums; color: hsl(var(--muted-foreground) / 0.7); }
 .assistant-shimmer {
   background: linear-gradient(90deg, hsl(var(--muted-foreground)) 0%, hsl(var(--muted-foreground)) 40%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 60%, hsl(var(--muted-foreground)) 100%);

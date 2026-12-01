@@ -12,7 +12,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { ModelPicker } from "./ModelPicker";
 import type { NoteData } from "@/types";
 import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, selectAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
-import { parseEdits } from "@/lib/assistantEdits";
 import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
@@ -58,6 +57,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     void assistantSessionOptions().then((options) => { if (alive.current && request === optionRequest.current) setAgentOptions(options ?? []); }).catch(() => {});
   };
   async function chooseOption(id: string, value: string) {
+    if (useAssistant.getState().runs[scope]) return;
     const request = ++optionRequest.current;
     setSettingOption(true);
     try { const options = await setAssistantSessionOption(id, value); if (alive.current && request === optionRequest.current) { setAgentOptions(options); setRestoreError(""); if (status) useAssistant.getState().setChatOptions(scope, status.agent, Object.fromEntries(options.map((option) => [option.id, option.currentValue]))); } }
@@ -84,11 +84,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const targets = useMemo(() => mentionTargets(entries), [entries]);
   const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
   const pickerOpen = !!match && !pickerDismissed;
-  const runningText = run ? messages?.find((m) => m.id === run.id)?.text ?? "" : "";
   const waitingPermission = run ? messages?.find((m) => m.id === run.id)?.permissions?.find((card) => !card.answer) : undefined;
-  const runningParts = run ? parseEdits(runningText) : null;
-  const editingNote = runningParts?.editing ?? null;
-  const streaming = !!runningParts?.display;
   const candidates = match && !pickerDismissed ? rankMentions(targets, match[1], (t) =>
     attachments.some((path) => path === t.path || isInside(t.path, path)) || (includeNote && t.path === activeNote?.path),
   ) : [];
@@ -254,7 +250,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)}
                 permissionsInComposer
                 onPermission={(request, option) => useAssistant.getState().answerPermission(scope, message.id, request, option)} />)}
-          {run && <RunStatus key={run.id} activity={run.activity} streaming={streaming} editing={editingNote} />}
+          {run && <RunStatus key={run.id} activity={run.activity} />}
         </div>
       </div>
       {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
@@ -322,7 +318,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             })()}
             <span className="flex-1" />
             <div className="flex min-w-0 items-center rounded-md bg-foreground/[0.04]">
-              <ModelPicker agents={readyAgents} agent={status?.agent} options={agentOptions} disabled={!!run || settingOption} onEffort={(id, value) => void chooseOption(id, value)} onSelect={(agent, option) => {
+              <ModelPicker agents={readyAgents} agent={status?.agent} options={agentOptions} disabled={settingOption} running={!!run} onEffort={(id, value) => void chooseOption(id, value)} onSelect={(agent, option) => {
                 if (agent === status?.agent && option) void chooseOption(option.id, option.value);
                 else if (option) useAssistant.getState().setChatOptions(scope, agent, { [option.id]: option.value });
                 else useAssistant.getState().setChatAgent(scope, agent);
@@ -337,23 +333,18 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   );
 }
 
-/**
- * What a running turn is doing before its text arrives: a shimmering status, with the time
- * once it takes a while.
- */
-function RunStatus({ activity, streaming, editing }: { activity: string; streaming: boolean; editing: string | null }) {
+/** Stays visible through text, tools and checkpoint finalization until the run actually ends. */
+function RunStatus({ activity }: { activity: string }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const started = Date.now();
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  const label = editing !== null ? (editing ? `Editing ${editing}…` : "Editing…") : streaming ? null : activity;
-  // Once text streams, the text itself shows progress.
-  if (!label) return null;
   return (
     <p className="assistant-status" role="status">
-      <span className="assistant-shimmer">{label}</span>
+      <span className="assistant-running-dot" aria-hidden />
+      <span className="assistant-shimmer">{activity || "Working…"}</span>
       {elapsed >= 4 && <span className="assistant-status-time">{elapsed}s</span>}
     </p>
   );

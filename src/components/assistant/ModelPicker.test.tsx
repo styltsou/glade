@@ -52,3 +52,35 @@ it("lists models by agent and selects an agent and model together without a prom
     else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
 });
+
+it("opens during a run for browsing while model and effort changes stay locked", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(invoke).mockClear();
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const select = vi.fn();
+  const effortSelect = vi.fn();
+  const options: AgentOption[] = [
+    { id: "model", name: "Model", category: "model", type: "select", currentValue: "luna", options: [{ value: "luna", name: "Luna" }, { value: "small", name: "Small" }] },
+    { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "medium", name: "Medium" }, { value: "low", name: "Low" }] },
+  ];
+  const render = (running: boolean) => act(async () => root.render(<ModelPicker agents={[{ id: "codex" }] as AgentInfo[]} agent="codex" options={options} disabled={false} running={running} onSelect={select} onEffort={effortSelect} />));
+  try {
+    await render(true);
+    const trigger = host.querySelector<HTMLButtonElement>("button")!;
+    expect(trigger.disabled).toBe(false);
+    await act(async () => trigger.click());
+    expect(document.body.textContent).toContain("Change model or effort after this response finishes");
+    const small = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) => item.textContent === "Small")!;
+    expect(small.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="Thinking effort"]')?.disabled).toBe(true);
+    await act(async () => small.click());
+    expect(select).not.toHaveBeenCalled();
+    expect(effortSelect).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+    await render(false);
+    expect(small.disabled).toBe(false);
+    await act(async () => small.click());
+    expect(select).toHaveBeenCalledWith("codex", { id: "model", value: "small" });
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

@@ -129,7 +129,7 @@ const FRIENDLY_ICONS: Record<FriendlyLine["kind"], typeof FileText> = {
   read: FileText, edit: FilePen, create: FilePlus, delete: Trash2, move: FolderInput, rename: PencilLine, retitle: Heading, links: Link2, search: Search, work: Sparkles, fetch: Globe,
 };
 
-/** A step in plain words while the agent works: "Reading Roadmap", "Working in your notes". */
+/** A step in plain words while the agent works: "Reading Roadmap", "Running a command". */
 function FriendlyToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
   const { root, titleOf, lookup } = useNaming();
   const line = describeTool(live ? tool : { ...tool, status: tool.status === "failed" ? "failed" : "completed" }, root, titleOf);

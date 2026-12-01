@@ -421,12 +421,31 @@ describe("the agent's tool calls", () => {
     // Plain words, never the command.
     expect(useAssistant.getState().runs.notes?.activity).toBe("Editing Plan.md…");
     emit!({ kind: "tool", text: JSON.stringify({ id: "t1", status: "completed" }) });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Working…");
     emit!({ kind: "text", text: "Done." });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Writing a response…");
     finish({ stopReason: "end_turn" });
     await sending;
     const answer = useAssistant.getState().chats.notes.messages[1];
     expect(answer.text).toBe("Tidying it. Done.");
     expect(answer.tools).toEqual([{ id: "t1", title: "sed -i s/a/b/ Plan.md", kind: "edit", status: "completed", locations: ["/notes/Plan.md"], at: 12 }]);
+  });
+
+  it("keeps the active parallel tool in the status when another tool finishes", async () => {
+    let emit: Parameters<typeof runAssistant>[2] | undefined;
+    let finish!: (value: { stopReason: string }) => void;
+    vi.mocked(runAssistant).mockImplementationOnce((_id, _prompt, callback) => { emit = callback; return new Promise((resolve) => { finish = resolve; }); });
+    const sending = useAssistant.getState().send("notes", "Read both notes", []);
+    await vi.waitFor(() => expect(emit).toBeDefined());
+    emit!({ kind: "tool", text: JSON.stringify({ id: "read", kind: "execute", status: "in_progress", command: "cat Plan.md", cwd: "/notes" }) });
+    emit!({ kind: "tool", text: JSON.stringify({ id: "other", kind: "execute", status: "in_progress" }) });
+    emit!({ kind: "tool", text: JSON.stringify({ id: "other", status: "completed" }) });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Reading Plan.md…");
+    emit!({ kind: "text", text: "I found the plan." });
+    expect(useAssistant.getState().runs.notes?.activity).toBe("Reading Plan.md…");
+    finish({ stopReason: "end_turn" });
+    await sending;
+    expect(useAssistant.getState().runs.notes).toBeUndefined();
   });
 });
 

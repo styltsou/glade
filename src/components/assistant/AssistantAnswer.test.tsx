@@ -267,7 +267,7 @@ it("shows plain steps while the agent works, naming notes and never quoting comm
   };
   await act(async () => root.render(<AssistantAnswer message={message} running copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
   const lines = [...host.querySelectorAll(".assistant-tool")].map((li) => li.textContent);
-  expect(lines).toEqual(["Read Plan", "Working in your notes"]);
+  expect(lines).toEqual(["Read Plan", "Running a command"]);
   expect(host.textContent).not.toContain("xargs");
   expect(host.querySelector(".assistant-tool[data-status='in_progress'] [data-spin]")).not.toBeNull();
 });
