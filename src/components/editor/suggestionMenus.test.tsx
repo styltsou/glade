@@ -72,3 +72,15 @@ describe.each([
 		expect(selectedIndex()).toBe(1);
 	});
 });
+
+it("exposes block options and their selection to accessibility tools", () => {
+	const ref = createRef<SlashCommandMenuHandle>();
+	act(() => root.render(<SlashCommandMenu ref={ref} items={slashCommands} command={() => {}} />));
+	const list = host.querySelector('[role="listbox"][aria-label="Insert block"]');
+	const options = list?.querySelectorAll('[role="option"]');
+	expect(options?.length).toBe(slashCommands.length);
+	expect(options?.[0].getAttribute("aria-selected")).toBe("true");
+	arrowDown(ref.current!);
+	expect(options?.[0].getAttribute("aria-selected")).toBe("false");
+	expect(options?.[1].getAttribute("aria-selected")).toBe("true");
+});

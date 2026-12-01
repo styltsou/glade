@@ -58,24 +58,23 @@ export const slashCommandsPluginKey = new PluginKey('slashCommands');
 type SlashCommandCallback = (props: SuggestionProps<SlashCommandItem>) => void;
 type ExitCallback = () => void;
 
-let onStartCallback: SlashCommandCallback | null = null;
-let onUpdateCallback: SlashCommandCallback | null = null;
-let onExitCallback: ExitCallback | null = null;
+const callbacks = new WeakMap<Editor, {
+  onStart: SlashCommandCallback;
+  onUpdate: SlashCommandCallback;
+  onExit: ExitCallback;
+}>();
 
 export function registerSlashCommandCallbacks(
+  editor: Editor,
   onStart: SlashCommandCallback,
   onUpdate: SlashCommandCallback,
   onExit: ExitCallback
 ) {
-  onStartCallback = onStart;
-  onUpdateCallback = onUpdate;
-  onExitCallback = onExit;
+  callbacks.set(editor, { onStart, onUpdate, onExit });
 }
 
-export function unregisterSlashCommandCallbacks() {
-  onStartCallback = null;
-  onUpdateCallback = null;
-  onExitCallback = null;
+export function unregisterSlashCommandCallbacks(editor: Editor) {
+  callbacks.delete(editor);
 }
 
 export function executeSlashCommand(editor: Editor, range: { from: number; to: number }, command: string) {
@@ -174,31 +173,23 @@ export const SlashCommands = Extension.create({
               if (!props.clientRect) {
                 return;
               }
-              if (onStartCallback) {
-                onStartCallback(props);
-              }
+              callbacks.get(this.editor)?.onStart(props);
             },
             onUpdate: (props: SuggestionProps<SlashCommandItem>) => {
               if (!props.clientRect) {
                 return;
               }
-              if (onUpdateCallback) {
-                onUpdateCallback(props);
-              }
+              callbacks.get(this.editor)?.onUpdate(props);
             },
             onKeyDown: (props: SuggestionKeyDownProps) => {
               if (props.event.key === 'Escape') {
-                if (onExitCallback) {
-                  onExitCallback();
-                }
+                callbacks.get(this.editor)?.onExit();
                 return true;
               }
               return false;
             },
             onExit: () => {
-              if (onExitCallback) {
-                onExitCallback();
-              }
+              callbacks.get(this.editor)?.onExit();
             },
           };
         },

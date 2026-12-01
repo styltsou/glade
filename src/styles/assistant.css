@@ -147,7 +147,10 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-tool-files { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13px; }
 .assistant-tool-path { color: hsl(var(--muted-foreground)); }
 .assistant-tool-diff { margin-top: 2px; font-size: 13px; }
-.assistant-tool-diff > summary { cursor: pointer; list-style-position: inside; }
+.assistant-tool-diff > summary, .assistant-review > summary, .assistant-review-note > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.assistant-tool-diff > summary::-webkit-details-marker, .assistant-review > summary::-webkit-details-marker, .assistant-review-note > summary::-webkit-details-marker { display: none; }
+.assistant-disclosure-chevron { width: 14px; height: 14px; flex: none; color: hsl(var(--muted-foreground)); }
+details[open] > summary > .assistant-disclosure-chevron { transform: rotate(180deg); }
 .assistant-tool-counts [data-kind="added"] { color: hsl(142 60% 38%); }
 .assistant-tool-counts [data-kind="removed"] { color: hsl(var(--destructive)); }
 .assistant-tool-lines { margin-top: 4px; max-height: 320px; overflow: auto; padding: 6px 8px; border-radius: var(--radius-md); background: hsl(var(--muted)); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -220,7 +223,14 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 [data-mode="dark"] .assistant-tool-counts [data-kind="added"],
 [data-mode="dark"] .assistant-tool-lines [data-kind="added"] { color: hsl(142 50% 62%); }
 .assistant-checkpoint { margin-top: 8px; font-size: 13px; line-height: 20px; }
-.assistant-checkpoint > details > summary { cursor: pointer; color: hsl(var(--muted-foreground)); list-style-position: inside; }
+.assistant-review { margin-top: 8px; border: 1px solid hsl(var(--border)); border-radius: var(--radius-md); padding: 6px 9px; }
+.assistant-review > summary, .assistant-review-note > summary { overflow-wrap: anywhere; }
+.assistant-review > summary { font-weight: 500; }
+.assistant-review > summary span { color: hsl(var(--muted-foreground)); font-weight: 400; }
+.assistant-review-note { margin-top: 5px; }
+.assistant-review-undo { margin-top: 8px; color: hsl(var(--muted-foreground)); text-decoration: underline; text-underline-offset: 3px; }
+.assistant-review-undo:hover { color: hsl(var(--foreground)); }
+.assistant-checkpoint > details > summary { color: hsl(var(--muted-foreground)); }
 .assistant-checkpoint-list { margin-top: 4px; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .assistant-checkpoint-note { margin-top: 4px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
 .assistant-checkpoint-note[data-error] { color: hsl(var(--destructive)); }

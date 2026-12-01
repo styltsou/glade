@@ -112,6 +112,7 @@ pub fn run() {
             graph::get_note_graph,
             checkpoint::checkpoint_create,
             checkpoint::checkpoint_finish,
+            checkpoint::checkpoint_review,
             checkpoint::checkpoint_restore,
             assistant::assistant_status,
             assistant::assistant_agents,

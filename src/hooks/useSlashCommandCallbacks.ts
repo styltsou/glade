@@ -29,6 +29,7 @@ export function useSlashCommandCallbacks(editor: Editor | null) {
 		if (!editor) return;
 
 		registerSlashCommandCallbacks(
+			editor,
 			(props) => {
 				if (!props.clientRect) return;
 				const clientRect = props.clientRect();
@@ -85,7 +86,7 @@ export function useSlashCommandCallbacks(editor: Editor | null) {
 		);
 
 		return () => {
-			unregisterSlashCommandCallbacks();
+			unregisterSlashCommandCallbacks(editor);
 			setVisible(false);
 		};
 	}, [editor]);

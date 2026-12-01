@@ -1,4 +1,4 @@
-import { Ban, Brain, Check, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Link2, ListTree, Loader2, PencilLine, Redo2, Search, ShieldQuestion, Sparkles, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
+import { Ban, Brain, Check, ChevronDown, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Link2, ListTree, Loader2, PencilLine, Redo2, Search, ShieldQuestion, Sparkles, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { AssistantMarkdown } from "@/components/assistant/AssistantMarkdown";
@@ -14,6 +14,12 @@ import type { ToolDiff } from "@/lib/assistant";
 import { diffCounts, lineDiff } from "@/lib/lineDiff";
 import { relativeTo } from "@/lib/paths";
 import type { ApprovalDecision } from "@/lib/assistantChanges";
+import { invoke } from "@tauri-apps/api/core";
+
+/** Native details keeps keyboard and screen-reader behavior; the icon follows its label. */
+function DisclosureChevron() {
+  return <ChevronDown className="assistant-disclosure-chevron" aria-hidden="true" />;
+}
 
 /** What one change says in the chat, and which icon it carries. */
 function describeEdit(edit: AppliedEdit, link: (label: string, path?: string) => React.ReactNode, current: (path: string) => string | undefined) {
@@ -167,7 +173,7 @@ export function PermissionRequest({ card, running, onAnswer }: { card: AnsweredP
       <p className="assistant-approval-title"><ShieldQuestion className="size-4 shrink-0" aria-hidden /><span>The agent wants to <FriendlyText line={asks} lookup={lookup} /></span></p>
       {(card.detail || amendment) && (
         <details className="assistant-tool-diff">
-          <summary className="text-muted-foreground">{card.kind === "execute" ? "Show command" : "Show details"}</summary>
+          <summary className="text-muted-foreground">{card.kind === "execute" ? "Show command" : "Show details"}<DisclosureChevron /></summary>
           {card.detail && <code className="assistant-permission-detail">{card.detail}</code>}
           {amendment && <p className="assistant-permission-detail">{amendment.name}</p>}
         </details>
@@ -219,6 +225,7 @@ function ToolDiffView({ diff }: { diff: ToolDiff }) {
           {created && " · new file"}
           {counts ? <> · <span data-kind="added">+{counts.added}</span> <span data-kind="removed">−{counts.removed}</span></> : !created && " · too large to show"}
         </span>
+        <DisclosureChevron />
       </summary>
       {lines && lines.length > 0 && (
         <pre className="assistant-tool-lines">{lines.map((line, i) => (
@@ -249,7 +256,7 @@ function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
         {tool.diffs?.map((diff) => <ToolDiffView key={diff.path} diff={diff} />)}
         {tool.output && (
           <details className="assistant-tool-diff">
-            <summary className="text-muted-foreground">Output</summary>
+            <summary className="text-muted-foreground">Output<DisclosureChevron /></summary>
             <pre className="assistant-tool-lines">{tool.output}</pre>
           </details>
         )}
@@ -258,11 +265,64 @@ function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
   );
 }
 
+type SavedDiff = { before: string | null; after: string | null; large: boolean };
+
+/** Load the checkpoint copies only when this note is opened for review. */
+function CheckpointDiff({ id, path, label }: { id: string; path: string; label: string }) {
+  const [diff, setDiff] = useState<SavedDiff | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const lines = diff && !diff.large ? lineDiff(diff.before ?? "", diff.after ?? "") : null;
+  const load = async () => {
+    if (diff || loading) return;
+    setLoading(true);
+    setError("");
+    try { setDiff(await invoke<SavedDiff>("checkpoint_review", { id, path })); }
+    catch { setError("The saved comparison is no longer available."); }
+    finally { setLoading(false); }
+  };
+  let comparison: React.ReactNode = null;
+  if (diff && !lines) comparison = <p className="assistant-checkpoint-note">This note is too large to compare here.</p>;
+  else if (diff && lines?.length === 0) comparison = <p className="assistant-checkpoint-note">No line differences to show.</p>;
+  else if (lines) comparison = <pre className="assistant-tool-lines" aria-label={`Changes in ${path}`}>{lines.map((line, i) => (
+    <span key={i} data-kind={line.kind}>{line.kind === "added" ? "+ " : line.kind === "removed" ? "− " : "  "}{line.text}{"\n"}</span>
+  ))}</pre>;
+  return (
+    <details className="assistant-review-note" onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
+      <summary>{label}<DisclosureChevron /></summary>
+      {loading && <p className="assistant-checkpoint-note" role="status">Loading comparison…</p>}
+      {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
+      {comparison}
+    </details>
+  );
+}
+
+function CheckpointReview({ checkpoint, onToggleEdits }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void }) {
+  const { summary } = checkpoint;
+  const items = [
+    ...(summary.retitled ?? []).map(({ path }) => ({ path, label: `Retitled · ${path}` })),
+    ...summary.changed.map((path) => ({ path, label: `Edited · ${path}` })),
+    ...summary.created.map((path) => ({ path, label: `Created · ${path}` })),
+    ...summary.deleted.map((path) => ({ path, label: `Deleted · ${path}` })),
+    ...summary.moved.map(([from, path]) => ({ path, label: `Moved · ${from} → ${path}` })),
+    ...(summary.relinked ?? []).map((path) => ({ path, label: `Updated links · ${path}` })),
+  ];
+  if (!items.length) return null;
+  return (
+    <details className="assistant-review">
+      <summary>Review changes <span>({items.length})</span><DisclosureChevron /></summary>
+      <p className="assistant-checkpoint-note">{checkpoint.state === "undone" ? "These changes were undone." : "These changes are saved in your notes."} Compare the turn’s before and after copies below.</p>
+      {items.map(({ path, label }) => <CheckpointDiff key={path} id={checkpoint.id} path={path} label={label} />)}
+      <button type="button" className="assistant-review-undo" onClick={onToggleEdits}>{checkpoint.state === "undone" ? "Redo all changes" : "Undo all changes"}</button>
+    </details>
+  );
+}
+
 /**
  * What the turn changed, one plain line per note ("Edited Roadmap", "Renamed draft → final"), from
  * the checkpoint, so shell changes count too. Undo reverses them all; what it left alone is said.
  */
-function CheckpointView({ checkpoint }: { checkpoint: TurnCheckpoint }) {
+function CheckpointView({ checkpoint, onToggleEdits }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void }) {
   const { summary, state, skipped, error } = checkpoint;
   const { titleOf, lookup } = useNaming();
   const undone = state === "undone";
@@ -283,6 +343,7 @@ function CheckpointView({ checkpoint }: { checkpoint: TurnCheckpoint }) {
           })}
         </ul>
       )}
+      <CheckpointReview checkpoint={checkpoint} onToggleEdits={onToggleEdits} />
       {summary.yours.length > 0 && <p className="assistant-checkpoint-note">You edited {summary.yours.map(name).join(", ")} while the agent worked; Undo leaves {summary.yours.length === 1 ? "it" : "them"} as you left {summary.yours.length === 1 ? "it" : "them"}.</p>}
       {skipped?.map(([path, reason]) => <p key={path} className="assistant-checkpoint-note">Left {name(path)} as is: {reason}.</p>)}
       {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
@@ -344,7 +405,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
       {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} detailed={details} /> : display && <AssistantMarkdown text={display} />}
       {message.permissions?.filter((card) => !permissionsInComposer || card.answer || !running).map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
-      {checkpoint && <CheckpointView checkpoint={checkpoint} />}
+      {checkpoint && <CheckpointView checkpoint={checkpoint} onToggleEdits={onToggleEdits} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}
       {message.state === "incomplete" && !running && <p className="mt-1.5 text-[13px] text-muted-foreground">Incomplete</p>}
       {(display || undoable.length > 0) && !running && (

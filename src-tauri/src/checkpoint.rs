@@ -20,6 +20,8 @@ use crate::{config, links, vault, workspace};
 
 /// Notes larger than this are not stored, so a turn cannot restore them.
 const MAX_FILE: u64 = 5 * 1024 * 1024;
+/// Limit the amount returned to the chat for a single visual comparison.
+const MAX_REVIEW_FILE: u64 = 200_000;
 /// Checkpoints kept, newest first, and how long they live.
 const MAX_TURNS: usize = 200;
 const MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
@@ -92,6 +94,14 @@ fn retitles(store: &Path, before: &Snapshot, after: &Snapshot, changed: &[String
 pub struct Outcome {
     pub restored: Vec<String>,
     pub skipped: Vec<(String, String)>,
+}
+
+/// The immutable saved sides of one change, independent of the current file on disk.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ReviewDiff {
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub large: bool,
 }
 
 fn now() -> u64 {
@@ -181,6 +191,32 @@ fn load(store: &Path, id: &str, root: &Path) -> Result<Turn, AppError> {
         return Err(AppError::InvalidPath("This checkpoint belongs to another folder".into()));
     }
     Ok(turn)
+}
+
+/// Compare one changed path using only the turn's own saved snapshots.
+pub fn review_at(store: &Path, id: &str, root: &Path, path: &str) -> Result<ReviewDiff, AppError> {
+    let turn = load(store, id, root)?;
+    let after = turn.after.as_ref().ok_or_else(|| AppError::Conflict("The turn is still running".into()))?;
+    let changes = compare(&turn.before, after, &turn.moves);
+    let old_path = changes.moved.iter().find(|(_, to)| to == path).map(|(from, _)| from.as_str()).unwrap_or(path);
+    let is_moved = old_path != path;
+    let before = turn.before.files.get(old_path);
+    let next = after.files.get(path);
+    if !is_moved && (before == next || (before.is_none() && next.is_none())) {
+        return Err(AppError::NotFound("This note is not in the turn's changes".into()));
+    }
+    let read = |hash: Option<&String>| -> Result<Option<Vec<u8>>, AppError> {
+        hash.map(|hash| std::fs::read(blob_path(store, hash)).map_err(|_| AppError::NotFound("The saved copy is no longer available".into()))).transpose()
+    };
+    let (before, after) = (read(before)?, read(next)?);
+    if before.as_ref().is_some_and(|b| b.len() as u64 > MAX_REVIEW_FILE)
+        || after.as_ref().is_some_and(|b| b.len() as u64 > MAX_REVIEW_FILE) {
+        return Ok(ReviewDiff { before: None, after: None, large: true });
+    }
+    let text = |bytes: Option<Vec<u8>>| -> Result<Option<String>, AppError> {
+        bytes.map(|b| String::from_utf8(b).map_err(|_| AppError::Internal("The saved note is not text".into()))).transpose()
+    };
+    Ok(ReviewDiff { before: text(before)?, after: text(after)?, large: false })
 }
 
 /// What changed from one snapshot to the other. `moves` are known moves; otherwise a note that
@@ -436,6 +472,12 @@ pub async fn checkpoint_finish(window: tauri::Window, id: String) -> Result<Summ
 }
 
 #[tauri::command]
+pub async fn checkpoint_review(window: tauri::Window, id: String, path: String) -> Result<ReviewDiff, AppError> {
+    let root = folder(&window)?;
+    blocking(move || review_at(&store()?, &id, &root, &path)).await
+}
+
+#[tauri::command]
 pub async fn checkpoint_restore(window: tauri::Window, id: String, undo: bool) -> Result<Outcome, AppError> {
     let root = folder(&window)?;
     let outcome = blocking(move || restore_at(&store()?, &id, &root, undo)).await?;
@@ -460,6 +502,42 @@ mod tests {
 
     fn read(root: &Path, path: &str) -> Option<String> {
         fs::read_to_string(root.join(path)).ok()
+    }
+
+    #[test]
+    fn review_uses_saved_turn_copies_for_edits_creations_deletions_and_moves() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        fs::write(root.join("plan.md"), "# Plan\n\nagent edit\n").unwrap();
+        fs::write(root.join("new.md"), "# New\n").unwrap();
+        fs::remove_file(root.join("old.md")).unwrap();
+        fs::rename(root.join("projects/moving.md"), root.join("moved.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        fs::write(root.join("plan.md"), "later user change").unwrap();
+        let edited = review_at(store, &id, root, "plan.md").unwrap();
+        assert_eq!(edited.before.as_deref(), Some("# Plan\n"));
+        assert_eq!(edited.after.as_deref(), Some("# Plan\n\nagent edit\n"));
+        assert_eq!(review_at(store, &id, root, "new.md").unwrap().before, None);
+        assert_eq!(review_at(store, &id, root, "old.md").unwrap().after, None);
+        let moved = review_at(store, &id, root, "moved.md").unwrap();
+        assert_eq!(moved.before, moved.after);
+        assert!(review_at(store, &id, root, "mine.md").is_err());
+        assert!(review_at(store, &id, Path::new("/other"), "plan.md").is_err());
+    }
+
+    #[test]
+    fn review_reports_large_or_missing_saved_copies() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        assert!(review_at(store, &id, root, "plan.md").is_err(), "unfinished turns cannot be reviewed");
+        fs::write(root.join("plan.md"), "x".repeat(MAX_REVIEW_FILE as usize + 1)).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert!(review_at(store, &id, root, "plan.md").unwrap().large);
+        let turn = load(store, &id, root).unwrap();
+        fs::remove_file(blob_path(store, turn.after.unwrap().files.get("plan.md").unwrap())).unwrap();
+        assert!(review_at(store, &id, root, "plan.md").is_err());
     }
 
     #[test]

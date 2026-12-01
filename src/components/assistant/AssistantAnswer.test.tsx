@@ -5,6 +5,8 @@ import { AssistantAnswer } from "./AssistantAnswer";
 import type { ChatMessage } from "@/store/assistant";
 
 const openNote = vi.hoisted(() => vi.fn());
+const checkpointReview = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: checkpointReview }));
 vi.mock("@/store", () => ({ useStore: { getState: () => ({ openNote, target: { kind: "folder", path: "/notes" } }) } }));
 vi.mock("@/components/assistant/useNoteLookup", () => ({ useNoteLookup: () => () => ({ exists: true }) }));
 // Only the answer with this id has a card waiting for its approval.
@@ -18,6 +20,34 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.replaceChildren();
   vi.unstubAllGlobals();
+  checkpointReview.mockReset();
+});
+
+it("reviews saved checkpoint changes separately from tool details and keeps Undo available", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  checkpointReview.mockResolvedValue({ before: "# Plan\nold", after: "# Plan\nnew", large: false });
+  const undo = vi.fn();
+  const message: ChatMessage = { id: "review", role: "assistant", text: "Done.", state: "complete", checkpoint: {
+    id: "cp", state: "applied", summary: { changed: ["plan.md"], created: [], deleted: [], moved: [], yours: [] },
+  } };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={undo} />));
+  expect(host.textContent).toContain("Review changes");
+  expect(checkpointReview).not.toHaveBeenCalled();
+  const review = host.querySelector<HTMLDetailsElement>(".assistant-review")!;
+  expect(review.querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
+  expect(review.querySelector("summary svg")?.getAttribute("aria-hidden")).toBe("true");
+  await act(async () => { review.open = true; });
+  const note = host.querySelector<HTMLDetailsElement>(".assistant-review-note")!;
+  expect(note.querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
+  await act(async () => { note.open = true; note.dispatchEvent(new Event("toggle")); });
+  expect(checkpointReview).toHaveBeenCalledWith("checkpoint_review", { id: "cp", path: "plan.md" });
+  expect(host.querySelector(".assistant-tool-lines")?.textContent).toContain("− old");
+  expect(host.querySelector(".assistant-tool-lines")?.textContent).toContain("+ new");
+  expect(host.textContent).toContain("changes are saved");
+  expect(host.querySelector('button[aria-label="Undo changes"]')).not.toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>(".assistant-review-undo")!.click());
+  expect(undo).toHaveBeenCalledOnce();
 });
 
 it("offers Undo for an edits-only answer and opens the edit's current path after Undo", async () => {
@@ -110,6 +140,7 @@ it("asks in plain words, keeps the command one click away, then shows one line p
   const card = host.querySelector('[aria-label="Approve the agent\'s request"]')!;
   expect(card.querySelector(".assistant-approval-title")?.textContent).toBe("The agent wants to run a command in your notes folder");
   expect(card.querySelector("details summary")?.textContent).toBe("Show command");
+  expect(card.querySelector("details summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
   expect(card.querySelector("details code")?.textContent).toBe("rm old.md");
   // Allowing first, refusing last, with the agent's own names.
   const buttons = [...card.querySelectorAll(".assistant-approval-actions button")];
@@ -207,6 +238,8 @@ it("shows each step where it happened, with file links and changed lines, under 
   expect(tools.map((t) => t.getAttribute("data-status"))).toEqual(["completed", "completed", "failed", "pending"]);
   expect(tools[3].textContent).toBe("Run rm old.md · not finished");
   expect(tools[1].textContent).toContain("+1 −0");
+  expect(tools[1].querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
+  expect(tools[2].querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
   expect(tools[1].querySelector(".assistant-tool-lines")?.textContent).toContain("+ - two");
   expect(tools[2].textContent).toContain("failed");
   // Nothing spins in a finished answer.

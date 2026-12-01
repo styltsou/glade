@@ -216,6 +216,8 @@ export const SlashCommandMenu = forwardRef<
 			>
 				<div
 					ref={commandListRef}
+					role="listbox"
+					aria-label="Insert block"
 					className="max-h-80 overflow-y-auto p-1"
 					style={{ scrollbarWidth: "none" }}
 				>
@@ -232,6 +234,8 @@ export const SlashCommandMenu = forwardRef<
 								</div>
 							)}
 							<div
+								role="option"
+								aria-selected={index === selectedIndex}
 								onMouseDown={(event) => event.preventDefault()}
 								onClick={() => props.command(item)}
 								onMouseMove={(event) => hoverSelect(event, index)}

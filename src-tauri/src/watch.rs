@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use notify_debouncer_full::notify::event::{EventKind, ModifyKind, RenameMode};
+use notify_debouncer_full::notify::event::{AccessKind, AccessMode, EventKind, ModifyKind, RenameMode};
 use notify_debouncer_full::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, Debouncer, RecommendedCache};
 use serde::Serialize;
@@ -159,6 +159,14 @@ fn paired_renames(events: &[notify_debouncer_full::DebouncedEvent]) -> Vec<(Path
         .collect()
 }
 
+/// Opening or reading a file does not change it. Keep write-close events because some
+/// watcher backends report a completed write as an access event.
+fn changed_paths(events: Vec<notify_debouncer_full::DebouncedEvent>) -> Vec<PathBuf> {
+    events.into_iter().filter(|event| !matches!(event.event.kind,
+        EventKind::Access(AccessKind::Open(_) | AccessKind::Read | AccessKind::Close(AccessMode::Read))
+    )).flat_map(|event| event.event.paths).collect()
+}
+
 pub struct Outcome {
     /// Markdown files changed by someone else, with what happened to them.
     pub external: Vec<(PathBuf, &'static str)>,
@@ -238,7 +246,7 @@ pub fn restart(app: &AppHandle, label: &str) {
         // A folder window follows renames made by other programs, as it does its own.
         let renames = paired_renames(&events);
         let moves = if loose_file.is_none() { external_moves(&root, &renames) } else { Vec::new() };
-        let mut paths: Vec<PathBuf> = events.into_iter().flat_map(|e| e.event.paths).collect();
+        let mut paths = changed_paths(events);
         paths.sort();
         paths.dedup();
         // Both sides of a followed move are neither someone's edit nor a deletion.
@@ -412,6 +420,27 @@ mod tests {
         let file = dir.path().join("fresh.md");
         std::fs::write(&file, "x").unwrap();
         assert_eq!(disk_state(&file), DiskState::Unchanged);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn real_watcher_ignores_reads_but_reports_external_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let file = root.join("note.md");
+        std::fs::write(&file, "original").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = new_debouncer(Duration::from_millis(100), None, move |result: DebounceEventResult| {
+            let _ = tx.send(result);
+        }).unwrap();
+        watcher.watch(&root, RecursiveMode::Recursive).unwrap();
+        std::fs::read_to_string(&file).unwrap();
+        let events = rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        assert!(changed_paths(events).is_empty(), "reading must not appear as a file change");
+        std::fs::write(&file, "edited externally").unwrap();
+        let events = rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        let outcome = process_paths(&root, None, changed_paths(events));
+        assert!(outcome.external.iter().any(|(path, kind)| path == &file && *kind == "modified"));
     }
 
     #[test]
