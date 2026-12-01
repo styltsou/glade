@@ -230,6 +230,7 @@ details[open] > summary > .assistant-disclosure-chevron { transform: rotate(180d
 .assistant-review-note { margin-top: 5px; }
 .assistant-review-undo { margin-top: 8px; color: hsl(var(--muted-foreground)); text-decoration: underline; text-underline-offset: 3px; }
 .assistant-review-undo:hover { color: hsl(var(--foreground)); }
+.assistant-review-undo:disabled { opacity: 0.5; cursor: not-allowed; }
 .assistant-checkpoint > details > summary { color: hsl(var(--muted-foreground)); }
 .assistant-checkpoint-list { margin-top: 4px; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .assistant-checkpoint-note { margin-top: 4px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }

@@ -247,6 +247,8 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             : <AssistantAnswer key={message.id} message={message} running={run?.id === message.id} copied={copied === message.id}
                 onCopy={(text) => void writeText(text).then(() => setCopied(message.id)).catch((cause) => setError(String(cause)))}
                 onToggleEdits={() => void useAssistant.getState().toggleEdits(scope, message.id)}
+                onToggleNote={(path) => void useAssistant.getState().toggleCheckpointNote(scope, message.id, path)}
+                undoDisabled={!!run}
                 onApprove={(decision) => useAssistant.getState().answerApproval(scope, message.id, decision)}
                 permissionsInComposer
                 onPermission={(request, option) => useAssistant.getState().answerPermission(scope, message.id, request, option)} />)}

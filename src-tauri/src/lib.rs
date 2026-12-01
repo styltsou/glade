@@ -114,6 +114,7 @@ pub fn run() {
             checkpoint::checkpoint_finish,
             checkpoint::checkpoint_review,
             checkpoint::checkpoint_restore,
+            checkpoint::checkpoint_restore_note,
             assistant::assistant_status,
             assistant::assistant_agents,
             assistant::assistant_install_agent,

@@ -28,10 +28,11 @@ it("reviews saved checkpoint changes separately from tool details and keeps Undo
   root = createRoot(host);
   checkpointReview.mockResolvedValue({ before: "# Plan\nold", after: "# Plan\nnew", large: false });
   const undo = vi.fn();
+  const undoNote = vi.fn();
   const message: ChatMessage = { id: "review", role: "assistant", text: "Done.", state: "complete", checkpoint: {
     id: "cp", state: "applied", summary: { changed: ["plan.md"], created: [], deleted: [], moved: [], yours: [] },
   } };
-  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={undo} />));
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={undo} onToggleNote={undoNote} />));
   expect(host.textContent).toContain("Review changes");
   expect(checkpointReview).not.toHaveBeenCalled();
   const review = host.querySelector<HTMLDetailsElement>(".assistant-review")!;
@@ -46,8 +47,27 @@ it("reviews saved checkpoint changes separately from tool details and keeps Undo
   expect(host.querySelector(".assistant-tool-lines")?.textContent).toContain("+ new");
   expect(host.textContent).toContain("changes are saved");
   expect(host.querySelector('button[aria-label="Undo changes"]')).not.toBeNull();
-  await act(async () => host.querySelector<HTMLButtonElement>(".assistant-review-undo")!.click());
+  await act(async () => note.querySelector<HTMLButtonElement>(".assistant-review-undo")!.click());
+  expect(undoNote).toHaveBeenCalledWith("plan.md");
+  await act(async () => host.querySelector<HTMLButtonElement>(".assistant-review > .assistant-review-undo")!.click());
   expect(undo).toHaveBeenCalledOnce();
+});
+
+it("shows mixed note states and explains a refused restore beside the note", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(host);
+  checkpointReview.mockResolvedValue({ before: "old", after: "new", large: false });
+  const message: ChatMessage = { id: "mixed", role: "assistant", text: "Done.", state: "complete", checkpoint: {
+    id: "cp", state: "applied", undonePaths: ["plan.md"], errorPath: "other.md", error: "The note changed since the turn.",
+    summary: { changed: ["plan.md", "other.md"], created: [], deleted: [], moved: [], yours: [] },
+  } };
+  await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
+  expect(host.textContent).toContain("Some changes have been undone.");
+  expect(host.textContent).toContain("Edited · plan.md · undone");
+  expect(host.querySelector(".assistant-edits li")?.textContent).toBe("Edited plan · undone");
+  expect(host.querySelector('button[aria-label="Redo changes to plan.md"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="Undo changes to other.md"]')).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("The note changed since the turn.");
 });
 
 it("offers Undo for an edits-only answer and opens the edit's current path after Undo", async () => {

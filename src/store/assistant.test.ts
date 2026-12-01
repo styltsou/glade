@@ -24,6 +24,7 @@ vi.mock("@/store", () => ({ useStore: { getState: () => store } }));
 const checkpoints = vi.hoisted(() => ({
   summary: { changed: [], created: [], deleted: [], moved: [], yours: [] } as CheckpointSummary,
   outcome: { restored: [] as string[], skipped: [] as [string, string][] },
+  noteOutcome: { restored: true, reason: null as string | null },
 }));
 // Saved chats live in Glade's app data; here, in memory.
 const saved = vi.hoisted(() => new Map<string, Conversation & { scope: string; title: string; updated: number }>());
@@ -43,6 +44,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "checkpoint_create": return "cp1";
       case "checkpoint_finish": return checkpoints.summary;
       case "checkpoint_restore": return checkpoints.outcome;
+      case "checkpoint_restore_note": return checkpoints.noteOutcome;
       default: throw new Error(`Unexpected command ${command}`);
     }
   }),
@@ -460,6 +462,7 @@ describe("turn checkpoints", () => {
     store.target = { kind: "folder", path: "/notes" };
     checkpoints.summary = { changed: ["plan.md"], created: ["ideas/new.md"], deleted: [], moved: [["a.md", "b.md"]], yours: ["mine.md"] };
     checkpoints.outcome = { restored: ["ideas/new.md", "plan.md"], skipped: [["a.md", "changed since, so it was left as is"]] };
+    checkpoints.noteOutcome = { restored: true, reason: null };
     vi.mocked(flushOpenEditors).mockClear();
   });
   afterEach(() => { store.target = null; });
@@ -504,12 +507,30 @@ describe("turn checkpoints", () => {
     await useAssistant.getState().toggleEdits("notes", id);
     expect(vi.mocked(flushOpenEditors)).toHaveBeenCalled();
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: true });
-    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "undone", skipped: [["a.md", "changed since, so it was left as is"]] });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", undonePaths: ["plan.md", "ideas/new.md"], skipped: [["a.md", "changed since, so it was left as is"]] });
     expect(store.refreshTree).toHaveBeenCalled();
     checkpoints.outcome = { restored: ["plan.md"], skipped: [] };
     await useAssistant.getState().toggleEdits("notes", id);
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: true });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint?.state).toBe("undone");
+    await useAssistant.getState().toggleEdits("notes", id);
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("checkpoint_restore", { id: "cp1", undo: false });
     expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", skipped: [] });
+  });
+
+  it("undoes one note, preserves other notes and reports conflicts without changing state", async () => {
+    await useAssistant.getState().send("notes", "Tidy the plan", []);
+    const id = useAssistant.getState().chats.notes.messages[1].id;
+    await useAssistant.getState().toggleCheckpointNote("notes", id, "plan.md");
+    expect(invoke).toHaveBeenCalledWith("checkpoint_restore_note", { id: "cp1", path: "plan.md", undo: true });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", undonePaths: ["plan.md"] });
+    checkpoints.noteOutcome = { restored: false, reason: "The note changed since the turn." };
+    await useAssistant.getState().toggleCheckpointNote("notes", id, "ideas/new.md");
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ undonePaths: ["plan.md"], error: "The note changed since the turn." });
+    checkpoints.noteOutcome = { restored: true, reason: null };
+    await useAssistant.getState().toggleCheckpointNote("notes", id, "plan.md");
+    expect(invoke).toHaveBeenCalledWith("checkpoint_restore_note", { id: "cp1", path: "plan.md", undo: false });
+    expect(useAssistant.getState().chats.notes.messages[1].checkpoint).toMatchObject({ state: "applied", undonePaths: [] });
   });
 });
 

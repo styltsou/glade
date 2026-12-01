@@ -7,7 +7,7 @@ import { exactTime, useMinuteClock, whenUpdated } from "@/lib/relativeTime";
 import { useStore } from "@/store";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
 import { approvalIsWaiting, type AnsweredPermission, type AppliedEdit, type ChatMessage, type ToolCall } from "@/store/assistant";
-import { changedAnything, type TurnCheckpoint } from "@/lib/checkpoints";
+import { changedAnything, checkpointPaths, undoneCheckpointPaths, type TurnCheckpoint } from "@/lib/checkpoints";
 import { describeChanges, describePermission, describeTool, type FriendlyLine, type TitleOf } from "@/lib/friendlyActivity";
 import { useState } from "react";
 import type { ToolDiff } from "@/lib/assistant";
@@ -268,7 +268,7 @@ function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
 type SavedDiff = { before: string | null; after: string | null; large: boolean };
 
 /** Load the checkpoint copies only when this note is opened for review. */
-function CheckpointDiff({ id, path, label }: { id: string; path: string; label: string }) {
+function CheckpointDiff({ id, path, label, undone, disabled, restoreError, onToggle }: { id: string; path: string; label: string; undone: boolean; disabled: boolean; restoreError?: string; onToggle: () => void }) {
   const [diff, setDiff] = useState<SavedDiff | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -289,15 +289,17 @@ function CheckpointDiff({ id, path, label }: { id: string; path: string; label: 
   ))}</pre>;
   return (
     <details className="assistant-review-note" onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
-      <summary>{label}<DisclosureChevron /></summary>
+      <summary>{label}{undone && " · undone"}<DisclosureChevron /></summary>
       {loading && <p className="assistant-checkpoint-note" role="status">Loading comparison…</p>}
       {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
       {comparison}
+      {restoreError && <p className="assistant-checkpoint-note" data-error="" role="alert">{restoreError}</p>}
+      <button type="button" className="assistant-review-undo" disabled={disabled} aria-label={`${undone ? "Redo" : "Undo"} changes to ${path}`} onClick={onToggle}>{undone ? "Redo this note" : "Undo this note"}</button>
     </details>
   );
 }
 
-function CheckpointReview({ checkpoint, onToggleEdits }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void }) {
+function CheckpointReview({ checkpoint, onToggleEdits, onToggleNote, disabled }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void; onToggleNote: (path: string) => void; disabled: boolean }) {
   const { summary } = checkpoint;
   const items = [
     ...(summary.retitled ?? []).map(({ path }) => ({ path, label: `Retitled · ${path}` })),
@@ -307,13 +309,15 @@ function CheckpointReview({ checkpoint, onToggleEdits }: { checkpoint: TurnCheck
     ...summary.moved.map(([from, path]) => ({ path, label: `Moved · ${from} → ${path}` })),
     ...(summary.relinked ?? []).map((path) => ({ path, label: `Updated links · ${path}` })),
   ];
+  const undone = new Set(undoneCheckpointPaths(checkpoint));
+  const mixed = undone.size > 0 && undone.size < checkpointPaths(summary).length;
   if (!items.length) return null;
   return (
     <details className="assistant-review">
       <summary>Review changes <span>({items.length})</span><DisclosureChevron /></summary>
-      <p className="assistant-checkpoint-note">{checkpoint.state === "undone" ? "These changes were undone." : "These changes are saved in your notes."} Compare the turn’s before and after copies below.</p>
-      {items.map(({ path, label }) => <CheckpointDiff key={path} id={checkpoint.id} path={path} label={label} />)}
-      <button type="button" className="assistant-review-undo" onClick={onToggleEdits}>{checkpoint.state === "undone" ? "Redo all changes" : "Undo all changes"}</button>
+      <p className="assistant-checkpoint-note">{mixed ? "Some changes have been undone." : checkpoint.state === "undone" ? "These changes were undone." : "These changes are saved in your notes."} Compare the turn’s before and after copies below.</p>
+      {items.map(({ path, label }) => <CheckpointDiff key={path} id={checkpoint.id} path={path} label={label} undone={undone.has(path)} disabled={disabled} restoreError={checkpoint.errorPath === path ? checkpoint.error : undefined} onToggle={() => onToggleNote(path)} />)}
+      <button type="button" className="assistant-review-undo" disabled={disabled} onClick={onToggleEdits}>{checkpoint.state === "undone" ? "Redo all changes" : "Undo all changes"}</button>
     </details>
   );
 }
@@ -322,31 +326,42 @@ function CheckpointReview({ checkpoint, onToggleEdits }: { checkpoint: TurnCheck
  * What the turn changed, one plain line per note ("Edited Roadmap", "Renamed draft → final"), from
  * the checkpoint, so shell changes count too. Undo reverses them all; what it left alone is said.
  */
-function CheckpointView({ checkpoint, onToggleEdits }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void }) {
+function CheckpointView({ checkpoint, onToggleEdits, onToggleNote, disabled }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void; onToggleNote: (path: string) => void; disabled: boolean }) {
   const { summary, state, skipped, error } = checkpoint;
   const { titleOf, lookup } = useNaming();
-  const undone = state === "undone";
-  const lines = describeChanges(summary, titleOf, undone);
+  const undonePaths = new Set(undoneCheckpointPaths(checkpoint));
+  const appliedLines = describeChanges(summary, titleOf, false);
+  const undoneLines = describeChanges(summary, titleOf, true);
+  const linePaths = [
+    ...(summary.retitled ?? []).map(({ path }) => [path]),
+    ...summary.changed.map((path) => [path]), ...summary.created.map((path) => [path]),
+    ...summary.moved.map(([, to]) => [to]), ...summary.deleted.map((path) => [path]),
+    ...((summary.relinked?.length ?? 0) ? [summary.relinked!] : []),
+  ];
   const name = (path: string) => titleOf(path) || path.split("/").pop()!.replace(/\.(md|markdown|mdx)$/i, "");
   return (
     <div className="assistant-checkpoint" data-state={state}>
-      {lines.length > 0 && (
+      {appliedLines.length > 0 && (
         <ul className="assistant-edits">
-          {lines.map((line, i) => {
+          {appliedLines.map((appliedLine, i) => {
+            const paths = linePaths[i];
+            const undone = paths.every((path) => undonePaths.has(path));
+            const partlyUndone = !undone && paths.some((path) => undonePaths.has(path));
+            const line = undone ? undoneLines[i] : appliedLine;
             const Icon = undone ? Undo2 : FRIENDLY_ICONS[line.kind];
             return (
               <li key={i} className="assistant-edit" data-status={undone ? "undone" : "applied"}>
                 <Icon className="assistant-edit-icon" aria-hidden />
-                <span className="min-w-0"><FriendlyText line={line} lookup={lookup} />{undone && <span className="text-muted-foreground"> · undone</span>}</span>
+                <span className="min-w-0"><FriendlyText line={line} lookup={lookup} />{undone && <span className="text-muted-foreground"> · undone</span>}{partlyUndone && <span className="text-muted-foreground"> · some undone</span>}</span>
               </li>
             );
           })}
         </ul>
       )}
-      <CheckpointReview checkpoint={checkpoint} onToggleEdits={onToggleEdits} />
+      <CheckpointReview checkpoint={checkpoint} onToggleEdits={onToggleEdits} onToggleNote={onToggleNote} disabled={disabled} />
       {summary.yours.length > 0 && <p className="assistant-checkpoint-note">You edited {summary.yours.map(name).join(", ")} while the agent worked; Undo leaves {summary.yours.length === 1 ? "it" : "them"} as you left {summary.yours.length === 1 ? "it" : "them"}.</p>}
       {skipped?.map(([path, reason]) => <p key={path} className="assistant-checkpoint-note">Left {name(path)} as is: {reason}.</p>)}
-      {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
+      {error && !checkpoint.errorPath && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
     </div>
   );
 }
@@ -382,12 +397,14 @@ function Interleaved({ text, tools, live, detailed }: { text: string; tools: Too
 }
 
 /** An agent's answer: plain text on the panel, with the notes it changed listed under it. */
-export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onApprove, onPermission, permissionsInComposer = false }: {
+export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdits, onToggleNote = () => {}, undoDisabled = false, onApprove, onPermission, permissionsInComposer = false }: {
   message: ChatMessage;
   running: boolean;
   copied: boolean;
   onCopy: (text: string) => void;
   onToggleEdits: () => void;
+  onToggleNote?: (path: string) => void;
+  undoDisabled?: boolean;
   onApprove?: (decision: ApprovalDecision) => void;
   onPermission?: (requestId: string, optionId: string | null) => void;
   permissionsInComposer?: boolean;
@@ -405,7 +422,7 @@ export function AssistantAnswer({ message, running, copied, onCopy, onToggleEdit
       {message.tools?.length ? <Interleaved text={message.text} tools={message.tools} live={running} detailed={details} /> : display && <AssistantMarkdown text={display} />}
       {message.permissions?.filter((card) => !permissionsInComposer || card.answer || !running).map((card) => <PermissionRequest key={card.id} card={card} running={running} onAnswer={(option) => onPermission?.(card.id, option)} />)}
       {message.approval && <ApprovalCard approval={message.approval} waiting={approvalIsWaiting(message.id)} onAnswer={(decision) => onApprove?.(decision)} />}
-      {checkpoint && <CheckpointView checkpoint={checkpoint} onToggleEdits={onToggleEdits} />}
+      {checkpoint && <CheckpointView checkpoint={checkpoint} onToggleEdits={onToggleEdits} onToggleNote={onToggleNote} disabled={undoDisabled} />}
       {edits.length > 0 && <ul className="assistant-edits">{edits.map((edit, i) => <EditLine key={`${i}:${edit.path}`} edit={edit} />)}</ul>}
       {message.state === "incomplete" && !running && <p className="mt-1.5 text-[13px] text-muted-foreground">Incomplete</p>}
       {(display || undoable.length > 0) && !running && (

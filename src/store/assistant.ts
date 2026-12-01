@@ -8,7 +8,7 @@ import { answerPermission, answerRead, assistantScope, contextFor, forgetConvers
 import { toggleChanges, type AppliedEdit, type ApprovalDecision, type ApprovalRequest } from "@/lib/assistantChanges";
 import { flushOpenEditors } from "@/lib/fileChanges";
 import { describeTool, lineText } from "@/lib/friendlyActivity";
-import { changedAnything, type CheckpointSummary, type TurnCheckpoint } from "@/lib/checkpoints";
+import { changedAnything, checkpointPaths, undoneCheckpointPaths, type CheckpointSummary, type TurnCheckpoint } from "@/lib/checkpoints";
 import type { ApprovalKind } from "@/lib/assistantEdits";
 import { relocateChat, type ChatReference } from "@/lib/assistantReferences";
 import { movedScope, onNoteMove, type NoteMove } from "@/lib/noteMoves";
@@ -128,6 +128,7 @@ interface AssistantState {
   stop(scope: string): Promise<void>;
   /** Reverses (or reapplies) the edits a message made, skipping notes changed since. */
   toggleEdits(scope: string, messageId: string): Promise<void>;
+  toggleCheckpointNote(scope: string, messageId: string, path: string): Promise<void>;
 }
 
 /** Approval cards still waiting, by the answer's id. Not saved: after a restart a card has expired. */
@@ -444,10 +445,17 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
         await flushOpenEditors(useStore.getState().saveNote);
         const undo = checkpoint.state === "applied";
         const outcome = await invoke<{ restored: string[]; skipped: [string, string][] }>("checkpoint_restore", { id: checkpoint.id, undo });
-        setCheckpoint({ ...checkpoint, state: undo ? "undone" : "applied", skipped: outcome.skipped, error: undefined });
+        const undone = new Set(undoneCheckpointPaths(checkpoint));
+        const skipped = new Set(outcome.skipped.map(([path]) => checkpoint.summary.moved.find(([from]) => from === path)?.[1] ?? path));
+        for (const path of checkpointPaths(checkpoint.summary)) {
+          if (skipped.has(path)) continue;
+          if (undo) undone.add(path); else undone.delete(path);
+        }
+        const paths = checkpointPaths(checkpoint.summary);
+        setCheckpoint({ ...checkpoint, state: paths.every((path) => undone.has(path)) ? "undone" : "applied", undonePaths: [...undone], skipped: outcome.skipped, error: undefined, errorPath: undefined });
         await useStore.getState().refreshTree();
       } catch (cause) {
-        setCheckpoint({ ...checkpoint, error: String(cause) });
+        setCheckpoint({ ...checkpoint, error: String(cause), errorPath: undefined });
       } finally {
         touch(scope);
         toggling.delete(messageId);
@@ -467,6 +475,36 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       touch(scope);
     } finally {
       unwatch();
+      toggling.delete(messageId);
+    }
+  },
+  toggleCheckpointNote: async (scope, messageId, path) => {
+    if (get().runs[scope] || toggling.has(messageId)) return;
+    const checkpoint = get().chats[scope]?.messages.find((m) => m.id === messageId)?.checkpoint;
+    if (!checkpoint || !checkpointPaths(checkpoint.summary).includes(path)) return;
+    toggling.add(messageId);
+    const setCheckpoint = (next: TurnCheckpoint) => set((s) => {
+      const chat = s.chats[scope];
+      return chat ? { chats: { ...s.chats, [scope]: { ...chat, messages: chat.messages.map((m) => m.id === messageId ? { ...m, checkpoint: next } : m) } } } : s;
+    });
+    try {
+      await flushOpenEditors(useStore.getState().saveNote);
+      const undone = new Set(undoneCheckpointPaths(checkpoint));
+      const undo = !undone.has(path);
+      const result = await invoke<{ restored: boolean; reason: string | null }>("checkpoint_restore_note", { id: checkpoint.id, path, undo });
+      if (!result.restored) {
+        setCheckpoint({ ...checkpoint, error: result.reason ?? "The note could not be restored.", errorPath: path });
+        return;
+      }
+      if (undo) undone.add(path); else undone.delete(path);
+      const paths = checkpointPaths(checkpoint.summary);
+      const skipped = checkpoint.skipped?.filter(([item]) => item !== path && !checkpoint.summary.moved.some(([from, to]) => from === item && to === path));
+      setCheckpoint({ ...checkpoint, state: paths.every((item) => undone.has(item)) ? "undone" : "applied", undonePaths: [...undone], skipped, error: undefined, errorPath: undefined });
+      await useStore.getState().refreshTree();
+    } catch (cause) {
+      setCheckpoint({ ...checkpoint, error: String(cause), errorPath: path });
+    } finally {
+      touch(scope);
       toggling.delete(messageId);
     }
   },

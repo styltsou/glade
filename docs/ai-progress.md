@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-02.
 
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 
@@ -8,6 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Per-note checkpoint Undo/Redo (2026-12-02): each note in a folder turn's review can be undone or redone independently, using saved before/after hashes and flushing open editors first. Later changes are left untouched with an inline explanation. Mixed states persist with the chat; whole-turn Undo/Redo accounts for notes already undone and reports skipped conflicts. A moved note with inbound links or changed content, or a note whose links are tied to a move in that turn, cannot be restored individually; use whole-turn Undo/Redo to keep those changes together. Single-file windows still have no folder checkpoint.
 - [x] Chat disclosures use a trailing chevron that changes direction with their native expanded state. Review, per-note comparisons, tool diffs, output and permission details open and close immediately to keep frequent and keyboard interactions responsive.
 - [x] Turn change review (2026-12-01): a completed folder turn offers **Review changes**, with a per-note comparison from the checkpoint's saved before/after copies. It includes edits, creations, deletions, moves, retitles and link updates, including shell changes, and remains available after Undo. The review says changes are already saved; Undo/Redo still acts on the whole turn. Copies load on demand, and unavailable or large comparisons are reported. This is post-change review, not staged approval; single-file windows have no turn checkpoint.
 - [x] File watcher ignores read-only access events (2026-12-01), so reading a note while an inline draft is open does not produce a false external-change conflict. Write events still reach conflict handling.
@@ -60,10 +61,12 @@ These checkboxes describe source code present now, not an installed desktop rele
 - [x] Single-file chat explains that agent-native tools may access other files according to their permissions and that turn-wide Undo requires opening a folder. The agent is instructed to find and read related notes and make requested changes where permitted; Glade client `fs/*` operations remain restricted to the open file.
 - [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Chats save their last agent and choices, with per-agent defaults for new chats. Saved choices are restored before sending; unavailable choices require a new selection. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
 
-## Latest verification — 2026-12-01
+## Latest verification — 2026-12-02
 
 | Check | Result |
 | --- | --- |
+| Per-note Undo/Redo (2026-12-02), Linux desktop | A rebuilt Tauri app on an isolated Xvfb display with disposable notes and real Codex 5.6 Luna / Low changed two notes. Undoing Alpha alone restored it while Beta retained its change; Undo all and Redo all restored both states. After an external later edit to Beta, its individual Undo was refused and the edit preserved. Alpha's undone state survived restart, and individual Redo restored it. Move/link protection, created/deleted notes and symlink protection are covered by automated checks, not this live pass. |
+| Per-note Undo/Redo (2026-12-02), automated | Rust library suite **165 passed**, 7 opt-in tests ignored, before the final link-check guard; all **15 checkpoint tests** passed afterward. Full frontend suite **882 passed**; after the final summary-state change, **48 focused tests** and TypeScript passed. Checkpoint tests cover later edits, creation/deletion, ordinary moves, linked-move guards and symlink rejection. |
 | AI-enabled release build (2026-12-01) | `VITE_GLADE_AI=1 CARGO_BUILD_JOBS=3 bun run tauri build --no-bundle` completed; the resulting Linux release binary was built locally, but was not installed or launched in this check. |
 | Chat disclosures (2026-12-01) | Focused answer tests **13 passed** and TypeScript passed. In a rebuilt Linux Tauri/AT-SPI scratch window, a saved chat showed the trailing chevrons, and Enter opened and Space closed Review changes. No animation was added; the state change is immediate. Other disclosure types are covered by the focused component tests, not individually checked in the desktop. |
 | Turn change review (2026-12-01): Linux desktop | Private Tauri/AT-SPI window and disposable folder: Codex 5.6 Luna / Low edited one note and created another; Review changes listed both and displayed the edited lines. Undo restored the old note and removed the new one; Redo restored both, and the review identified the undone state. An earlier OpenCode checkpoint's created-note comparison also loaded after restart. |
@@ -153,13 +156,21 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [ ] Live desktop check of creating notes and folders with each agent, including Undo/Redo and a note opened before Undo.
 - [ ] Live desktop check of the approval card and of a rename made in a terminal while the note is open with unsaved text.
 - [ ] Live desktop check of typing in a large folder (no rescans after saves) and of a note opened from a hidden folder.
-- [ ] Rich activity messages and plan checklists for the wider agentic workflow. Post-change checkpoint review diffs are implemented; staged approval and per-note Undo are not.
+- [ ] Rich activity messages and plan checklists for the wider agentic workflow. Post-change checkpoint review diffs and per-note Undo are implemented; staged approval is not.
+- [ ] Expand per-note handling of linked moves if a design can safely preserve link updates and other notes' later edits. Such dependent changes currently require whole-turn Undo/Redo.
 - [ ] Native provider-session restoration after process/app restart.
 - [ ] Negotiate ACP steering and notify active turns when relevant attached notes change. Use supported adapters' extension and retain a fallback for unsupported versions; this capability check is researched below, not implemented in Glade yet.
 
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-02 — Undo one note from a turn
+
+- **Implemented:** review exposes Undo/Redo this note for checkpointed changes. It saves open editors before restoring, refuses changes made since the recorded state and reports the reason by the note. Mixed per-note states are saved in chat history; whole-turn Undo/Redo updates those states while retaining skipped notes. Changes involving a moved note with inbound links or changed content, or a note with links affected by that move, require whole-turn Undo/Redo. Paths replaced by symlinks are refused.
+- **Live verification:** in a rebuilt Linux Tauri/AT-SPI scratch window, real Codex 5.6 Luna / Low edited two notes. Individual Undo preserved the other note; whole-turn Undo/Redo worked afterward. A subsequent external edit was protected with an explanation. The partial state survived restart and individual Redo worked. Created/deleted notes and linked move restrictions were tested in Rust, not live.
+- **Automated verification:** Rust library suite 165 passed / 7 opt-in ignored before the final link-check guard, followed by 15 checkpoint tests. Full frontend suite 882 passed before the final summary-state adjustment, followed by 48 focused tests and TypeScript. Tests cover create/delete, moves with and without dependent links, changed-since protection, symlink rejection and interaction with turn-wide Undo/Redo.
+- **Remaining:** linked moves cannot yet be reversed individually; no staged approval or single-file checkpoint was added. Other providers and operating systems were not checked in this pass.
 
 ### 2026-12-01 — Chat disclosure affordances
 
@@ -171,7 +182,7 @@ Current limits: attached external files are reference-only; only attached notes 
 - **Implemented:** completed folder turns expose a Review changes disclosure with an on-demand before/after diff for each checkpointed note, including shell-created changes, moves and link updates. It explicitly describes saved or undone state and offers Undo/Redo for the whole turn. Existing conflict checks remain; no staged approval or per-note Undo is implied. Comparisons are limited to 200 KB per stored side and 400 lines per side; old or pruned checkpoints can be unavailable.
 - **Live verification:** in a rebuilt Linux Tauri/AT-SPI scratch window, a real Codex 5.6 Luna / Low turn edited Note3 and created Review-test. The review showed both and the edited lines; Undo and Redo restored the expected disk states. A prior OpenCode-created note's checkpoint review also rendered. No Windows/macOS or other provider checks were run.
 - **Automated verification:** Rust library suite 159 passed / 7 opt-in ignored; full frontend suite 880 passed before the final visible Undo/Redo control, followed by 13 focused answer tests and TypeScript. The new checkpoint tests cover saved snapshots, moves, later user edits, missing copies and size limits.
-- **Remaining:** single-file windows cannot review a turn via checkpoints, because they do not have a folder checkpoint. Staged review before writing and per-note Undo are separate, unimplemented capabilities.
+- **Remaining at that time:** single-file windows cannot review a turn via checkpoints, because they do not have a folder checkpoint. Staged review before writing and per-note Undo were separate, unimplemented capabilities; per-note Undo was added on 2026-12-02.
 
 ### 2026-12-01 — Complete selected Linux live checks
 

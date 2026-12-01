@@ -18,9 +18,25 @@ export interface CheckpointSummary {
 export interface TurnCheckpoint {
   id: string;
   state: "applied" | "undone";
+  /** Paths individually undone, keyed by their path at the end of the turn. */
+  undonePaths?: string[];
   summary: CheckpointSummary;
   skipped?: [string, string][];
   error?: string;
+  errorPath?: string;
+}
+
+export function checkpointPaths(summary: CheckpointSummary): string[] {
+  return [...new Set([
+    ...summary.changed, ...summary.created, ...summary.deleted,
+    ...summary.moved.map(([, to]) => to),
+    ...(summary.retitled ?? []).map(({ path }) => path), ...(summary.relinked ?? []),
+  ])];
+}
+
+/** Old saved chats only had a whole-turn state. */
+export function undoneCheckpointPaths(checkpoint: TurnCheckpoint): string[] {
+  return checkpoint.undonePaths ?? (checkpoint.state === "undone" ? checkpointPaths(checkpoint.summary) : []);
 }
 
 export function changedAnything(summary: CheckpointSummary): boolean {

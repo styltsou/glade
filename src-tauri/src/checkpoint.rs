@@ -104,6 +104,13 @@ pub struct ReviewDiff {
     pub large: bool,
 }
 
+/// Result of restoring one checkpointed note.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct NoteOutcome {
+    pub restored: bool,
+    pub reason: Option<String>,
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
 }
@@ -307,6 +314,103 @@ fn current(root: &Path, path: &str) -> Option<String> {
     std::fs::read(root.join(path)).ok().map(|bytes| hash(&bytes))
 }
 
+/// Refuse paths whose files or parent directories have become symlinks since the snapshot.
+fn safe_note_path(root: &Path, path: &str) -> Result<PathBuf, AppError> {
+    let full = workspace::resolve_inside(root, path)?;
+    let mut part = root.to_path_buf();
+    for component in Path::new(path).components() {
+        part.push(component);
+        match std::fs::symlink_metadata(&part) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(AppError::Conflict("A note or its folder is now a symbolic link".into())),
+            Ok(_) => {},
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(full)
+}
+
+/// A move is only safe individually when every note can be checked for incoming links.
+fn has_inbound_links(root: &Path, target: &Path) -> Result<bool, AppError> {
+    for rel in vault::scan_root(root)?.files {
+        let path = root.join(rel);
+        let content = std::fs::read_to_string(&path).map_err(|_| AppError::Conflict("Could not check every note for links; use whole-turn Undo or Redo".into()))?;
+        let dir = path.parent().unwrap_or(root);
+        if links::find_links(&content).iter().any(|link| links::resolve_href(dir, &link.href).as_deref() == Some(target)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Reverses just one note, using the same hashes as turn-wide Undo.
+pub fn restore_note_at(store: &Path, id: &str, root: &Path, path: &str, undo: bool) -> Result<NoteOutcome, AppError> {
+    let turn = load(store, id, root)?;
+    let after = turn.after.as_ref().ok_or_else(|| AppError::Conflict("The turn is still running".into()))?;
+    let changes = compare(&turn.before, after, &turn.moves);
+    if changes.moved.iter().any(|(from, _)| from == path) && !changes.moved.iter().any(|(_, to)| to == path) {
+        return Err(AppError::NotFound("Use the moved note's destination to restore it".into()));
+    }
+    let old_path = changes.moved.iter().find(|(_, to)| to == path).map(|(from, _)| from.as_str()).unwrap_or(path);
+    let moved = old_path != path;
+    let before = turn.before.files.get(old_path);
+    let after_hash = after.files.get(path);
+    if !moved && before == after_hash {
+        return Err(AppError::NotFound("This note is not in the turn's changes".into()));
+    }
+    let before_path = safe_note_path(root, old_path)?;
+    let after_path = safe_note_path(root, path)?;
+    let (here, there, from, to) = if undo {
+        (&after_path, &before_path, after_hash, before)
+    } else {
+        (&before_path, &after_path, before, after_hash)
+    };
+    let no = |reason: &str| Ok(NoteOutcome { restored: false, reason: Some(reason.into()) });
+    if moved {
+        if current(root, if undo { old_path } else { path }).as_ref() == to && !here.exists() {
+            return Ok(NoteOutcome { restored: true, reason: None });
+        }
+        if current(root, if undo { path } else { old_path }).as_ref() != from || there.exists() {
+            return no("The note or its destination changed since the turn; it was left as is.");
+        }
+        if has_inbound_links(root, here)? {
+            return no("Other notes link to this location. Use whole-turn Undo or Redo to restore the move and its links together.");
+        }
+        if from != to {
+            return no("The moved note's content also changed. Use whole-turn Undo or Redo to restore it together.");
+        }
+        if let Some(parent) = there.parent() { std::fs::create_dir_all(parent)?; }
+        std::fs::rename(here, there)?;
+    } else {
+        // A linked note may contain automatic changes for a move. Restoring it alone can
+        // resurrect links to the old location, so keep that dependency with the whole turn.
+        if !changes.moved.is_empty() {
+            for hash in [before, after_hash].into_iter().flatten() {
+                let content = std::fs::read_to_string(blob_path(store, hash))?;
+                let dir = before_path.parent().unwrap_or(root);
+                if links::find_links(&content).iter().any(|link| {
+                    links::resolve_href(dir, &link.href).is_some_and(|target| changes.moved.iter().any(|(old, new)| target == root.join(old) || target == root.join(new)))
+                }) {
+                    return no("This note has links affected by a move in this turn. Use whole-turn Undo or Redo to restore them together.");
+                }
+            }
+        }
+        let now = current(root, path);
+        if now.as_ref() == to { return Ok(NoteOutcome { restored: true, reason: None }); }
+        if now.as_ref() != from { return no("The note changed since the turn; it was left as is."); }
+        match to {
+            Some(hash) => {
+                let bytes = std::fs::read(blob_path(store, hash))?;
+                if let Some(parent) = there.parent() { std::fs::create_dir_all(parent)?; }
+                std::fs::write(there, bytes)?;
+            },
+            None => trash::delete(here).map_err(|error| AppError::Internal(format!("Could not move the note to the trash: {error}")))?,
+        }
+    }
+    vault::invalidate_vault_cache();
+    Ok(NoteOutcome { restored: true, reason: None })
+}
+
 /// Puts the turn's notes back as they were before it (`undo`), or as it left them. Only notes
 /// still as the other side left them change; the rest are skipped with a reason.
 pub fn restore_at(store: &Path, id: &str, root: &Path, undo: bool) -> Result<Outcome, AppError> {
@@ -485,6 +589,12 @@ pub async fn checkpoint_restore(window: tauri::Window, id: String, undo: bool) -
     Ok(outcome)
 }
 
+#[tauri::command]
+pub async fn checkpoint_restore_note(window: tauri::Window, id: String, path: String, undo: bool) -> Result<NoteOutcome, AppError> {
+    let root = folder(&window)?;
+    blocking(move || restore_note_at(&store()?, &id, &root, &path, undo)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,6 +648,106 @@ mod tests {
         let turn = load(store, &id, root).unwrap();
         fs::remove_file(blob_path(store, turn.after.unwrap().files.get("plan.md").unwrap())).unwrap();
         assert!(review_at(store, &id, root, "plan.md").is_err());
+    }
+
+    #[test]
+    fn individual_undo_and_redo_preserve_other_notes_and_interoperate_with_turn_undo() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        fs::write(root.join("plan.md"), "# Plan\nagent\n").unwrap();
+        fs::write(root.join("old.md"), "# Old\nagent\n").unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert!(restore_note_at(store, &id, root, "plan.md", true).unwrap().restored);
+        assert_eq!(read(root, "plan.md").unwrap(), "# Plan\n");
+        assert_eq!(read(root, "old.md").unwrap(), "# Old\nagent\n");
+        assert!(restore_at(store, &id, root, true).unwrap().skipped.is_empty());
+        assert_eq!(read(root, "old.md").unwrap(), "# Old\n");
+        assert!(restore_at(store, &id, root, false).unwrap().skipped.is_empty());
+        assert_eq!(read(root, "plan.md").unwrap(), "# Plan\nagent\n");
+        assert_eq!(read(root, "old.md").unwrap(), "# Old\nagent\n");
+        fs::write(root.join("plan.md"), "user edit").unwrap();
+        let conflict = restore_note_at(store, &id, root, "plan.md", true).unwrap();
+        assert!(!conflict.restored);
+        assert_eq!(read(root, "plan.md").unwrap(), "user edit");
+        assert!(restore_note_at(store, &id, root, "mine.md", true).is_err());
+    }
+
+    #[test]
+    fn individual_move_undo_avoids_breaking_other_notes_links() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        fs::write(root.join("index.md"), "[move](projects/moving.md)\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        fs::rename(root.join("projects/moving.md"), root.join("moved.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        let result = restore_note_at(store, &id, root, "moved.md", true).unwrap();
+        assert!(!result.restored);
+        assert!(read(root, "moved.md").is_some());
+        assert!(read(root, "index.md").unwrap().contains("moved.md"));
+        assert!(!restore_note_at(store, &id, root, "index.md", true).unwrap().restored);
+        assert!(restore_at(store, &id, root, true).unwrap().skipped.is_empty());
+        assert!(read(root, "index.md").unwrap().contains("projects/moving.md"));
+    }
+
+    #[test]
+    fn individual_undo_handles_a_move_without_inbound_links() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        fs::rename(root.join("projects/moving.md"), root.join("moved.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert!(restore_note_at(store, &id, root, "moved.md", true).unwrap().restored);
+        assert!(root.join("projects/moving.md").exists());
+        assert!(restore_note_at(store, &id, root, "moved.md", false).unwrap().restored);
+        assert!(root.join("moved.md").exists());
+    }
+
+    #[test]
+    fn individual_undo_keeps_a_moved_note_with_rewritten_outbound_links_together() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        fs::write(root.join("projects/moving.md"), "[plan](../plan.md)\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        fs::rename(root.join("projects/moving.md"), root.join("moved.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert!(!restore_note_at(store, &id, root, "moved.md", true).unwrap().restored);
+        assert_eq!(read(root, "moved.md").as_deref(), Some("[plan](plan.md)\n"));
+    }
+
+    #[test]
+    fn individual_undo_restores_deleted_notes_and_removes_created_notes() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        fs::remove_file(root.join("old.md")).unwrap();
+        fs::write(root.join("new.md"), "# New\n").unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert!(restore_note_at(store, &id, root, "old.md", true).unwrap().restored);
+        assert_eq!(read(root, "old.md").as_deref(), Some("# Old\n"));
+        assert!(restore_note_at(store, &id, root, "new.md", true).unwrap().restored);
+        assert!(!root.join("new.md").exists());
+        assert!(restore_note_at(store, &id, root, "new.md", false).unwrap().restored);
+        assert_eq!(read(root, "new.md").as_deref(), Some("# New\n"));
+        fs::write(root.join("old.md"), "changed since restore").unwrap();
+        assert!(!restore_note_at(store, &id, root, "old.md", false).unwrap().restored);
+        assert_eq!(read(root, "old.md").as_deref(), Some("changed since restore"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn individual_undo_refuses_a_replaced_parent_symlink() {
+        let (root, store) = notes();
+        let outside = tempfile::tempdir().unwrap();
+        let (root, store) = (root.path(), store.path());
+        let id = create_at(store, root).unwrap();
+        fs::write(root.join("projects/moving.md"), "changed").unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        fs::remove_dir_all(root.join("projects")).unwrap();
+        fs::write(outside.path().join("moving.md"), "changed").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join("projects")).unwrap();
+        assert!(restore_note_at(store, &id, root, "projects/moving.md", true).is_err());
+        assert_eq!(fs::read_to_string(outside.path().join("moving.md")).unwrap(), "changed");
     }
 
     #[test]
