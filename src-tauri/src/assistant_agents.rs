@@ -172,7 +172,7 @@ const AGENTS: [Spec; 4] = [
     Spec { id: "codex", name: "Codex", binary: "codex", login: "codex login", auth_args: &["login", "status"] },
     Spec { id: "claude", name: "Claude Code", binary: "claude", login: "claude", auth_args: &["auth", "status"] },
     Spec { id: "opencode", name: "OpenCode", binary: "opencode", login: "opencode auth login", auth_args: &[] },
-    Spec { id: "gemini", name: "Gemini CLI", binary: "gemini", login: "gemini", auth_args: &[] },
+    Spec { id: "antigravity", name: "Antigravity CLI", binary: "agy", login: "agy acp --login", auth_args: &[] },
 ];
 
 /// Probes every known agent concurrently; each probe is bounded by `PROBE_TIMEOUT`.
@@ -281,9 +281,9 @@ fn stored_auth(id: &str) -> (Auth, Option<&'static str>) {
         "claude" if file(".claude/.credentials.json") => (Auth::SignedIn, None),
         "claude" if env(&["ANTHROPIC_API_KEY"]) => (Auth::SignedIn, Some("API key")),
         "claude" => (Auth::LoginRequired, None),
-        "gemini" if file(".gemini/oauth_creds.json") => (Auth::SignedIn, Some("Google account")),
-        "gemini" if env(&["GEMINI_API_KEY", "GOOGLE_API_KEY"]) => (Auth::SignedIn, Some("API key")),
-        "gemini" => (Auth::LoginRequired, None),
+        "antigravity" if env(&["GEMINI_API_KEY"]) => (Auth::SignedIn, Some("API key")),
+        // Credentials are in the system keyring; their presence cannot be inferred from Gemini CLI files.
+        "antigravity" => (Auth::Unknown, None),
         // OpenCode works without an account through its free models.
         _ => (Auth::Unknown, None),
     }

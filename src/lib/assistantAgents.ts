@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type AgentId = "codex" | "claude" | "opencode" | "gemini";
+export type AgentId = "codex" | "claude" | "opencode" | "antigravity";
 
 export const AGENT_NAMES: Record<AgentId, string> = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
-  gemini: "Gemini CLI",
+  antigravity: "Antigravity CLI",
 };
 
 /** Plain labels for Codex's presets; wire ids and unfamiliar agents' modes stay as advertised. */
@@ -26,7 +26,7 @@ export const MODEL_HINTS: Record<AgentId, string> = {
   codex: "Leave empty for Codex's default.",
   claude: "An alias such as sonnet or opus, or a full model ID.",
   opencode: "provider/model, for example opencode/big-pickle.",
-  gemini: "For example gemini-2.5-pro.",
+  antigravity: "Choose a model in the chat picker.",
 };
 
 export interface AgentInfo {
@@ -57,12 +57,14 @@ export type Tone = "ready" | "attention" | "quiet";
 export function describeAgent(agent: AgentInfo, selected = false): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
   const facts = [agent.version && `v${agent.version}`, agent.source === "glade" && "Installed by Glade", agent.account && `Signed in with ${agent.account}`].filter(Boolean).join(" · ");
   if (!agent.runtime) {
+    if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
     if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
     return agent.installed
       ? { state: "Not set up", tone: "attention", detail: "Choose its ACP runtime under Advanced", ready: false, action: null }
       : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
   }
   if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: facts, ready: false, action: "sign-in" };
+  if (agent.id === "antigravity" && agent.auth === "unknown") return { state: selected ? "In use" : "Available", tone: "ready", detail: "Sign-in status unknown · Uses Antigravity settings and plugins", ready: true, action: null };
   return { state: selected ? "In use" : "Ready", tone: "ready", detail: facts, ready: true, action: null };
 }
 

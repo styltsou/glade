@@ -1,7 +1,7 @@
 //! How each supported agent is found, prepared and started.
 //!
-//! Every agent runs with a private, throwaway HOME. Only its sign-in data is copied in; the
-//! user's own agent settings, MCP servers, hooks and history are never inherited. Agents work in
+//! Codex, Claude and OpenCode run with a private, throwaway HOME; Antigravity uses the
+//! user's profile for its keyring-backed sign-in and therefore loads its own settings. Agents work in
 //! the notes folder with their own tools, under their own safety boundary. The defaults here:
 //! edits inside the folder go ahead; shell commands, the web and anything outside the folder ask
 //! (see docs/specs/ai-native-agent-tools.md).
@@ -20,7 +20,8 @@ pub enum Provider {
     Codex,
     Claude,
     Opencode,
-    Gemini,
+    #[serde(alias = "gemini")]
+    Antigravity,
 }
 
 impl Provider {
@@ -29,7 +30,7 @@ impl Provider {
             Provider::Codex => "codex",
             Provider::Claude => "claude",
             Provider::Opencode => "opencode",
-            Provider::Gemini => "gemini",
+            Provider::Antigravity => "antigravity",
         }
     }
 
@@ -38,7 +39,7 @@ impl Provider {
             Provider::Codex => "Codex",
             Provider::Claude => "Claude Code",
             Provider::Opencode => "OpenCode",
-            Provider::Gemini => "Gemini CLI",
+            Provider::Antigravity => "Antigravity CLI",
         }
     }
 
@@ -47,12 +48,12 @@ impl Provider {
             Provider::Codex => "codex login",
             Provider::Claude => "claude",
             Provider::Opencode => "opencode auth login",
-            Provider::Gemini => "gemini",
+            Provider::Antigravity => "agy acp --login",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        [Provider::Codex, Provider::Claude, Provider::Opencode, Provider::Gemini]
+        [Provider::Codex, Provider::Claude, Provider::Opencode, Provider::Antigravity]
             .into_iter()
             .find(|p| p.id() == id)
     }
@@ -63,7 +64,7 @@ fn nudge_package(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Codex => Some("codex-acp"),
         Provider::Claude => Some("claude-agent-acp"),
-        Provider::Opencode | Provider::Gemini => None,
+        Provider::Opencode | Provider::Antigravity => None,
     }
 }
 
@@ -93,7 +94,7 @@ pub fn locate(provider: Provider, root: Option<&Path>, override_path: Option<&st
             .or_else(|| remembered(provider, || nudge_adapter(root, provider)))
             .or_else(|| glade_installed(provider)),
         Provider::Opencode => find_executable("opencode").or_else(|| glade_installed(provider)),
-        Provider::Gemini => find_executable("gemini").or_else(|| glade_installed(provider)),
+        Provider::Antigravity => find_executable("agy"),
     }
 }
 
@@ -224,31 +225,9 @@ pub fn launch(provider: Provider, entry: PathBuf, home: &Path, user_home: Option
             }
             env.push(("OPENCODE_CONFIG_CONTENT", config.to_string().into()));
         }
-        Provider::Gemini => {
-            // Newer versions prefer `--acp` but still accept this; older ones know only this.
-            args.push("--experimental-acp".into());
-            if !model.is_empty() {
-                args.extend(["--model".into(), model.into()]);
-            }
-            let profile = home.join(".gemini");
-            std::fs::create_dir_all(&profile).map_err(|_| "Could not create the assistant profile")?;
-            if let Some(user_home) = user_home {
-                let source = user_home.join(".gemini");
-                for file in ["oauth_creds.json", "google_accounts.json"] {
-                    copy_private(&source.join(file), &profile.join(file))?;
-                }
-                // Carry over only which sign-in method is chosen, in the shape the user's version uses.
-                if let Some(settings) = std::fs::read(source.join("settings.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
-                    let mut auth = serde_json::json!({});
-                    if let Some(kind) = settings.get("selectedAuthType") {
-                        auth["selectedAuthType"] = kind.clone();
-                    }
-                    if let Some(kind) = settings.pointer("/security/auth/selectedType") {
-                        auth["security"] = serde_json::json!({ "auth": { "selectedType": kind } });
-                    }
-                    std::fs::write(profile.join("settings.json"), auth.to_string()).map_err(|_| "Could not prepare the assistant profile")?;
-                }
-            }
+        Provider::Antigravity => {
+            // agy exposes model choices through ACP; its ACP command does not accept --model.
+            args.push("acp".into());
         }
     }
     Ok(Launch { provider, program, args, env, reads, mode })
@@ -308,17 +287,12 @@ mod tests {
     }
 
     #[test]
-    fn gemini_keeps_the_sign_in_method_but_not_other_settings() {
-        let user = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(user.path().join(".gemini")).unwrap();
-        std::fs::write(user.path().join(".gemini/oauth_creds.json"), "{}").unwrap();
-        std::fs::write(user.path().join(".gemini/settings.json"), r#"{"security":{"auth":{"selectedType":"oauth-personal"}},"mcpServers":{"x":{}}}"#).unwrap();
+    fn antigravity_uses_its_native_acp_command() {
         let home = tempfile::tempdir().unwrap();
-        let launch = launch(Provider::Gemini, PathBuf::from("/usr/bin/true"), home.path(), Some(user.path()), "gemini-2.5-pro").unwrap();
-        assert!(launch.args.contains(&OsString::from("--experimental-acp")));
-        assert!(launch.args.contains(&OsString::from("gemini-2.5-pro")));
-        let settings = std::fs::read_to_string(home.path().join(".gemini/settings.json")).unwrap();
-        assert!(settings.contains("oauth-personal") && !settings.contains("mcpServers"));
+        let launch = launch(Provider::Antigravity, PathBuf::from("/usr/bin/true"), home.path(), None, "").unwrap();
+        assert_eq!(launch.args, [OsString::from("acp")]);
+        assert_eq!(launch.mode, None);
+        assert!(launch.env.is_empty());
     }
 
     #[test]

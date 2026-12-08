@@ -100,11 +100,13 @@ export function AssistantSettings() {
     </Section>
 
     <Section heading={name}>
-      <Row label="Model" hint={MODEL_HINTS[config.agent]}>
+      {config.agent !== "antigravity" && <Row label="Model" hint={MODEL_HINTS[config.agent]}>
         <Input aria-label={`${name} model`} value={config.model} placeholder="Default" className="h-8 w-44 text-[13px]"
           onChange={(event) => setConfig({ ...config, model: event.target.value })}
           onBlur={() => void persist(config)} onKeyDown={blurOnEnter} />
-      </Row>
+      </Row>}
+      {config.agent === "antigravity" && <Row label="Model" hint="Choose the model and thinking level in the chat picker." />}
+      {config.agent === "antigravity" && <Row label="Antigravity settings" hint="Antigravity uses your own profile, including its settings, permissions, hooks and plugins." />}
       <Row label="Connection" hint={check.state === "ok" ? `Connected to ${name}.` : check.state === "failed" ? <span className="text-destructive">{check.message}</span> : `Starts ${name} once to confirm it answers.`}>
         <Button variant="outline" size="sm" disabled={!currentReady || check.state === "checking"} onClick={() => void checkConnection()}>
           {check.state === "checking" && <LoaderCircle className="size-3.5 animate-spin" />}Check

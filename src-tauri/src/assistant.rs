@@ -96,8 +96,20 @@ pub fn assistant_get_config() -> Result<AssistantConfig, String> {
     if !path.exists() {
         return Ok(AssistantConfig::default());
     }
-    serde_json::from_slice(&std::fs::read(path).map_err(|_| "Could not read AI settings")?)
-        .map_err(|_| "AI settings could not be parsed".into())
+    let data = std::fs::read(path).map_err(|_| "Could not read AI settings")?;
+    parse_assistant_config(&data)
+}
+
+fn parse_assistant_config(data: &[u8]) -> Result<AssistantConfig, String> {
+    let value: serde_json::Value = serde_json::from_slice(data).map_err(|_| "AI settings could not be parsed")?;
+    let legacy_gemini = value["agent"] == "gemini";
+    let mut settings: AssistantConfig = serde_json::from_value(value).map_err(|_| "AI settings could not be parsed")?;
+    if legacy_gemini {
+        // The old Gemini executable and model override are not valid for agy.
+        settings.executable.clear();
+        settings.model.clear();
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -491,8 +503,8 @@ async fn run_agent(
 const SANDBOX_ONLY_ENV: [&str; 1] = ["CODEX_HOME"];
 
 /// The agent's process, working in `folder` (else an empty folder of its own). Chat runs get a
-/// private home that holds only the agent's sign-in data; sign-in runs use the person's own
-/// environment so the agent stores credentials where it always does.
+/// private home for Codex, Claude and OpenCode; Antigravity and sign-in use the person's own
+/// environment so its profile and keyring-backed credentials remain available.
 pub(crate) fn agent_command(launch: &Launch, home: &Path, folder: Option<&Path>, private_home: bool) -> Result<std::process::Command, String> {
     let mut command = std::process::Command::new(&launch.program);
     command
@@ -506,7 +518,9 @@ pub(crate) fn agent_command(launch: &Launch, home: &Path, folder: Option<&Path>,
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    if !private_home {
+    // Antigravity stores its active identity in the OS keyring and its own profile.
+    // Use the user profile so agy can find both; its settings and plugins also apply.
+    if !private_home || launch.provider == Provider::Antigravity {
         command.envs(launch.env.iter().filter(|(key, _)| !SANDBOX_ONLY_ENV.contains(key)).cloned());
         return Ok(command);
     }
@@ -861,6 +875,13 @@ pub async fn assistant_auth_methods(window: tauri::Window, agent: String) -> Res
 pub async fn assistant_sign_in(window: tauri::Window, agent: String, method: String) -> Result<(), String> {
     let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
     let root = window.state::<Workspaces>().root(window.label());
+    if provider == Provider::Antigravity && method == "glade-terminal-login" {
+        let (launch, _) = prepare_launch(provider, root.as_deref())?;
+        return assistant_auth::open_terminal(&assistant_auth::TerminalCommand {
+            program: launch.program.to_string_lossy().into_owned(),
+            args: vec!["acp".into(), "--login".into()],
+        });
+    }
     let methods = auth_methods(provider, root.as_deref()).await?;
     let (choice, command) = methods.into_iter().find(|(choice, _)| choice.id == method).ok_or("This sign-in method is no longer offered")?;
     match choice.kind {
@@ -954,6 +975,41 @@ async fn handshake_in(command: std::process::Command, method: Option<String>, li
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn legacy_gemini_config_does_not_run_the_old_executable() {
+        let config = parse_assistant_config(br#"{"agent":"gemini","executable":"/old/gemini","model":"old-model"}"#).unwrap();
+        assert_eq!(config.agent, Provider::Antigravity);
+        assert!(config.executable.is_empty());
+        assert!(config.model.is_empty());
+    }
+
+    #[test]
+    fn antigravity_keeps_the_user_profile_for_keyring_sign_in() {
+        let home = tempfile::tempdir().unwrap();
+        let launch = assistant_launch::launch(Provider::Antigravity, PathBuf::from("/usr/bin/true"), home.path(), None, "").unwrap();
+        let command = agent_command(&launch, home.path(), None, true).unwrap();
+        assert!(!command.get_envs().any(|(key, _)| key == "HOME" || key == "XDG_CONFIG_HOME"));
+        assert_eq!(command.get_args().collect::<Vec<_>>(), [std::ffi::OsStr::new("acp")]);
+    }
+
+    #[test]
+    #[ignore = "Requires GLADE_AGY_TEST_ENTRY and an isolated HOME without credentials"]
+    fn antigravity_reports_missing_sign_in_through_the_warm_host() {
+        let entry = PathBuf::from(std::env::var_os("GLADE_AGY_TEST_ENTRY").expect("Set GLADE_AGY_TEST_ENTRY"));
+        let notes = tempfile::tempdir().unwrap();
+        let hosts = assistant_host::AgentHosts::default();
+        let key = assistant_host::HostKey { provider: Provider::Antigravity, entry, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            match hosts.warm("antigravity-test", key.clone()) {
+                Err(error) => { assert!(error.to_lowercase().contains("sign-in"), "{error}"); break; }
+                Ok(true) => panic!("Expected an unsigned-in profile"),
+                Ok(false) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+                Ok(false) => panic!("Antigravity did not finish starting"),
+            }
+        }
+    }
 
     fn fixture_directory() -> (tempfile::TempDir, RunDirectory, PathBuf) {
         let parent = tempfile::tempdir().unwrap();

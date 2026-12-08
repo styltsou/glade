@@ -138,7 +138,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     const request = ++optionRequest.current;
     setSettingOption(true);
     setRestoreError("");
-    const savedAgent = chat?.agent;
+    const savedAgent = chat?.agent === "gemini" ? "antigravity" : chat?.agent;
     if (savedAgent && savedAgent !== status.agent) {
       if (!(savedAgent in AGENT_NAMES)) { setRestoreError("This chat's saved agent is no longer available. Choose an agent."); setSettingOption(false); return; }
       void selectAgent(savedAgent as AgentId).catch((cause) => { if (!cancelled) { setRestoreError(String(cause)); setSettingOption(false); } });

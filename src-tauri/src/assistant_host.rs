@@ -158,6 +158,7 @@ struct Host {
     commands: mpsc::UnboundedSender<Command>,
     alive: Arc<AtomicBool>,
     ready: Arc<AtomicBool>,
+    error: Arc<Mutex<Option<String>>>,
     modes: Modes,
     options: Modes,
 }
@@ -196,6 +197,11 @@ impl AgentHosts {
         if let Some(host) = hosts.get(window) {
             if host.key == key && host.alive.load(Ordering::Relaxed) {
                 return Ok(host.ready.load(Ordering::Relaxed));
+            }
+            if host.key == key {
+                if let Some(error) = host.error.lock().ok().and_then(|mut error| error.take()) {
+                    return Err(error);
+                }
             }
         }
         // Dropping the old sender ends that host once its running turns finish.
@@ -262,21 +268,24 @@ fn start(key: HostKey, preferred: Arc<Mutex<Vec<(String, String)>>>) -> Result<H
     let (commands, receiver) = mpsc::unbounded_channel();
     let alive = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
+    let failure = Arc::new(Mutex::new(None));
     let modes: Modes = Arc::default();
     let options: Modes = Arc::default();
-    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone(), modes: modes.clone(), options: options.clone() };
+    let host = Host { key: key.clone(), commands, alive: alive.clone(), ready: ready.clone(), error: failure.clone(), modes: modes.clone(), options: options.clone() };
     std::thread::Builder::new()
         .name("glade-agent".into())
         .spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
                 Ok(runtime) => runtime,
                 Err(_) => {
+                    if let Ok(mut failure) = failure.lock() { *failure = Some("Could not start the assistant runtime".into()); }
                     alive.store(false, Ordering::Relaxed);
                     return;
                 }
             };
             let mut receiver = receiver;
             let error = runtime.block_on(tokio::task::LocalSet::new().run_until(serve(key, &mut receiver, ready, modes, options, preferred))).err();
+            if let Ok(mut failure) = failure.lock() { *failure = error.clone(); }
             alive.store(false, Ordering::Relaxed);
             // Turns that never reached the agent learn why.
             receiver.close();
@@ -417,7 +426,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             }
         }, agent_client_protocol::on_receive_request!())
         .connect_with(transport, async move |cx| {
-            // Reads and writes through Glade: agents that use them (Gemini CLI) see unsaved text and
+            // Reads and writes through Glade: agents that use them see unsaved text and
             // stay inside the notes folder.
             let capabilities = ClientCapabilities::new().fs(FileSystemCapabilities::new().read_text_file(true).write_text_file(true));
             let hello = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)

@@ -9,9 +9,9 @@ import { openAISettings } from "@/components/SettingsDialog";
 import codexIcon from "@/assets/agents/codex.svg";
 import claudeIcon from "@/assets/agents/claude.svg";
 import opencodeIcon from "@/assets/agents/opencode.svg";
-import geminiIcon from "@/assets/agents/gemini.svg";
+import antigravityIcon from "@/assets/agents/gemini.svg";
 
-const icons: Record<AgentId, string> = { codex: codexIcon, claude: claudeIcon, opencode: opencodeIcon, gemini: geminiIcon };
+const icons: Record<AgentId, string> = { codex: codexIcon, claude: claudeIcon, opencode: opencodeIcon, antigravity: antigravityIcon };
 
 export function ModelPicker({ agents, agent, options, disabled, running = false, onSelect, onEffort }: {
   agents: AgentInfo[] | null; agent?: AgentId; options: AgentOption[]; disabled: boolean;

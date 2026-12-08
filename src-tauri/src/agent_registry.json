@@ -42,14 +42,6 @@
           "windows-x86_64": { "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-windows-x64.zip", "cmd": "./opencode.exe", "args": ["acp"], "sha256": "a8ab3034ca5b3ec8476e9ee73b1dc334b6d8e93edaaf224b3d2a5205e2cbfb99" }
         }
       }
-    },
-    {
-      "id": "gemini",
-      "name": "Gemini CLI",
-      "version": "0.71.1",
-      "distribution": {
-        "npx": { "package": "@google/gemini-cli@0.71.1", "args": ["--acp"] }
-      }
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AGENTS_CHANGED, describeAgent, describeProgress, getAgents, type AgentId, type AgentInfo, type AuthChoice, type InstallProgress } from "@/lib/assistantAgents";
@@ -154,6 +155,10 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                     <Button variant="outline" size="sm" onClick={() => void finishedInTerminal(agent.id)}>Done</Button>
                   ) : step?.step === "loading" || step?.step === "browser" ? (
                     <LoaderCircle className="size-3.5 animate-spin text-muted-foreground" aria-label="Signing in" />
+                  ) : agent.id === "antigravity" && !agent.runtime ? (
+                    <Button variant="outline" size="sm" onClick={() => void openUrl("https://antigravity.google/docs/cli/getting-started/").catch((cause) => setFor(setErrors, agent.id, String(cause)))}>Install instructions</Button>
+                  ) : agent.id === "antigravity" && agent.auth === "unknown" ? (
+                    <Button variant="outline" size="sm" onClick={() => void signIn(agent.id, { id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>
                   ) : action === "install" ? (
                     <Button variant="outline" size="sm" onClick={() => void install(agent.id)}>Install</Button>
                   ) : action === "sign-in" ? (

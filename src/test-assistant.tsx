@@ -27,7 +27,7 @@ mockIPC((command, args) => {
     { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
     { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: null, installable: true, source: null, update: null },
     { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
-    { id: "gemini", name: "Gemini CLI", login: "gemini", installed: true, version: "0.71.1", auth: "login-required", account: null, supported: true, runtime: "/preview/gemini", installable: false, source: "glade", update: null },
+    { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system", update: null },
   ];
   if (command === "assistant_auth_methods") return [
     { id: "oauth-personal", name: "Google account", description: "Sign in with Google in your browser", kind: "browser" },

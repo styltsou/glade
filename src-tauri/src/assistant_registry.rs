@@ -23,7 +23,7 @@ pub fn registry_id(provider: Provider) -> &'static str {
         Provider::Codex => "codex-acp",
         Provider::Claude => "claude-acp",
         Provider::Opencode => "opencode",
-        Provider::Gemini => "gemini",
+        Provider::Antigravity => "antigravity-cli",
     }
 }
 
@@ -72,6 +72,7 @@ fn cache_path() -> Option<PathBuf> {
 
 /// The registry entry for an agent: the last fetched index when it has one, else the snapshot.
 pub fn entry(provider: Provider) -> Option<Entry> {
+    if provider == Provider::Antigravity { return None; }
     let id = registry_id(provider);
     cache_path()
         .and_then(|path| std::fs::read_to_string(path).ok())
@@ -103,7 +104,7 @@ pub async fn refresh() -> Result<(), String> {
         .await
         .map_err(|_| "Could not read the ACP Registry")?;
     let index: Index = serde_json::from_str(&text).map_err(|_| "The ACP Registry sent an unexpected format")?;
-    let supported = [Provider::Codex, Provider::Claude, Provider::Opencode, Provider::Gemini].map(registry_id);
+    let supported = [Provider::Codex, Provider::Claude, Provider::Opencode].map(registry_id);
     let agents: Vec<_> = index
         .agents
         .into_iter()
@@ -377,7 +378,7 @@ mod tests {
 
     #[test]
     fn the_snapshot_has_every_supported_agent() {
-        for provider in [Provider::Codex, Provider::Claude, Provider::Opencode, Provider::Gemini] {
+        for provider in [Provider::Codex, Provider::Claude, Provider::Opencode] {
             let entry = find_entry(SNAPSHOT, registry_id(provider)).expect("snapshot entry");
             assert!(!entry.version.is_empty());
             assert!(entry.distribution.npx.is_some() || !entry.distribution.binary.is_empty());
@@ -389,7 +390,6 @@ mod tests {
     #[test]
     fn splits_scoped_package_specs() {
         assert_eq!(split_package("@agentclientprotocol/codex-acp@2.12.1"), Some(("@agentclientprotocol/codex-acp", "2.12.1")));
-        assert_eq!(split_package("@google/gemini-cli@0.71.1"), Some(("@google/gemini-cli", "0.71.1")));
         assert_eq!(split_package("@scope/unversioned"), None);
     }
 

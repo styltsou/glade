@@ -2,7 +2,8 @@
 //!
 //! Sign-in runs outside the assistant sandbox, with the person's real home, exactly as if they had
 //! run the agent's own login command: credentials land where the agent always keeps them, and
-//! each sandboxed run copies only those. No prompt and no note content is sent during sign-in.
+//! Codex and Claude runs copy their credentials into a private home; Antigravity uses the user's
+//! profile and keyring. No prompt and no note content is sent during sign-in.
 
 use std::ffi::OsString;
 use std::path::Path;

@@ -16,6 +16,15 @@ describe("describeAgent", () => {
     expect(describeAgent(agent({ auth: "unknown", account: null })).ready).toBe(true);
   });
 
+  it("explains Antigravity's keyring uncertainty and user profile", () => {
+    expect(describeAgent(agent({ id: "antigravity", auth: "unknown", account: null }))).toMatchObject({
+      state: "Available", ready: true, detail: expect.stringContaining("settings and plugins"),
+    });
+    expect(describeAgent(agent({ id: "antigravity", runtime: null, installed: false }))).toMatchObject({
+      state: "Not installed", ready: false, detail: expect.stringContaining("Antigravity CLI"),
+    });
+  });
+
   it("asks for sign-in once the agent can run", () => {
     expect(describeAgent(agent({ auth: "login-required" }))).toMatchObject({ state: "Sign in needed", action: "sign-in", ready: false });
   });
