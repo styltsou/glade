@@ -247,3 +247,43 @@ describe("history", () => {
 	});
 });
 
+
+
+describe("PDF tabs", () => {
+  it("opens beside a note and restores focus without reading the PDF as Markdown", async () => {
+    await useStore.getState().openNote("notes.md");
+    invoke.mockClear();
+    await useStore.getState().openNote("References/Report.PDF", "side");
+    expect(T.focusedPath(useStore.getState().tabsState)).toBe("References/Report.PDF");
+    expect(useStore.getState().activeNote).toBeNull();
+    expect(useStore.getState().tabsState.groups).toHaveLength(2);
+    await useStore.getState().prefetchNote("References/Report.PDF");
+    await useStore.getState().fetchNote("References/Report.PDF");
+    expect(invoke).not.toHaveBeenCalled();
+    useStore.getState().focusGroup(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useStore.getState().activeNote?.path).toBe("notes.md");
+    useStore.getState().focusGroup(1);
+    expect(useStore.getState().activeNote).toBeNull();
+  });
+
+  it("does not let a pending Markdown read replace a newly opened PDF", async () => {
+    let finish!: (value: unknown) => void;
+    invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = useStore.getState().openNote("slow.md");
+    await useStore.getState().openNote("report.pdf");
+    finish(note("slow.md"));
+    await pending;
+    expect(T.focusedPath(useStore.getState().tabsState)).toBe("report.pdf");
+    expect(useStore.getState().activeNote).toBeNull();
+  });
+
+  it("restores a PDF tab from the saved workspace", async () => {
+    useStore.setState({ tabsState: T.fromSaved({ groups: [["report.pdf"]], activeIndex: [0], focused: 0, ratio: 0.5 }, () => true)! });
+    await useStore.getState().syncFocusedNote();
+    expect(T.focusedPath(useStore.getState().tabsState)).toBe("report.pdf");
+    expect(useStore.getState().activeNote).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});

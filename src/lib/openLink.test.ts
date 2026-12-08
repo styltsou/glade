@@ -11,7 +11,7 @@ vi.mock("@/store", () => ({ useStore: { getState: () => store } }));
 
 import { openLink, resolveTypedHref } from "./openLink";
 
-const onDisk = new Set(["notes.md", "github.com/real.md", "main.rs"]);
+const onDisk = new Set(["notes.md", "github.com/real.md", "main.rs", "report.pdf"]);
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -73,4 +73,9 @@ describe("openLink", () => {
 		expect(store.setMissingLink).toHaveBeenCalled();
 		expect(openUrl).not.toHaveBeenCalled();
 	});
+});
+
+it("opens links to PDFs in a Glade pane", async () => {
+  await openLink("report.pdf", false, "notes.md", "side");
+  expect(store.openNote).toHaveBeenCalledWith("report.pdf", "side");
 });

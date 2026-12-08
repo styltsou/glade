@@ -1,3 +1,4 @@
+import { isPdfPath } from "@/lib/paths";
 import { readNote } from "@/lib/readNote";
 import { StateCreator } from "zustand";
 import type { NoteData } from "@/types";
@@ -94,6 +95,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     },
 
     fetchNote: async (path) => {
+      if (isPdfPath(path)) return;
       if (get().noteCache[path]) return;
       const { target, filesVersion } = get();
       try {

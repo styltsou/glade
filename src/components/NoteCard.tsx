@@ -1,3 +1,4 @@
+import { isPdfPath } from "@/lib/paths";
 import { useState, useCallback, useLayoutEffect, useRef } from "react";
 import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
 import { useStore } from "@/store";
@@ -221,10 +222,12 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
           Rename file
           <ContextMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</ContextMenuShortcut>
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => duplicateNote(card.path)}>
-          <CopyIcon className="mr-2 h-4 w-4" />
-          Duplicate
-        </ContextMenuItem>
+        {!isPdfPath(card.path) && (
+          <ContextMenuItem onClick={() => duplicateNote(card.path)}>
+            <CopyIcon className="mr-2 h-4 w-4" />
+            Duplicate
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => revealInFileManager(card.path)}>
           <FolderSearchIcon className="mr-2 h-4 w-4" />

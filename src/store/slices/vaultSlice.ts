@@ -1,3 +1,4 @@
+import { isPdfPath } from "@/lib/paths";
 import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator } from "zustand";
 import { toast } from "sonner";
@@ -192,6 +193,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   },
 
   prefetchNote: async (path: string) => {
+    if (isPdfPath(path)) return;
     const { noteCache, target, filesVersion } = get();
     if (noteCache[path]) return;
 

@@ -1,8 +1,11 @@
+import { focusedPath } from "@/lib/tabs";
+import { isPdfPath } from "@/lib/paths";
 import { useEffect, useRef, useState } from "react";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
 import type { VaultEntry } from "@/types";
 import {
+  FileType,
   Folder,
   FolderOpen,
   Pencil as PencilIcon,
@@ -50,7 +53,7 @@ export function FileTreeNodeStatic({ entry }: { entry: VaultEntry }) {
 }
 
 function useFileTreeStore() {
-  const activeNotePath = useStore((state) => state.activeNote?.path);
+  const activeNotePath = useStore((state) => focusedPath(state.tabsState));
   const openNote = useStore((state) => state.openNote);
   const duplicateNote = useStore((state) => state.duplicateNote);
   const createNote = useStore((state) => state.createNote);
@@ -299,6 +302,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
                   : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
               )}
             >
+              {isPdfPath(entry.path) && <FileType className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
               <MarqueeText disabled={!!isDraggingId}>{label(entry.path, entry.name)}</MarqueeText>
             </button>
           </Tip>
@@ -332,10 +336,12 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
           Rename file
           <ContextMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</ContextMenuShortcut>
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => duplicateNote(entry.path)}>
-          <CopyIcon className="mr-2 h-4 w-4" />
-          Duplicate
-        </ContextMenuItem>
+        {!isPdfPath(entry.path) && (
+          <ContextMenuItem onClick={() => duplicateNote(entry.path)}>
+            <CopyIcon className="mr-2 h-4 w-4" />
+            Duplicate
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => revealInFileManager(entry.path)}>
           <FolderSearchIcon className="mr-2 h-4 w-4" />

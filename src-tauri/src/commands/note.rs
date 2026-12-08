@@ -59,6 +59,24 @@ pub async fn read_note(window: tauri::Window, path: String) -> Result<NoteData, 
     Ok(note_data(path, &full_path, &content))
 }
 
+/// Read PDF bytes without parsing or changing the document.
+#[tauri::command]
+pub async fn read_pdf(window: tauri::Window, path: String) -> Result<tauri::ipc::Response, AppError> {
+    let root = crate::workspace::root_for(&window)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || read_pdf_at(&root, &path))
+        .await
+        .map_err(|error| AppError::Internal(error.to_string()))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn read_pdf_at(root: &Path, path: &str) -> Result<Vec<u8>, AppError> {
+    let full = root.join(path);
+    if !vault::is_pdf(&full) {
+        return Err(AppError::InvalidPath(format!("Not a PDF file: {}", path)));
+    }
+    Ok(fs::read(full)?)
+}
+
 /// Write a note's body, keeping its existing frontmatter text exactly as is.
 /// Returns false (and touches nothing) when the file would be byte-identical.
 #[cfg(test)]
@@ -306,7 +324,7 @@ pub fn set_title_at(root: &Path, path: &str, title: &str) -> Result<(), AppError
 /// Give a note's file a new stem, keeping its folder and extension. Returns
 /// its new path, in the same form (relative or absolute) as `path`.
 fn rename_stem(root: &Path, path: &str, stem: &str) -> Result<String, AppError> {
-    let full_path = crate::workspace::resolve_markdown(root, path)?;
+    let full_path = crate::workspace::resolve_document(root, path)?;
     let new_full = full_path.with_file_name(format!("{}.{}", stem, extension_of(&full_path)));
     crate::relocate::rename_no_replace(&full_path, &new_full)?;
     // An absolute path (loose or outside file) stays absolute.
@@ -345,7 +363,7 @@ pub fn name_untitled_at(root: &Path, path: &str) -> Result<String, AppError> {
 
 /// Rename a note's file to exactly the name the user typed.
 pub fn rename_file_at(root: &Path, path: &str, name: &str) -> Result<String, AppError> {
-    let full_path = crate::workspace::resolve_markdown(root, path)?;
+    let full_path = crate::workspace::resolve_document(root, path)?;
     if !full_path.exists() {
         return Err(AppError::NotFound(format!("Note not found: {}", path)));
     }
@@ -495,7 +513,7 @@ pub async fn get_notes_in_folder(window: tauri::Window, folder: Option<String>) 
 
     for entry in fs::read_dir(&target_dir)? {
         let path = entry?.path();
-        if path.is_file() && path.extension().map_or(false, |ext| ext == "md") {
+        if path.is_file() && vault::is_document(&path) {
             let relative = relative_of(&vault_path, &path);
             let pinned = state.pinned.contains(&relative);
             if let Some(card) = vault::note_card(&vault_path, &relative, pinned) {
@@ -520,6 +538,18 @@ pub async fn record_note_opened(path: String) -> Result<(), AppError> {
 #[cfg(test)]
 mod create_tests {
     use super::*;
+
+    #[test]
+    fn pdf_reads_and_renames_preserve_binary_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = b"%PDF-1.7\n\xff\x00\xfe";
+        fs::write(dir.path().join("Report.PDF"), bytes).unwrap();
+        assert_eq!(read_pdf_at(dir.path(), "Report.PDF").unwrap(), bytes);
+        assert!(read_pdf_at(dir.path(), "Report.md").is_err());
+        assert!(crate::workspace::resolve_markdown(dir.path(), "Report.PDF").is_err());
+        assert_eq!(rename_file_at(dir.path(), "Report.PDF", "Renamed").unwrap(), "Renamed.PDF");
+        assert_eq!(fs::read(dir.path().join("Renamed.PDF")).unwrap(), bytes);
+    }
 
     #[test]
     fn creates_a_note_with_content_but_never_overwrites_or_escapes() {

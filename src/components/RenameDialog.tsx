@@ -6,7 +6,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Label } from "@/components/ui/label";
 import { Tip } from "@/components/ui/tooltip";
 import { useStore } from "@/store";
-import { baseName, splitExtension } from "@/lib/paths";
+import { baseName, isPdfPath, splitExtension } from "@/lib/paths";
 
 interface RenameDialogProps {
   isOpen: boolean;
@@ -43,7 +43,7 @@ export function RenameDialog({ isOpen, onOpenChange, path, isFolder, onRename }:
   useEffect(() => {
     if (!isOpen) return;
     setFromTitle(null);
-    if (!path || isFolder) return;
+    if (!path || isFolder || isPdfPath(path)) return;
     let current = true;
     invoke<string | null>("title_file_name", { path })
       .then((suggested) => current && setFromTitle(suggested))

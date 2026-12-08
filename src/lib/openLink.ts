@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { useStore } from "@/store";
-import { dirName } from "@/lib/paths";
+import { dirName, isPdfPath } from "@/lib/paths";
 import { encodePath, isOpenableWebHref } from "@/lib/links";
 import { stripLineNumber, webAddress } from "@/lib/autolink";
 
@@ -87,6 +87,10 @@ export async function openLink(href: string, modifier: boolean, fromPath?: strin
       break;
     case "image":
     case "file":
+      if (info.abs && isPdfPath(info.abs)) {
+        await store.openNote(info.rel ?? info.abs, mode);
+        break;
+      }
       // Reveal in the file manager; never open or run the file.
       await invoke("plugin:opener|reveal_item_in_dir", { paths: [info.abs] }).catch(() => {});
       break;

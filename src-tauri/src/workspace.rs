@@ -115,6 +115,16 @@ pub fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf, AppError> {
     Ok(root.join(p))
 }
 
+/// Resolve a supported document for viewing or file operations. Markdown writes
+/// still use `resolve_markdown`, so PDF bytes cannot reach the note editor.
+pub fn resolve_document(root: &Path, path: &str) -> Result<PathBuf, AppError> {
+    let full = root.join(path);
+    if !vault::is_document(&full) {
+        return Err(AppError::InvalidPath(format!("Not a supported document: {}", path)));
+    }
+    Ok(full)
+}
+
 /// Resolve a path for reading or editing a note. Relative paths are under the
 /// root; absolute paths address files elsewhere (outside links, loose files).
 /// Only markdown files are accepted.

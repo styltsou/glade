@@ -14,3 +14,8 @@ describe("noteLabel", () => {
     expect(noteLabel("filename", "work/Notes.MDX")).toBe("Notes.MDX");
   });
 });
+
+it("keeps the PDF extension visible in either label mode", () => {
+  expect(noteLabel("title", "docs/Report.PDF", "Report")).toBe("Report.PDF");
+  expect(noteLabel("filename", "docs/Report.PDF")).toBe("Report.PDF");
+});

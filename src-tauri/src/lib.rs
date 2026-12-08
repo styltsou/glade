@@ -144,6 +144,7 @@ pub fn run() {
             initialize_app,
             list_vault,
             read_note,
+            commands::read_pdf,
             write_note,
             create_note,
             delete_entry,

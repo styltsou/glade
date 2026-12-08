@@ -78,8 +78,8 @@ pub fn open_path(app: &AppHandle, path: &Path, prefer: Option<&str>) -> Result<(
         }
         Target::Folder(canon.clone())
     } else {
-        if !vault::is_markdown(&canon) {
-            return Err(AppError::InvalidPath(format!("Not a markdown file: {}", path.display())));
+        if !vault::is_document(&canon) {
+            return Err(AppError::InvalidPath(format!("Not a supported document: {}", path.display())));
         }
         let mut cfg = config::load_config()?;
         config::push_recent(&mut cfg.recent_files, &canon_str);

@@ -12,7 +12,7 @@ A fast, quiet markdown viewer and editor for the files you already have, built w
 
 Glade opens markdown where it already lives — in a notes folder, inside a codebase, anywhere on disk — and gives you a clean way to read and edit it. Your files stay yours: Glade keeps its own bookkeeping (recent folders, pins, window state) in its app data directory and never writes anything into your folders except the `.md` files you edit.
 
-- **Open anything**: Open a folder, or a single `.md` file. `glade .`, `glade notes/plan.md`, drag and drop, or "Open with Glade".
+- **Open anything**: Open a folder, or a single Markdown or PDF file. `glade .`, `glade notes/plan.md`, drag and drop, or "Open with Glade".
 - **Files stay clean**: Saving only changes what you edited — untouched blocks, frontmatter keys, comments and formatting are written back byte for byte. No ids, timestamps or other app-specific keys are added to your notes.
 - **Git-friendly**: Notes are plain files in ordinary folders, so use git however you like; Glade picks up external changes automatically. Glade does not sync for you.
 - **Folders, not vaults**: Nothing to import or convert. Pin the folders you use and they appear on Home.
@@ -44,6 +44,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Breadcrumbs** — `Folder > Note` path at the top of the editor; loose files show their real path with "Open containing folder".
 - **Home** — A keyboard-first start screen listing pinned folders, recent folders and recent files (`Cmd/Ctrl+Shift+H`); `Cmd/Ctrl+O` switches between them.
 - **Backlinks** — A "Linked from" list under each note shows which notes link to it.
+- **PDF viewer** — PDFs appear alongside notes in folders and open in tabs or split panes. Read, search, select text, navigate pages and zoom using [EmbedPDF](https://www.embedpdf.com/docs/viewer/react/quick-start). See [PDF support and validation](./docs/pdf-viewer.md).
 - **Graph view** — One global graph tab for the opened folder. Open it from the sidebar graph button or the **Open graph** action; search notes, filter by folder or tag, and click a node to open its note. Positions and zoom survive tab switches. See [graph behavior and validation](./docs/graph-view.md).
 - **Links** — `@` inserts standard relative markdown links (`[API](../reference/api.md)`) that work on GitHub too. Links to files outside the open folder are marked ↗ and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it.
 - **Properties** — Frontmatter is shown above the title (collapsible). Edits change only the lines you touch.

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useStore } from "@/store";
 import type { NoteLabel } from "@/store/slices/settingsSlice";
-import { baseName, splitExtension } from "@/lib/paths";
+import { baseName, isPdfPath, splitExtension } from "@/lib/paths";
 
 /**
  * A note's name as the app shows it: its title, or its file name. Shown as file
@@ -9,7 +9,7 @@ import { baseName, splitExtension } from "@/lib/paths";
  * falls back to the name without it.
  */
 export function noteLabel(mode: NoteLabel, path: string, title?: string | null): string {
-  if (mode === "filename") return baseName(path);
+  if (mode === "filename" || isPdfPath(path)) return baseName(path);
   return title?.trim() || splitExtension(path).stem;
 }
 

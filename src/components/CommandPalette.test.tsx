@@ -301,3 +301,22 @@ describe("CommandPalette pointer", () => {
     expect(selected()[0]).toBe(third.textContent);
   });
 });
+
+
+it("offers file actions for a PDF and handles its rename and delete shortcuts", async () => {
+  const openRename = vi.fn();
+  const openDelete = vi.fn();
+  useStore.setState({
+    target: { kind: "folder", path: "/notes" }, homeOpen: false, activeNote: null,
+    tabsState: initialTabs("Report.PDF"), openRename, openDelete,
+  });
+  await act(async () => root.render(<CommandPalette />));
+  await key({ key: "F2", code: "F2" }, window);
+  expect(openRename).toHaveBeenCalledWith("Report.PDF");
+  await key({ key: "d", code: "KeyD", ctrlKey: true }, window);
+  expect(openDelete).toHaveBeenCalledWith("Report.PDF", "Report.PDF");
+  await openActions();
+  expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
+  expect(items().some((el) => el.getAttribute("data-value") === "Duplicate note")).toBe(false);
+  expect(items().some((el) => el.getAttribute("data-value") === "Export note")).toBe(false);
+});

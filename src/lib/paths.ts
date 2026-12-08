@@ -35,3 +35,8 @@ export function relativeTo(root: string, abs: string): string | null {
   const prefix = root.endsWith("/") ? root : root + "/";
   return abs.startsWith(prefix) ? abs.slice(prefix.length) : null;
 }
+
+/** Whether a document should open in the read-only PDF viewer. */
+export function isPdfPath(path: string): boolean {
+  return /\.pdf$/i.test(path);
+}

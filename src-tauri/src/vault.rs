@@ -81,11 +81,21 @@ pub fn is_markdown(path: &Path) -> bool {
         .map_or(false, |e| matches!(e.to_ascii_lowercase().as_str(), "md" | "mdx" | "markdown"))
 }
 
-/// Result of scanning a root: markdown files plus the folders worth showing.
+pub fn is_pdf(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+pub fn is_document(path: &Path) -> bool {
+    is_markdown(path) || is_pdf(path)
+}
+
+/// Result of scanning a root: notes, PDFs and the folders worth showing.
 pub struct Scan {
     /// Markdown files, relative to the root, sorted.
     pub files: Vec<PathBuf>,
-    /// Folders to show, relative to the root: those with markdown below them,
+    /// PDF files, kept separate so note indexing never parses binary documents.
+    pub pdfs: Vec<PathBuf>,
+    /// Folders to show, relative to the root: those with notes or PDFs below them,
     /// plus folders created in this session.
     pub dirs: Vec<PathBuf>,
 }
@@ -107,19 +117,24 @@ pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
         .build();
 
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut pdfs: Vec<PathBuf> = Vec::new();
 
     for entry in walker.flatten() {
         let Ok(rel) = entry.path().strip_prefix(root) else { continue };
         if rel.as_os_str().is_empty() {
             continue;
         }
-        if !entry.file_type().map_or(false, |t| t.is_dir()) && is_markdown(rel) && files.len() < MAX_MARKDOWN_FILES {
-            files.push(rel.to_path_buf());
+        if !entry.file_type().map_or(false, |t| t.is_dir()) && files.len() + pdfs.len() < MAX_MARKDOWN_FILES {
+            if is_markdown(rel) {
+                files.push(rel.to_path_buf());
+            } else if is_pdf(rel) {
+                pdfs.push(rel.to_path_buf());
+            }
         }
     }
 
     let mut shown: HashSet<PathBuf> = HashSet::new();
-    for f in &files {
+    for f in files.iter().chain(&pdfs) {
         let mut cur = f.parent();
         while let Some(d) = cur {
             if d.as_os_str().is_empty() {
@@ -146,7 +161,8 @@ pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
     files.sort();
     let mut dirs: Vec<PathBuf> = shown.into_iter().collect();
     dirs.sort();
-    Ok(Scan { files, dirs })
+    pdfs.sort();
+    Ok(Scan { files, pdfs, dirs })
 }
 
 fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError> {
@@ -157,7 +173,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
     for d in &scan.dirs {
         children.entry(d.parent().unwrap_or(Path::new("")).to_path_buf()).or_default().push((d.clone(), true));
     }
-    for f in &scan.files {
+    for f in scan.files.iter().chain(&scan.pdfs) {
         children.entry(f.parent().unwrap_or(Path::new("")).to_path_buf()).or_default().push((f.clone(), false));
     }
 
@@ -184,7 +200,11 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                 });
             } else {
                 let full = root.join(&rel);
-                let content = fs::read_to_string(&full).unwrap_or_default();
+                let content = if is_markdown(&full) {
+                    fs::read_to_string(&full).unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 let (meta, _) = parse_frontmatter(&content);
                 let stem = full
                     .file_stem()
@@ -193,7 +213,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                 let (created, modified) = fs_times(&full);
                 out.push(VaultEntry {
                     id: relative.clone(),
-                    name: meta.title.filter(|t| !t.is_empty()).unwrap_or(stem),
+                    name: if is_pdf(&full) { name } else { meta.title.filter(|t| !t.is_empty()).unwrap_or(stem) },
                     path: relative,
                     is_dir: false,
                     children: vec![],
@@ -311,7 +331,11 @@ pub fn set_tags_cache(vault_path: &Path, tags: Vec<crate::types::TagCount>) {
 /// Build a card for one note file. `relative` is the path under `root`.
 pub fn note_card(root: &Path, relative: &str, pinned: bool) -> Option<NoteCard> {
     let full = root.join(relative);
-    let content = fs::read_to_string(&full).ok()?;
+    if !full.is_file() || !is_document(&full) {
+        return None;
+    }
+    let pdf = is_pdf(&full);
+    let content = if pdf { String::new() } else { fs::read_to_string(&full).ok()? };
     let (meta, body) = parse_frontmatter(&content);
     let stem = full
         .file_stem()
@@ -321,10 +345,14 @@ pub fn note_card(root: &Path, relative: &str, pinned: bool) -> Option<NoteCard> 
     Some(NoteCard {
         id: relative.to_string(),
         path: relative.to_string(),
-        title: meta.title.filter(|t| !t.is_empty()).unwrap_or(stem),
+        title: if pdf {
+            full.file_name()?.to_string_lossy().to_string()
+        } else {
+            meta.title.filter(|t| !t.is_empty()).unwrap_or(stem)
+        },
         tags: meta.tags,
         modified,
-        preview: make_preview(&body),
+        preview: if pdf { "PDF document".into() } else { make_preview(&body) },
         pinned,
     })
 }
@@ -349,6 +377,28 @@ mod tests {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, "x").unwrap();
+    }
+
+    #[test]
+    fn pdf_only_folders_are_visible_without_indexing_pdf_bytes_as_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("References")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("References/Report.PDF"), b"%PDF-1.7\n\xff\x00").unwrap();
+        fs::write(root.join(".hidden/Secret.pdf"), b"%PDF").unwrap();
+        fs::write(root.join("note.md"), "# A note").unwrap();
+        let scan = scan_root(root).unwrap();
+        assert_eq!(scan.pdfs, [PathBuf::from("References/Report.PDF")]);
+        assert_eq!(scan.files, [PathBuf::from("note.md")]);
+        assert_eq!(scan.dirs, [PathBuf::from("References")]);
+        let tree = build_vault_tree_inner(root).unwrap();
+        let pdf = &tree.iter().find(|e| e.is_dir).unwrap().children[0];
+        assert_eq!(pdf.name, "Report.PDF");
+        assert!(pdf.tags.is_empty());
+        let card = note_card(root, &pdf.path, true).unwrap();
+        assert_eq!(card.title, "Report.PDF");
+        assert_eq!(card.preview, "PDF document");
     }
 
     #[test]

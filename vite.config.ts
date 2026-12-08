@@ -50,6 +50,8 @@ export default defineConfig(async () => ({
           // Vite's own helpers (module preload, CommonJS interop) are needed at startup.
           if (id.includes("vite/preload-helper") || id.includes("commonjsHelpers")) return "vendor";
           if (!id.includes("node_modules")) return undefined;
+          // Preserve the viewer's lazy engine, language and asset chunks.
+          if (/\/(@embedpdf|@jitl|@peculiar)\/|\/(quickjs-emscripten-core|asn1js|pkijs|bytestreamjs|bidi-js)\//.test(id)) return undefined;
           if (/\/(sigma|graphology[^/]*)\//.test(id)) return "graph";
           if (/lowlight|highlight\.js/.test(id)) return "syntax";
           if (/codemirror|@lezer|@uiw\//.test(id)) return "codemirror";

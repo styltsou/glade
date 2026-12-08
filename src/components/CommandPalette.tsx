@@ -50,7 +50,7 @@ import { useShallow } from "zustand/react/shallow";
 import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
-import { baseName } from "@/lib/paths";
+import { baseName, isPdfPath } from "@/lib/paths";
 import {
   KEYBINDINGS,
   bindingFor,
@@ -166,11 +166,13 @@ function commandContext() {
   const inWorkspace = !!s.target && !s.homeOpen;
   const note = inWorkspace ? s.activeNote : null;
   const group = focusedGroup(s.tabsState);
-  return { s, inFolder, inWorkspace, note, group };
+  const path = activeTab(s.tabsState).path;
+  const pdfPath = inWorkspace && path && isPdfPath(path) ? path : null;
+  return { s, inFolder, inWorkspace, note, pdfPath, group };
 }
 
 function isAvailable(id: CommandId): boolean {
-  const { s, inFolder, inWorkspace, note, group } = commandContext();
+  const { s, inFolder, inWorkspace, note, pdfPath, group } = commandContext();
   switch (id) {
     case "new-note":
     case "new-folder":
@@ -185,7 +187,7 @@ function isAvailable(id: CommandId): boolean {
       return !!note;
     case "delete":
     case "rename-file":
-      return !!note || (inWorkspace && inFolder && !!s.currentFolder);
+      return !!note || !!pdfPath || (inWorkspace && inFolder && !!s.currentFolder);
     case "toggle-sidebar":
       return inFolder && !s.homeOpen;
     case "toggle-assistant":
@@ -221,7 +223,7 @@ function isAvailable(id: CommandId): boolean {
 
 /** Label that says what the command will do now. */
 function liveLabel(def: CommandDef): string {
-  const { s, note } = commandContext();
+  const { s, note, pdfPath } = commandContext();
   switch (def.id) {
     case "toggle-sidebar":
       return s.sidebarCollapsed ? "Show sidebar" : "Hide sidebar";
@@ -238,9 +240,9 @@ function liveLabel(def: CommandDef): string {
     case "toggle-home":
       return s.homeOpen ? "Close Home" : "Go to Home";
     case "delete":
-      return note ? "Delete note" : "Delete folder";
+      return pdfPath ? "Delete file" : note ? "Delete note" : "Delete folder";
     case "rename-file":
-      return note ? "Rename file" : "Rename folder";
+      return note || pdfPath ? "Rename file" : "Rename folder";
     default:
       return def.label;
   }
@@ -256,7 +258,7 @@ function liveIcon(def: CommandDef): Icon {
 /** Run a command if it applies right now. Returns whether it ran. */
 function runCommand(id: CommandId): boolean {
   if (!isAvailable(id)) return false;
-  const { s, note, group } = commandContext();
+  const { s, note, pdfPath, group } = commandContext();
   switch (id) {
     case "new-note":
       void s.createNote(s.currentFolder || undefined);
@@ -275,11 +277,13 @@ function runCommand(id: CommandId): boolean {
       s.setExportOpen(true);
       break;
     case "rename-file":
-      if (note) s.openRename(note.path);
+      if (pdfPath) s.openRename(pdfPath);
+      else if (note) s.openRename(note.path);
       else if (s.currentFolder) s.openRename(s.currentFolder, true);
       break;
     case "delete":
-      if (note) s.openDelete(note.path, note.title);
+      if (pdfPath) s.openDelete(pdfPath, baseName(pdfPath));
+      else if (note) s.openDelete(note.path, note.title);
       else if (s.currentFolder) s.openDelete(s.currentFolder, baseName(s.currentFolder), true);
       break;
     case "toggle-toc":
@@ -469,13 +473,14 @@ export function CommandPalette() {
   }
 
   function deleteTargetName(): string {
-    const { note, s } = commandContext();
+    const { note, s, pdfPath } = commandContext();
+    if (pdfPath) return baseName(pdfPath);
     return note ? note.title : s.currentFolder ? baseName(s.currentFolder) : "";
   }
 
   function deleteNow() {
-    const { note, s } = commandContext();
-    const path = note?.path ?? s.currentFolder;
+    const { note, s, pdfPath } = commandContext();
+    const path = pdfPath ?? note?.path ?? s.currentFolder;
     if (!path) return;
     const name = deleteTargetName();
     handleOpenChange(false);
@@ -601,14 +606,15 @@ export function CommandPalette() {
     return [...local, ...searchResults.filter((n) => !seen.has(n.path) && matchesTagQuery(n.tags, tagQuery))].slice(0, 50);
   }, [tagQuery, allNotes, recentFiles, rootPath, searchResults]);
 
-  const { note: commandNote } = commandContext();
+  const { note: commandNote, pdfPath: commandPdf } = commandContext();
   const availableGroups = COMMAND_GROUPS.map((g) => ({
     ...g,
+    heading: g.heading === "Current note" && commandPdf ? "Current file" : g.heading,
     items: g.items.filter((i) => {
       if (!isAvailable(i.id)) return false;
-      if (g.heading === "Current note") return !!commandNote;
+      if (g.heading === "Current note") return !!commandNote || !!commandPdf;
       // Rename and Delete stay available for folder overviews too.
-      return !commandNote || (i.id !== "rename-file" && i.id !== "delete");
+      return !(commandNote || commandPdf) || (i.id !== "rename-file" && i.id !== "delete");
     }),
   })).filter(
     (g) => g.items.length > 0,

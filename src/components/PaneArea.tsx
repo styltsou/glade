@@ -1,5 +1,6 @@
 import { lazy, Suspense, useRef } from "react";
 import { useStore } from "@/store";
+import { isPdfPath } from "@/lib/paths";
 import { activeTabOf } from "@/lib/tabs";
 import { HomeView } from "@/components/HomeView";
 import { EditorSkeleton } from "@/components/editor/EditorSkeleton";
@@ -11,6 +12,7 @@ import { AI_ENABLED } from "@/lib/features";
 import { useAssistant } from "@/store/assistant";
 
 const Editor = lazy(() => import("@/components/Editor").then((m) => ({ default: m.Editor })));
+const PdfViewer = lazy(() => import("@/components/PdfViewer").then((m) => ({ default: m.PdfViewer })));
 const GraphView = lazy(() => import("@/components/GraphView").then((m) => ({ default: m.GraphView })));
 
 /** One page per editor group, with a draggable gap of frame between two. */
@@ -101,6 +103,10 @@ export function PaneArea() {
             ) : pane.graph && targetKind === "folder" && rootPath ? (
               <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">Loading graph…</div>}>
                 <GraphView key={rootPath} root={rootPath} />
+              </Suspense>
+            ) : pane.path && isPdfPath(pane.path) ? (
+              <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">Loading PDF viewer…</div>}>
+                <PdfViewer key={`${rootPath}:${pane.path}`} path={pane.path} />
               </Suspense>
             ) : pane.path ? (
               <Suspense fallback={<EditorSkeleton path={pane.path} />}>

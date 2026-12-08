@@ -363,7 +363,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
   pickFile: async () => {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "Markdown", extensions: ["md", "markdown", "mdx"] }],
+      filters: [{ name: "Documents", extensions: ["md", "markdown", "mdx", "pdf"] }],
     });
     if (typeof selected === "string") await get().openPath(selected);
   },

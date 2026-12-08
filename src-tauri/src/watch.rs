@@ -144,7 +144,7 @@ pub fn external_moves(root: &Path, renames: &[(PathBuf, PathBuf)]) -> Vec<Extern
         .iter()
         .filter(|(from, to)| !was_own_move(from, to))
         .filter(|(from, to)| !is_ignored(root, from) && !is_ignored(root, to))
-        .filter(|(from, to)| to.is_dir() || vault::is_markdown(to) || vault::is_markdown(from))
+        .filter(|(from, to)| to.is_dir() || vault::is_document(to) || vault::is_document(from))
         .filter_map(|(from, to)| Some(ExternalMove { from: relative(from)?, to: relative(to)? }))
         .collect()
 }
@@ -200,6 +200,9 @@ pub fn process_paths(
             if written.is_some_and(|hash| std::fs::read(&p).is_ok_and(|bytes| content_hash(&bytes) == hash)) {
                 continue;
             }
+            out.tree_changed = true;
+            out.external.push((p, if exists { "modified" } else { "removed" }));
+        } else if vault::is_pdf(&p) {
             out.tree_changed = true;
             out.external.push((p, if exists { "modified" } else { "removed" }));
         } else if p.is_dir() || (!exists && p.extension().is_none()) {
@@ -318,6 +321,25 @@ pub async fn check_external(window: tauri::Window, path: String) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_creation_modification_removal_and_rename_refresh_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join("Report.PDF");
+        std::fs::write(&file, b"%PDF-1.7").unwrap();
+        let changed = process_paths(root, None, vec![file.clone()]);
+        assert!(changed.tree_changed);
+        assert_eq!(changed.external, [(file.clone(), "modified")]);
+        let renamed = root.join("Renamed.pdf");
+        std::fs::rename(&file, &renamed).unwrap();
+        assert_eq!(external_moves(root, &[(file.clone(), renamed)]), [ExternalMove {
+            from: "Report.PDF".into(), to: "Renamed.pdf".into(),
+        }]);
+        let removed = process_paths(root, None, vec![file.clone()]);
+        assert!(removed.tree_changed);
+        assert_eq!(removed.external, [(file, "removed")]);
+    }
 
     #[test]
     fn own_writes_are_recognised_and_external_ones_are_not() {

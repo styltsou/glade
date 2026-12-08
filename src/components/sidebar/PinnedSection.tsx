@@ -1,3 +1,5 @@
+import { focusedPath } from "@/lib/tabs";
+import { isPdfPath } from "@/lib/paths";
 import { useState, useEffect, useRef } from "react";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { Tip } from "@/components/ui/tooltip";
@@ -35,7 +37,7 @@ const PINNED_MIN_HEIGHT = 40;
 const PINNED_MAX_HEIGHT = 400;
 
 export function PinnedSection() {
-  const activeNote = useStore((state) => state.activeNote);
+  const activePath = useStore((state) => focusedPath(state.tabsState));
   const selectNote = useStore((state) => state.selectNote);
   const pinnedNotes = useStore((state) => state.pinnedNotes);
   const unpinNote = useStore((state) => state.unpinNote);
@@ -133,7 +135,7 @@ export function PinnedSection() {
                     key={note.path}
                     path={note.path}
                     name={note.title}
-                    active={activeNote?.path === note.path}
+                    active={activePath === note.path}
                     onClick={() => selectNote(note.path)}
                     onUnpin={() => unpinNote(note.path)}
                   />
@@ -216,10 +218,12 @@ function PinnedItem({
           Rename file
           <ContextMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</ContextMenuShortcut>
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => duplicateNote(path)}>
-          <CopyIcon className="mr-2 h-4 w-4" />
-          Duplicate
-        </ContextMenuItem>
+        {!isPdfPath(path) && (
+          <ContextMenuItem onClick={() => duplicateNote(path)}>
+            <CopyIcon className="mr-2 h-4 w-4" />
+            Duplicate
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => revealInFileManager(path)}>
           <FolderSearchIcon className="mr-2 h-4 w-4" />

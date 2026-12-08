@@ -6,7 +6,7 @@ import { offerLinkUpdates } from "@/lib/linkUpdates";
 import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } from "@/lib/fileChanges";
 import * as T from "@/lib/tabs";
 import { isAbsolutePath } from "@/lib/links";
-import { isUntitled } from "@/lib/paths";
+import { isPdfPath, isUntitled } from "@/lib/paths";
 import { splitNoteTitle } from "@/lib/noteTitle";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
@@ -238,6 +238,10 @@ const noteActions = (
 
   loadNote: async (path: string, partial?: Partial<NoteData>) => {
     latestSelect = path;
+    if (isPdfPath(path)) {
+      set({ activeNote: null, currentFolder: null, vaultError: null });
+      return;
+    }
     const target = get().target;
     const filesVersion = get().filesVersion;
     const { noteCache } = get();
