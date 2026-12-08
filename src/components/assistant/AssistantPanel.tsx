@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { ComposerLimit, ComposerMention, composerQuery, composerReferences } from "./composerMentions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -15,7 +18,7 @@ import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, se
 import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
-import { MAX_FOLDER_NOTES, isInside, mentionTargets, notesInFolder, rankMentions, type MentionTarget } from "@/lib/assistantMentions";
+import { MAX_FOLDER_NOTES, mentionTargets, notesInFolder, rankMentions, type MentionTarget } from "@/lib/assistantMentions";
 import { onNoteMove } from "@/lib/noteMoves";
 import { relocatePath } from "@/lib/fileChanges";
 import type { ChatReference } from "@/lib/assistantReferences";
@@ -39,7 +42,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const noteCache = useStore((s) => s.noteCache);
   const [prompt, setPrompt] = useState("");
   const [includeNote, setIncludeNote] = useState(true);
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [query, setQuery] = useState<{ query: string; from: number; to: number } | null>(null);
   const [files, setFiles] = useState<{ name: string; content: string }[]>([]);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   // The agent's own modes, known once it has opened a session; the choice is kept per agent.
@@ -77,26 +80,57 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const [preparing, setPreparing] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const keyHandler = useRef<(event: KeyboardEvent) => boolean>(() => false);
+  const composer = useEditor({
+    extensions: [StarterKit.configure({ heading: false, blockquote: false, bulletList: false, orderedList: false, codeBlock: false, horizontalRule: false, bold: false, italic: false, strike: false, code: false, link: false, underline: false }), ComposerMention, ComposerLimit],
+    enableInputRules: false,
+    enablePasteRules: false,
+    editorProps: {
+      attributes: { class: "assistant-composer-input", role: "textbox", "aria-label": "Message assistant", "aria-multiline": "true", "aria-autocomplete": "list", "data-placeholder": "Ask, write, or explore…" },
+      handleKeyDown: (_view, event) => keyHandler.current(event),
+      handlePaste: (view, event) => {
+        const text = event.clipboardData?.getData("text/plain");
+        if (text === undefined) return false;
+        event.preventDefault();
+        view.dispatch(view.state.tr.insertText(text));
+        return true;
+      },
+    },
+    onUpdate: ({ editor }) => { setPrompt(editor.getText({ blockSeparator: "\n" })); setQuery(composerQuery(editor)); setPickerDismissed(false); setSelectedMention(0); },
+    onSelectionUpdate: ({ editor }) => { setQuery(composerQuery(editor)); setPickerDismissed(false); setSelectedMention(0); },
+  });
   const following = useRef(true);
   const alive = useRef(true);
-  const match = prompt.match(/(?:^|\s)@([^\s]*)$/);
+  const match = query;
   const targets = useMemo(() => mentionTargets(entries), [entries]);
   const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
   const pickerOpen = !!match && !pickerDismissed;
   const waitingPermission = run ? messages?.find((m) => m.id === run.id)?.permissions?.find((card) => !card.answer) : undefined;
-  const candidates = match && !pickerDismissed ? rankMentions(targets, match[1], (t) =>
-    attachments.some((path) => path === t.path || isInside(t.path, path)) || (includeNote && t.path === activeNote?.path),
-  ) : [];
+  const candidates = match && !pickerDismissed ? rankMentions(targets, match.query, () => false) : [];
   const titleOf = (path: string) => noteCache[path]?.title || targetByPath.get(path)?.name || path.split("/").pop()?.replace(/\.md$/, "") || path;
 
+  useEffect(() => {
+    if (!composer) return;
+    const element = composer.view.dom;
+    element.setAttribute("aria-expanded", String(pickerOpen));
+    if (pickerOpen) element.setAttribute("aria-controls", "assistant-note-options");
+    else element.removeAttribute("aria-controls");
+    if (pickerOpen && candidates.length) element.setAttribute("aria-activedescendant", `assistant-note-${selectedMention}`);
+    else element.removeAttribute("aria-activedescendant");
+  }, [composer, pickerOpen, candidates.length, selectedMention]);
+
   function attachMention(target: MentionTarget) {
-    if (target.path === activeNote?.path) setIncludeNote(true);
-    // A folder covers what was already attached from inside it.
-    else setAttachments((current) => [...current.filter((path) => !(target.isDir && isInside(path, target.path))), target.path]);
-    setPrompt((value) => value.replace(/@[^\s]*$/, ""));
+    if (!composer || !query) return;
+    const label = titleOf(target.path);
+    const next = composer.state.doc.textBetween(query.to, Math.min(query.to + 1, composer.state.doc.content.size), "\n", "\ufffc");
+    const consumeSpace = next === " ";
+    const addSpace = !next || consumeSpace || !/^[\s.,!?;:)}\]]$/.test(next);
+    composer.chain().focus().insertContentAt({ from: query.from, to: query.to + Number(consumeSpace) }, [
+      { type: "composerMention", attrs: { path: target.path, label, folder: target.isDir } },
+      ...(addSpace ? [{ type: "text", text: " " }] : []),
+    ]).run();
+    setQuery(null);
     setSelectedMention(0);
-    inputRef.current?.focus();
   }
 
   async function attachFiles() {
@@ -163,8 +197,15 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   }, [scope, chat?.id, chat?.agent, status?.agent]);
 
   useEffect(() => onNoteMove((move) => {
-    if (move.scope === scope) setAttachments((paths) => paths.map((path) => relocatePath(path, move.from, move.to)));
-  }), [scope]);
+    if (move.scope !== scope || !composer) return;
+    let transaction = composer.state.tr;
+    composer.state.doc.descendants((node, pos) => {
+      if (node.type.name !== "composerMention") return;
+      const path = relocatePath(node.attrs.path, move.from, move.to);
+      if (path !== node.attrs.path) transaction = transaction.setNodeMarkup(pos, undefined, { ...node.attrs, path });
+    });
+    if (transaction.docChanged) composer.view.dispatch(transaction);
+  }), [scope, composer]);
 
   useEffect(() => {
     if (following.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
@@ -186,8 +227,13 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       const references: ChatReference[] = context.map((n) => ({ path: n.path, title: n.title }));
       // Notes reached through a folder are titled by their path so the agent sees where they sit.
       const queued = new Map<string, string | undefined>();
-      for (const path of attachments) {
+      const seenReferences = new Set(references.map((reference) => reference.path));
+      for (const reference of preset === undefined ? composerReferences(composer) : []) {
+        const path = reference.path;
         const target = targetByPath.get(path);
+        if (!target) throw new Error(`“${reference.label}” is no longer available. Remove the mention or restore the note.`);
+        if (seenReferences.has(path)) continue;
+        seenReferences.add(path);
         references.push({ path, title: titleOf(path), folder: target?.isDir });
         if (!target?.isDir) { queued.set(path, undefined); labels.push(titleOf(path)); continue; }
         const notes = notesInFolder(targets, path);
@@ -211,8 +257,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       if (queueChat && !state.queueFollowup(scope, queueChat, text, [...context, ...additional], labels, references)) {
         throw new Error("This chat changed or its queue is full. Your draft is still here.");
       }
-      if (preset === undefined) setPrompt("");
-      setAttachments([]);
+      if (preset === undefined) composer?.commands.clearContent();
       setFiles([]);
       following.current = true;
       if (status && agentOptions.length) useAssistant.getState().setChatOptions(scope, status.agent, Object.fromEntries(agentOptions.map((option) => [option.id, option.currentValue])));
@@ -220,6 +265,17 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     } catch (cause) { setError(String(cause)); }
     finally { if (alive.current) setPreparing(false); }
   }
+
+  keyHandler.current = (event) => {
+    if (event.isComposing) return false;
+    if (pickerOpen) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setSelectedMention((i) => (i + (event.key === "ArrowDown" ? 1 : candidates.length - 1)) % Math.max(1, candidates.length)); return true; }
+      if (event.key === "Escape") { event.preventDefault(); setPickerDismissed(true); return true; }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (candidates[selectedMention]) attachMention(candidates[selectedMention]); return true; }
+    }
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); return true; }
+    return false;
+  };
 
   return (
     <aside ref={panelRef} data-assistant className="assistant-panel sidebar-motion absolute right-0 top-0 bottom-0 flex min-h-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width: `var(--assistant-live-width, ${width}px)` }} aria-label="AI assistant">
@@ -281,7 +337,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             animate={reduceMotion ? { opacity: 1 } : { opacity: 1, clipPath: "inset(0% 0 0 0)", transform: "translateY(0px)" }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, clipPath: "inset(100% 0 0 0)", transform: "translateY(8px)" }}
             transition={{ duration: reduceMotion ? 0.08 : 0.18, ease: [0.32, 0.72, 0, 1] }}>
-            <div className="assistant-mention-heading">{match?.[1] ? "Notes and folders" : "Recent"}</div>
+            <div className="assistant-mention-heading">{match?.query ? "Notes and folders" : "Recent"}</div>
             <div id="assistant-note-options" role="listbox" aria-label="Mention a note or folder" className="assistant-mention-list">
               {candidates.length ? candidates.map((target, index) => <button id={`assistant-note-${index}`} key={target.path} type="button" role="option" aria-selected={selectedMention === index} className="assistant-note-option" onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setSelectedMention(index)} onClick={() => attachMention(target)}>
                 {target.isDir ? <Folder className="assistant-note-option-icon" /> : <FileText className="assistant-note-option-icon" />}
@@ -294,20 +350,12 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         <div className="assistant-composer">
         <div className="flex flex-wrap gap-1 empty:hidden px-3 pt-3">
           {activeNote && includeNote && <span className="assistant-context-pill max-w-full"><FileText className="size-3 shrink-0" /><span className="truncate">{activeNote.title || activeNote.path}</span><button type="button" aria-label={`Remove ${activeNote.title || activeNote.path} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
-          {attachments.map((path) => <span key={path} className="assistant-context-pill">{targetByPath.get(path)?.isDir ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span>{titleOf(path)}</span><button type="button" aria-label={`Remove ${path}`} className="assistant-pill-x" onClick={() => setAttachments((a) => a.filter((p) => p !== path))}><X className="size-3" /></button></span>)}
           {files.map((file, index) => <span key={`${index}:${file.name}`} className="assistant-context-pill"><Paperclip className="size-3 shrink-0" /><span>{file.name}</span><button type="button" aria-label={`Remove ${file.name}`} className="assistant-pill-x" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button></span>)}
         </div>
-          <textarea ref={inputRef} aria-label="Message assistant" aria-controls={pickerOpen ? "assistant-note-options" : undefined} aria-expanded={pickerOpen} aria-activedescendant={pickerOpen && candidates.length ? `assistant-note-${selectedMention}` : undefined} value={prompt} onChange={(event) => { setPrompt(event.target.value); setPickerDismissed(false); setSelectedMention(0); }} placeholder="Ask, write, or explore…" maxLength={16000} rows={3} className="assistant-composer-input" onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (pickerOpen) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setSelectedMention((i) => (i + (event.key === "ArrowDown" ? 1 : candidates.length - 1)) % Math.max(1, candidates.length)); return; }
-              if (event.key === "Escape") { event.preventDefault(); setPickerDismissed(true); return; }
-              if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); if (candidates[selectedMention]) attachMention(candidates[selectedMention]); return; }
-            }
-            if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); }
-          }} />
+          <EditorContent editor={composer} />
           <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
             <Tip label="Attach files"><button type="button" className="assistant-icon" aria-label="Attach files" onClick={() => void attachFiles()}><Paperclip className="size-4" /></button></Tip>
+            {activeNote && !includeNote && <Tip label="Add current note"><button type="button" className="assistant-icon" aria-label="Add current note" onClick={() => setIncludeNote(true)}><FileText className="size-4" /></button></Tip>}
             {status && agentModes && agentModes.available.length > 1 && (() => {
               const current = chosenMode ?? agentModes.current;
               const modes = agentModes.available.map((mode) => describeMode(status.agent, mode));

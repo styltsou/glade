@@ -1,11 +1,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import type { Editor } from "@tiptap/react";
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AssistantPanel from "./AssistantPanel";
+import { composerReferences } from "./composerMentions";
+import { notifyNoteMove } from "@/lib/noteMoves";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 vi.mock("@/components/SettingsDialog", () => ({ openAISettings: vi.fn() }));
@@ -74,7 +77,8 @@ it("queues a follow-up without stopping the run and lets the user edit or remove
   };
   try {
     await act(async () => root.render(<TooltipProvider><AssistantPanel scope={scope} /></TooltipProvider>));
-    await act(async () => type(host.querySelector<HTMLTextAreaElement>('[aria-label="Message assistant"]')!, "Follow up"));
+    const composer = (host.querySelector('[aria-label="Message assistant"]') as HTMLElement & { editor: Editor }).editor;
+    await act(async () => { composer.commands.insertContent("Follow up"); });
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Queue message"]')!.click());
     expect(useAssistant.getState().chats[scope].queue?.[0].text).toBe("Follow up");
     expect(useAssistant.getState().runs[scope]?.id).toBe("answer");
@@ -90,5 +94,53 @@ it("queues a follow-up without stopping the run and lets the user edit or remove
     useAssistant.setState({ chats: {}, runs: {} });
     useStore.setState({ target: null });
     vi.unstubAllGlobals();
+  }
+});
+
+it("keeps a note mention in the sentence and sends its context", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
+  if (!Range.prototype.getBoundingClientRect) Range.prototype.getBoundingClientRect = () => new DOMRect();
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    switch (command) {
+      case "assistant_status": return { agent: "codex", available: true, supported: true };
+      case "assistant_agents": return [{ id: "codex", installed: true, supported: true, auth: "signed-in" }];
+      case "assistant_warm": return true;
+      case "assistant_session_options": case "assistant_chats_list": return [];
+      case "read_note": return { title: "Plan", body: "Note body" };
+      default: return null;
+    }
+  });
+  const scope = "folder:/mention-test";
+  useStore.setState({ target: { kind: "folder", path: "/mention-test" }, entries: [{ path: "plan.md", name: "Plan", is_dir: false, children: [], modified: null }] as never, activeNote: null });
+  useAssistant.setState({ chats: { [scope]: { id: "chat", messages: [{ id: "answer", role: "assistant", text: "Working", state: "incomplete" }] } }, runs: { [scope]: { id: "answer", conversation: "chat", activity: "Working…" } }, optionDefaults: {} });
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<TooltipProvider><AssistantPanel scope={scope} /></TooltipProvider>));
+    const composer = (host.querySelector('[aria-label="Message assistant"]') as HTMLElement & { editor: Editor }).editor;
+    await act(async () => { composer.commands.insertContent("Compare @pl with this"); composer.commands.setTextSelection(12); });
+    const option = host.querySelector<HTMLButtonElement>('[role="option"]');
+    expect(option?.textContent).toContain("Plan");
+    await act(async () => option!.click());
+    expect(host.querySelector("[data-composer-mention]")?.textContent).toBe("@Plan");
+    expect(composer.getText()).toBe("Compare @Plan with this");
+    expect(host.querySelector(".assistant-context-pill")).toBeNull();
+    await act(async () => {
+      useStore.setState({ entries: [{ path: "renamed.md", name: "Plan", is_dir: false, children: [], modified: null }] as never });
+      notifyNoteMove({ scope, from: "plan.md", to: "renamed.md" });
+    });
+    expect(composerReferences(composer)[0].path).toBe("renamed.md");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Queue message"]')!.click());
+    const queued = useAssistant.getState().chats[scope].queue![0];
+    expect(queued.text).toBe("Compare @Plan with this");
+    expect(queued.context.map((note) => [note.path, note.content])).toEqual([["renamed.md", "Note body"]]);
+    await act(async () => { composer.commands.insertContent({ type: "composerMention", attrs: { path: "plan.md", label: "Plan", folder: false } }); });
+    expect(composerReferences(composer)).toHaveLength(1);
+    await act(async () => { composer.commands.deleteRange({ from: 1, to: 2 }); });
+    expect(composerReferences(composer)).toEqual([]);
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+    useAssistant.setState({ chats: {}, runs: {} }); useStore.setState({ target: null, entries: [] }); vi.unstubAllGlobals();
   }
 });
