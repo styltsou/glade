@@ -73,20 +73,20 @@ export interface NoteSlice {
   markTocInitialized: (path: string) => void;
   tocWidth: number;
   setTocWidth: (width: number) => void;
-  /** The panel of the notes that link here and that this one links to. */
-  referencesOpen: boolean;
+  /** The panel of the notes that link here and that this one links to, per note. */
+  referencesOpen: Record<string, boolean>;
   referencesWidth: number;
   setReferencesWidth: (width: number) => void;
-  toggleReferences: () => void;
+  toggleReferences: (path: string) => void;
   noteEditMode: Record<string, boolean>;
   setNoteEditMode: (path: string, isEditMode: boolean) => void;
   isRawMode: Record<string, boolean>;
   toggleRawMode: (path: string) => void;
   mermaidFullscreenOpen: boolean;
   setMermaidFullscreenOpen: (open: boolean) => void;
-  /** Properties panel collapsed (one setting for every note). */
-  propertiesOpen: boolean;
-  toggleProperties: () => void;
+  /** Properties panel collapsed, per note (missing = expanded). */
+  propertiesCollapsed: Record<string, boolean>;
+  toggleProperties: (path: string) => void;
   /** The note whose properties section should start a new-property row. */
   addPropertyPath: string | null;
   setAddPropertyPath: (path: string | null) => void;
@@ -140,6 +140,8 @@ function movedState(s: StoreState, from: string, to: string): Partial<StoreState
     isRawMode: moveKeys(s.isRawMode),
     tocOpen: moveKeys(s.tocOpen),
     tocInitialized: moveKeys(s.tocInitialized),
+    referencesOpen: moveKeys(s.referencesOpen),
+    propertiesCollapsed: moveKeys(s.propertiesCollapsed),
   };
 }
 
@@ -655,14 +657,19 @@ const noteActions = (
     }));
   },
 
-  referencesOpen: false,
+  referencesOpen: {},
   referencesWidth: 248,
   setReferencesWidth: (width: number) => {
     set({ referencesWidth: width });
   },
 
-  toggleReferences: () => {
-    set((state: StoreState) => ({ referencesOpen: !state.referencesOpen }));
+  toggleReferences: (path: string) => {
+    set((state: StoreState) => ({
+      referencesOpen: {
+        ...state.referencesOpen,
+        [path]: !state.referencesOpen[path],
+      },
+    }));
   },
 
   tocWidth: 280,
@@ -706,8 +713,14 @@ const noteActions = (
   missingLink: null,
   setMissingLink: (link: MissingLink | null) => set({ missingLink: link }),
 
-  propertiesOpen: false,
-  toggleProperties: () => set((s: StoreState) => ({ propertiesOpen: !s.propertiesOpen })),
+  propertiesCollapsed: {},
+  toggleProperties: (path: string) =>
+    set((s: StoreState) => ({
+      propertiesCollapsed: {
+        ...s.propertiesCollapsed,
+        [path]: !s.propertiesCollapsed[path],
+      },
+    })),
   addPropertyPath: null,
   setAddPropertyPath: (path: string | null) => set({ addPropertyPath: path }),
   exportOpen: false,

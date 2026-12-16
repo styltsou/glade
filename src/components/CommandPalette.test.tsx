@@ -153,7 +153,7 @@ function setupSplitNotes() {
     activeNote: right,
     noteCache: { [left.path]: left, [right.path]: right },
     tabsState: openToTheSide(initialTabs(left.path), right.path),
-    propertiesOpen: false,
+    propertiesCollapsed: {},
     addPropertyPath: null,
   });
   return { left, right };

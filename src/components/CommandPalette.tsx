@@ -230,7 +230,7 @@ function liveLabel(def: CommandDef): string {
     case "toggle-toc":
       return note && s.tocOpen[note.path] ? "Hide table of contents" : "Show table of contents";
     case "toggle-references":
-      return s.referencesOpen ? "Hide links panel" : "Show links panel";
+      return note && s.referencesOpen[note.path] ? "Hide links panel" : "Show links panel";
     case "toggle-edit-mode":
       return note && (s.noteEditMode[note.path] ?? false) ? "Switch to reading mode" : "Switch to editing mode";
     case "toggle-raw-mode":
@@ -270,8 +270,10 @@ function runCommand(id: CommandId): boolean {
       if (note) void s.duplicateNote(note.path);
       break;
     case "add-property":
-      if (!s.propertiesOpen) s.toggleProperties();
-      if (note) s.setAddPropertyPath(note.path);
+      if (note) {
+        if (s.propertiesCollapsed[note.path]) s.toggleProperties(note.path);
+        s.setAddPropertyPath(note.path);
+      }
       break;
     case "export-note":
       s.setExportOpen(true);
@@ -290,7 +292,7 @@ function runCommand(id: CommandId): boolean {
       if (note) s.toggleToc(note.path);
       break;
     case "toggle-references":
-      s.toggleReferences();
+      if (note) s.toggleReferences(note.path);
       break;
     case "toggle-edit-mode":
       if (note) s.setNoteEditMode(note.path, !(s.noteEditMode[note.path] ?? false));
@@ -445,7 +447,7 @@ export function CommandPalette() {
   /** The command that closed the palette put the keyboard somewhere itself. */
   const keepFocus = useRef(false);
   // Re-render on store changes so labels and availability stay current.
-  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesOpen, s.noteEditMode]));
+  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
 
   const entries = useStore((s) => s.entries);
   const recentFiles = useStore((s) => s.home?.recent_files);

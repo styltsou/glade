@@ -679,6 +679,14 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     }
   }, [activeNote, toggleToc]);
 
+  const isReferencesOpen = activeNote ? (referencesOpen[activeNote.path] ?? false) : false;
+
+  const handleToggleReferences = useCallback(() => {
+    if (activeNote) {
+      toggleReferences(activeNote.path);
+    }
+  }, [activeNote, toggleReferences]);
+
   const find = useNoteFind({
     editor,
     path: activeNote?.path ?? path,
@@ -810,8 +818,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         isTocOpen={isTocOpen}
         onToggleToc={handleToggleToc}
         hasLinks={hasLinks}
-        isReferencesOpen={referencesOpen && hasLinks}
-        onToggleReferences={toggleReferences}
+        isReferencesOpen={isReferencesOpen && hasLinks}
+        onToggleReferences={handleToggleReferences}
         find={find.visible ? find.barProps : null}
       />
       </div>
@@ -874,14 +882,14 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         </AnimatePresence>
         {/* The links panel opens the same way, beside the contents. */}
         <AnimatePresence initial={false}>
-          {referencesOpen && hasLinks && (
+          {isReferencesOpen && hasLinks && (
             <motion.div
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: "auto", opacity: 1, transition: { duration: reduceMotion ? 0.12 : 0.24, ease: [0.32, 0.72, 0, 1] } }}
               exit={{ width: 0, opacity: 0, transition: { duration: reduceMotion ? 0.1 : 0.16, ease: [0.32, 0.72, 0, 1] } }}
               className="flex shrink-0 justify-end overflow-hidden"
             >
-              <ReferencesPanel links={noteLinks} onClose={toggleReferences} />
+              <ReferencesPanel links={noteLinks} onClose={handleToggleReferences} />
             </motion.div>
           )}
         </AnimatePresence>

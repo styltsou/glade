@@ -46,6 +46,8 @@ describe("note files", () => {
 		useStore.setState({
 			noteEditMode: { "old/a.md": true },
 			isRawMode: { "old/a.md": true },
+			propertiesCollapsed: { "old/a.md": true },
+			referencesOpen: { "old/a.md": true },
 			expandedFolders: ["old", "older"],
 		});
 		await useStore.getState().renameFolder("old", "new");
@@ -54,6 +56,8 @@ describe("note files", () => {
 		expect(s.activeNote?.path).toBe("new/a.md");
 		expect(s.noteEditMode).toEqual({ "new/a.md": true });
 		expect(s.isRawMode).toEqual({ "new/a.md": true });
+		expect(s.propertiesCollapsed).toEqual({ "new/a.md": true });
+		expect(s.referencesOpen).toEqual({ "new/a.md": true });
 		expect(s.expandedFolders).toEqual(["new", "older"]);
 	});
 

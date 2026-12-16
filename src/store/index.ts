@@ -52,7 +52,7 @@ export const useStore = create<StoreState>()(
         sidebarWidth: state.sidebarWidth,
         pinnedHeight: state.pinnedHeight,
         pinnedNotePaths: state.pinnedNotePaths,
-        propertiesOpen: state.propertiesOpen,
+        propertiesCollapsed: state.propertiesCollapsed,
       }),
     }
   )

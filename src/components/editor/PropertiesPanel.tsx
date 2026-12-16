@@ -165,12 +165,13 @@ function NewPropertyRow({ notePath, onDone }: { notePath?: string; onDone: () =>
   );
 }
 
-/** A quiet "Properties" subtitle after the tags. Collapsed by default; edits only the lines it touches. Tags have their own UI, so they are left out. */
+/** A quiet "Properties" subtitle after the tags. Expanded by default, remembered per note; edits only the lines it touches. Tags have their own UI, so they are left out. */
 export function PropertiesPanel() {
   const paneNote = usePaneNote();
   const notePath = paneNote?.path;
   const properties = paneNote?.properties;
-  const open = useStore((s) => s.propertiesOpen);
+  const collapsed = useStore((s) => (notePath ? s.propertiesCollapsed[notePath] === true : false));
+  const open = !collapsed;
   const toggle = useStore((s) => s.toggleProperties);
   const removeProperty = useStore((s) => s.removeProperty);
   const addRequested = useStore((s) => s.addPropertyPath);
@@ -183,7 +184,7 @@ export function PropertiesPanel() {
   useEffect(() => {
     if (!notePath || addRequested !== notePath) return;
     setAddRequested(null);
-    if (!useStore.getState().propertiesOpen) toggle();
+    if (useStore.getState().propertiesCollapsed[notePath]) toggle(notePath);
     setAdding(true);
   }, [addRequested, notePath, setAddRequested, toggle]);
 
@@ -193,7 +194,7 @@ export function PropertiesPanel() {
   return (
     <div className="mt-5">
       <button
-        onClick={toggle}
+        onClick={() => notePath && toggle(notePath)}
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
       >
