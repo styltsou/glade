@@ -65,6 +65,10 @@ describe("readable links", () => {
       expect(readableHref(url)).toBe(url);
     }
   });
+
+  it("leaves literal percent sequences in wiki filenames alone", () => {
+    expect(readableHref("[[%CE%B1 notes]]")).toBe("[[%CE%B1 notes]]");
+  });
 });
 
 describe("helpers", () => {

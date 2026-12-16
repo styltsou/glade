@@ -7,6 +7,11 @@ const UNREADABLE = /(?![\u200C\u200D])[\p{Z}\p{C}]/u;
 
 const isReadable = (char: string) => char.codePointAt(0)! > 0x7f && !UNREADABLE.test(char);
 
+/** Wiki hrefs carry literal filenames, distinct from URL-encoded Markdown paths. */
+export function wikiTarget(href: string): string | null {
+  return /^\[\[([^\[\]\r\n|]+)\]\]$/.exec(href)?.[1] ?? null;
+}
+
 /**
  * A path as a link destination: letters of any script as they are, whatever
  * markdown or URLs give a meaning to percent-encoded (a space is %20).
@@ -29,6 +34,7 @@ const ENCODED_CHARACTER = /%[cd][\da-f]%[89ab][\da-f]|%e[\da-f](?:%[89ab][\da-f]
  * same. Web addresses are left exactly as they are.
  */
 export function readableHref(href: string): string {
+  if (wikiTarget(href) !== null) return href;
   if (/^(?!file:)[a-z][a-z\d+.-]+:|^\/\/|^www\./i.test(href)) return href;
   return href.replace(ENCODED_CHARACTER, (encoded) => {
     try {

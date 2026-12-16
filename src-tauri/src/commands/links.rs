@@ -14,7 +14,8 @@ pub async fn classify_links(window: tauri::Window, from: String, hrefs: Vec<Stri
     let root = root_for(&window)?;
     let from_abs = resolve_markdown(&root, &from)?;
     let base = from_abs.parent().unwrap_or(&root).to_path_buf();
-    Ok(hrefs.iter().map(|h| links::classify(&root, &base, h)).collect())
+    let resolver = links::LinkResolver::new(&root);
+    Ok(hrefs.iter().map(|h| resolver.classify(&base, h)).collect())
 }
 
 /// Create the empty markdown file a broken link points at. A target outside
@@ -31,7 +32,7 @@ pub async fn create_linked_note(window: tauri::Window, from: String, href: Strin
 pub fn create_note_for_link(root: &Path, from: &str, href: &str, confirmed: bool) -> Result<String, AppError> {
     let from_abs = resolve_markdown(root, from)?;
     let base = from_abs.parent().unwrap_or(root);
-    let target = links::resolve_href(base, href)
+    let target = links::resolve_link(root, base, href)
         .filter(|p| vault::is_markdown(p))
         .ok_or_else(|| AppError::InvalidPath(format!("Not a markdown link: {}", href)))?;
     if !target.starts_with(root) && !confirmed {
@@ -73,6 +74,9 @@ mod tests {
 
         // Only markdown targets.
         assert!(create_note_for_link(&root, "a.md", "run.sh", true).is_err());
+        let made = create_note_for_link(&root, "a.md", "[[new/Wiki note]]", false).unwrap();
+        assert!(Path::new(&made).is_file());
+        assert!(made.ends_with("root/new/Wiki note.md"));
     }
 }
 
@@ -154,8 +158,8 @@ pub async fn preview_link_updates(window: tauri::Window, from: String, to: Strin
     let root = root_for(&window)?;
     // Only compared with link targets, so it may be a file outside the folder.
     let old = links::normalize(&root.join(&from));
-    let (links, files) = links::inbound_counts(&root, &old)?;
-    let _ = to;
+    let new = links::normalize(&root.join(&to));
+    let (links, files) = links::inbound_counts_after_move(&root, &old, &new)?;
     Ok(LinkUpdates { links, files })
 }
 

@@ -33,6 +33,7 @@ struct IndexedNote {
     len: u64,
     node: GraphNode,
     targets: Vec<PathBuf>,
+    wiki_targets: Vec<String>,
 }
 
 #[derive(Default)]
@@ -118,6 +119,7 @@ impl RootIndex {
                             tags: frontmatter::get_tags(&content),
                         },
                         targets,
+                        wiki_targets: links::find_wiki_links(frontmatter::body_of(&content)).into_iter().map(|link| link.href).collect(),
                     },
                 );
             }
@@ -132,9 +134,14 @@ impl RootIndex {
         }
         self.notes.retain(|rel, _| present.contains(rel));
         let mut edges = HashSet::new();
-        for note in self.notes.values() {
-            for target in &note.targets {
-                if let Some(path) = paths.get(target) {
+        let resolver = links::LinkResolver::new(root);
+        for (rel, note) in &self.notes {
+            let source = root.join(rel);
+            let base = source.parent().unwrap_or(root);
+            // Wiki basename lookup can change when another file is created or moved.
+            let wiki_targets = note.wiki_targets.iter().filter_map(|href| resolver.resolve(base, href));
+            for target in note.targets.iter().cloned().chain(wiki_targets) {
+                if let Some(path) = paths.get(&target) {
                     if path != &note.node.path {
                         edges.insert((note.node.path.clone(), path.clone()));
                     }
@@ -182,6 +189,21 @@ pub async fn get_note_graph(window: tauri::Window) -> Result<GraphSnapshot, AppE
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn wiki_edges_follow_new_targets_without_reparsing_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "[[Target|alias]] `[[Code]]` ![[Embed]]").unwrap();
+        for name in ["Code.md", "Embed.md"] { fs::write(root.join(name), "").unwrap(); }
+        let mut index = RootIndex::default();
+        assert!(index.snapshot(root).unwrap().edges.is_empty());
+        fs::write(root.join("sub/Target.md"), "").unwrap();
+        assert_eq!(index.snapshot(root).unwrap().edges, [("a.md".into(), "sub/Target.md".into())]);
+        fs::remove_file(root.join("sub/Target.md")).unwrap();
+        assert!(index.snapshot(root).unwrap().edges.is_empty());
+    }
 
     #[test]
     fn graph_uses_real_note_links_and_keeps_unlinked_notes() {

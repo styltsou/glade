@@ -1,6 +1,6 @@
 import { HorizontalRule } from "@tiptap/extension-horizontal-rule";
 import StarterKit from "@tiptap/starter-kit";
-import Link from "@tiptap/extension-link";
+import { WikiAwareLink } from "./extensions/wikiLinks";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import BubbleMenu from "@tiptap/extension-bubble-menu";
@@ -57,7 +57,7 @@ export const extensions = [
     defaultLanguage: "plaintext",
     HTMLAttributes: { class: "code-block" },
   }),
-  Link.extend({
+  WikiAwareLink.extend({
     // Not inclusive: text typed right after a link or @ reference is plain text.
     inclusive: false,
     // AutoLink does all the detecting; the built-in takes file names for websites.

@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 import { useStore } from "@/store";
 import { dirName, isPdfPath } from "@/lib/paths";
-import { encodePath, isOpenableWebHref } from "@/lib/links";
+import { encodePath, isOpenableWebHref, wikiTarget } from "@/lib/links";
 import { stripLineNumber, webAddress } from "@/lib/autolink";
 
 export interface LinkInfo {
@@ -34,6 +34,7 @@ export async function classifyLinks(from: string, hrefs: string[]): Promise<Link
 /** The href to store for what was typed into a link field. */
 export async function resolveTypedHref(input: string, from: string | null): Promise<string> {
   const text = input.trim();
+  if (wikiTarget(text) !== null) return text;
   if (isOpenableWebHref(text)) return text.replace(/\s/g, "%20");
   const url = webAddress(text, { typedAsLink: true });
   if (url) {

@@ -41,6 +41,8 @@ describe("resolveTypedHref", () => {
 		["my notes.md", "my%20notes.md"],
 		["https://x.com/a b", "https://x.com/a%20b"],
 		["#heading", "#heading"],
+		["[[My note]]", "[[My note]]"],
+		["[[50% off?]]", "[[50% off?]]"],
 	])("%s -> %s", async (typed, href) => expect(await resolveTypedHref(typed, "a.md")).toBe(href));
 });
 

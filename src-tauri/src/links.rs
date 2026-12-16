@@ -1,9 +1,9 @@
 //! Markdown link resolution, classification and rewriting.
 //!
-//! Links are plain relative markdown links. They resolve against the directory
-//! of the file that contains them, wherever that file lives; the open root only
-//! decides what counts as "inside".
+//! Standard links resolve relative to their containing file. Wiki links also
+//! support root-relative paths and unique note names within the workspace.
 
+use std::cell::OnceCell;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -96,6 +96,76 @@ pub fn resolve_href(base_dir: &Path, href: &str) -> Option<PathBuf> {
     Some(if p.is_absolute() { normalize(p) } else { normalize(&base_dir.join(p)) })
 }
 
+fn wiki_body(href: &str) -> Option<&str> {
+    href.strip_prefix("[[")?.strip_suffix("]]")
+}
+
+fn wiki_destination(body: &str) -> &str {
+    body.split('|').next().unwrap_or(body).trim_end_matches('\\').trim()
+}
+
+/// Wiki paths are literal filenames, optionally without a Markdown extension.
+/// Prefer the containing folder, then the workspace root, then a unique suffix.
+/// Explicit `./` and `../` paths only resolve relative to the containing file.
+pub fn resolve_link(root: &Path, base_dir: &Path, href: &str) -> Option<PathBuf> {
+    LinkResolver::new(root).resolve(base_dir, href)
+}
+
+/// Share one lazy workspace scan across a batch of wiki name lookups.
+pub struct LinkResolver<'a> {
+    root: &'a Path,
+    files: OnceCell<Vec<PathBuf>>,
+}
+
+impl<'a> LinkResolver<'a> {
+    pub fn new(root: &'a Path) -> Self {
+        Self { root, files: OnceCell::new() }
+    }
+
+    pub fn resolve(&self, base_dir: &Path, href: &str) -> Option<PathBuf> {
+        self.before_move(base_dir, href, None)
+    }
+
+    fn before_move(&self, base_dir: &Path, href: &str, moved: Option<(&Path, &Path)>) -> Option<PathBuf> {
+        let root = self.root;
+        let Some(body) = wiki_body(href) else { return resolve_href(base_dir, href) };
+        let destination = wiki_destination(body);
+        let path = destination.split('#').next()?.trim();
+        if path.is_empty() { return None; }
+        let explicit = path.starts_with("./") || path.starts_with("../") || Path::new(path).is_absolute();
+        let names = if vault::is_markdown(Path::new(path)) {
+            vec![path.to_string()]
+        } else {
+            vec![path.to_string(), format!("{path}.md"), format!("{path}.markdown"), format!("{path}.mdx")]
+        };
+        let exists_before = |candidate: &Path| {
+            let current = moved.and_then(|(old, new)| relocate(candidate, old, new)).unwrap_or_else(|| candidate.to_path_buf());
+            current.is_file()
+        };
+        for base in [base_dir, root] {
+            for name in &names {
+                let candidate = normalize(&base.join(name));
+                if exists_before(&candidate) { return Some(candidate); }
+            }
+            if explicit { break; }
+        }
+        if !explicit {
+            let files = self.files.get_or_init(|| vault::scan_root(root).map(|scan| scan.files).unwrap_or_default());
+            let mut matches = files.iter().filter_map(|rel| {
+                let current = root.join(rel);
+                let original = moved.and_then(|(old, new)| relocate(&current, new, old)).unwrap_or(current);
+                names.iter().any(|name| original.ends_with(name)).then_some(original)
+            });
+            if let Some(found) = matches.next() {
+                if matches.next().is_none() { return Some(found); }
+            }
+        }
+        // Missing wiki notes are created next to their source, like normal links.
+        let missing = if Path::new(path).extension().is_none() { &names[1] } else { &names[0] };
+        Some(normalize(&base_dir.join(missing)))
+    }
+}
+
 /// Relative href (see `encode_path`) from `from_dir` to `to`.
 pub fn relative_href(from_dir: &Path, to: &Path) -> String {
     let from: Vec<_> = from_dir.components().collect();
@@ -127,30 +197,33 @@ fn is_image(path: &Path) -> bool {
     })
 }
 
-pub fn classify(root: &Path, base_dir: &Path, href: &str) -> LinkInfo {
-    let mk = |kind: &'static str, abs: Option<&Path>, rel: Option<String>| LinkInfo {
-        href: href.to_string(),
-        kind,
-        abs: abs.map(|p| p.to_string_lossy().to_string()),
-        rel,
-    };
-    if href.trim().starts_with('#') {
-        return mk("anchor", None, None);
-    }
-    let Some(abs) = resolve_href(base_dir, href) else {
-        return mk("web", None, None);
-    };
-    let rel = abs.strip_prefix(root).ok().map(|r| r.to_string_lossy().to_string());
-    if vault::is_markdown(&abs) {
-        if !abs.exists() {
-            return mk("missing", Some(&abs), rel);
+impl LinkResolver<'_> {
+    pub fn classify(&self, base_dir: &Path, href: &str) -> LinkInfo {
+        let root = self.root;
+        let mk = |kind: &'static str, abs: Option<&Path>, rel: Option<String>| LinkInfo {
+            href: href.to_string(),
+            kind,
+            abs: abs.map(|p| p.to_string_lossy().to_string()),
+            rel,
+        };
+        if href.trim().starts_with('#') || wiki_body(href).is_some_and(|body| wiki_destination(body).starts_with('#')) {
+            return mk("anchor", None, None);
         }
-        return mk(if rel.is_some() { "inside" } else { "outside" }, Some(&abs), rel);
+        let Some(abs) = self.resolve(base_dir, href) else {
+            return mk("web", None, None);
+        };
+        let rel = abs.strip_prefix(root).ok().map(|r| r.to_string_lossy().to_string());
+        if vault::is_markdown(&abs) {
+            if !abs.exists() {
+                return mk("missing", Some(&abs), rel);
+            }
+            return mk(if rel.is_some() { "inside" } else { "outside" }, Some(&abs), rel);
+        }
+        if is_image(&abs) {
+            return mk("image", Some(&abs), rel);
+        }
+        mk(if abs.exists() { "file" } else { "missing" }, Some(&abs), rel)
     }
-    if is_image(&abs) {
-        return mk("image", Some(&abs), rel);
-    }
-    mk(if abs.exists() { "file" } else { "missing" }, Some(&abs), rel)
 }
 
 /// What the `glade-img://` protocol serves for a request path: the file's
@@ -167,7 +240,7 @@ pub fn read_image(raw_request_path: &str) -> Option<(String, Vec<u8>)> {
 /// A link's destination inside the source text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkSpan {
-    /// Byte range of the destination only (without `<>` or title).
+    /// Byte range of a standard destination, or a whole `[[wiki link]]`.
     pub start: usize,
     pub end: usize,
     pub href: String,
@@ -175,7 +248,7 @@ pub struct LinkSpan {
 
 /// Find inline links and images with their destination spans.
 pub fn find_links(source: &str) -> Vec<LinkSpan> {
-    let mut out = Vec::new();
+    let mut out = find_wiki_links(source);
     for (event, range) in Parser::new_ext(source, Options::all()).into_offset_iter() {
         let is_link = matches!(event, Event::Start(Tag::Link { .. }) | Event::Start(Tag::Image { .. }));
         if !is_link {
@@ -215,7 +288,33 @@ pub fn find_links(source: &str) -> Vec<LinkSpan> {
         let end = start + dest_len;
         out.push(LinkSpan { start, end, href: source[start..end].to_string() });
     }
+    out.sort_by_key(|link| link.start);
     out
+}
+
+static WIKI_LINK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\[\[([^\[\]\r\n]+)\]\]").unwrap());
+
+/// Wiki links in prose, excluding code, HTML, metadata, embeds and link labels.
+pub fn find_wiki_links(source: &str) -> Vec<LinkSpan> {
+    if !source.contains("[[") { return Vec::new(); }
+    let excluded: Vec<_> = Parser::new_ext(source, Options::all()).into_offset_iter().filter_map(|(event, range)| {
+        matches!(event,
+            Event::Code(_) | Event::Html(_) | Event::InlineHtml(_) |
+            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::MetadataBlock(_) | Tag::Link { .. } | Tag::Image { .. })
+        ).then_some(range)
+    }).collect();
+    WIKI_LINK.find_iter(source).filter_map(|m| {
+        let before = &source[..m.start()];
+        let after = &source[m.end()..];
+        if before.ends_with(['!', '[']) || after.starts_with('(')
+            || before.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
+            || excluded.iter().any(|range| range.start < m.end() && m.start() < range.end) {
+            return None;
+        }
+        let body = wiki_body(m.as_str())?;
+        if wiki_destination(body).is_empty() || body.split('|').count() > 2 || body.ends_with('|') { return None; }
+        Some(LinkSpan { start: m.start(), end: m.end(), href: m.as_str().to_string() })
+    }).collect()
 }
 
 /// Rewrite the hrefs of a file's links through `f` (None = keep). Returns the
@@ -249,14 +348,38 @@ pub fn relocate(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
 
 /// New href for a link in `source_dir` after `old` moved to `new`, if that
 /// link pointed at `old` or into it.
-fn retarget(source_dir: &Path, href: &str, old: &Path, new: &Path) -> Option<String> {
-    let target = relocate(&resolve_href(source_dir, href)?, old, new)?;
+fn retarget(resolver: &LinkResolver<'_>, source_dir: &Path, href: &str, old: &Path, new: &Path) -> Option<String> {
+    let target = relocate(&resolver.before_move(source_dir, href, Some((old, new)))?, old, new)?;
+    Some(href_for_target(resolver.root, source_dir, href, &target))
+}
+
+fn href_for_target(root: &Path, source_dir: &Path, href: &str, target: &Path) -> String {
+    if let Some(body) = wiki_body(href) {
+        let destination = wiki_destination(body);
+        let (path, fragment) = destination.split_once('#').map_or((destination, "".to_string()), |(p, f)| (p, format!("#{f}")));
+        let mut new_path = percent_decode(&relative_href(source_dir, target));
+        // Make rewritten paths explicit so a same-named note elsewhere cannot
+        // change their meaning when wiki lookup falls back to the root.
+        if source_dir != root && !new_path.starts_with("../") { new_path.insert_str(0, "./"); }
+        if Path::new(path).extension().is_none() && vault::is_markdown(target) {
+            if let Some(dot) = new_path.rfind('.') { new_path.truncate(dot); }
+        }
+        let alias = body.find('|').map_or("", |i| &body[i..]);
+        let separator = if body.contains("\\|") { "\\" } else { "" };
+        return format!("[[{new_path}{fragment}{separator}{alias}]]");
+    }
     let (_, rest) = split_href(href);
-    Some(format!("{}{}", relative_href(source_dir, &target), rest))
+    format!("{}{}", relative_href(source_dir, target), rest)
 }
 
 /// Links that point at `old` or into it: how many links in how many files.
+#[cfg(test)]
 pub fn inbound_counts(root: &Path, old: &Path) -> Result<(usize, usize), crate::error::AppError> {
+    inbound_counts_after_move(root, old, old)
+}
+
+pub fn inbound_counts_after_move(root: &Path, old: &Path, new: &Path) -> Result<(usize, usize), crate::error::AppError> {
+    let resolver = LinkResolver::new(root);
     let mut links = 0;
     let mut files = 0;
     for rel in vault::scan_root(root)?.files {
@@ -265,7 +388,7 @@ pub fn inbound_counts(root: &Path, old: &Path) -> Result<(usize, usize), crate::
         let dir = path.parent().unwrap_or(root);
         let n = find_links(&content)
             .iter()
-            .filter(|l| resolve_href(dir, &l.href).map_or(false, |t| t.starts_with(old)))
+            .filter(|l| resolver.before_move(dir, &l.href, Some((old, new))).is_some_and(|t| t.starts_with(old)))
             .count();
         if n > 0 {
             links += n;
@@ -288,12 +411,13 @@ pub fn write_plain(path: &Path, content: String) -> std::io::Result<()> {
 
 /// `apply_inbound`, writing each changed note with `write`.
 pub fn apply_inbound_with(root: &Path, old: &Path, new: &Path, write: impl Fn(&Path, String) -> std::io::Result<()>) -> Result<usize, crate::error::AppError> {
+    let resolver = LinkResolver::new(root);
     let mut changed_files = 0;
     for rel in vault::scan_root(root)?.files {
         let path = root.join(&rel);
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
         let dir = path.parent().unwrap_or(root).to_path_buf();
-        let (updated, n) = rewrite_links(&content, |h| retarget(&dir, h, old, new));
+        let (updated, n) = rewrite_links(&content, |h| retarget(&resolver, &dir, h, old, new));
         if n > 0 {
             write(&path, updated)?;
             changed_files += 1;
@@ -322,7 +446,7 @@ pub fn rewrite_moved_with(root: &Path, old: &Path, new: &Path, write: impl Fn(&P
         let Some(was) = relocate(&path, new, old) else { continue };
         let (Some(old_dir), Some(new_dir)) = (was.parent(), path.parent()) else { continue };
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
-        let (updated, n) = rewrite_outbound(&content, old_dir, new_dir, old, new);
+        let (updated, n) = rewrite_outbound(root, &content, old_dir, new_dir, old, new);
         if n > 0 {
             write(&path, updated)?;
         }
@@ -332,24 +456,26 @@ pub fn rewrite_moved_with(root: &Path, old: &Path, new: &Path, write: impl Fn(&P
 
 /// Rewrite relative links in content that went from `old_dir` to `new_dir` as
 /// part of moving `old` to `new`.
-fn rewrite_outbound(content: &str, old_dir: &Path, new_dir: &Path, old: &Path, new: &Path) -> (String, usize) {
+fn rewrite_outbound(root: &Path, content: &str, old_dir: &Path, new_dir: &Path, old: &Path, new: &Path) -> (String, usize) {
+    let resolver = LinkResolver::new(root);
     rewrite_links(content, |href| {
-        let (path_part, rest) = split_href(href);
+        let (path_part, _) = split_href(href);
         // Leave absolute and file:// links as they are.
         if Path::new(&percent_decode(path_part)).is_absolute() || path_part.starts_with("file://") {
             return None;
         }
-        let target = resolve_href(old_dir, href)?;
+        let target = resolver.before_move(old_dir, href, Some((old, new)))?;
         let target = relocate(&target, old, new).unwrap_or(target);
-        if resolve_href(new_dir, href).as_ref() == Some(&target) {
+        if resolver.resolve(new_dir, href).as_ref() == Some(&target) {
             return None;
         }
-        Some(format!("{}{}", relative_href(new_dir, &target), rest))
+        Some(href_for_target(root, new_dir, href, &target))
     })
 }
 
 /// Markdown files in `root` that link to `target`.
 pub fn backlinks(root: &Path, target: &Path) -> Result<Vec<PathBuf>, crate::error::AppError> {
+    let resolver = LinkResolver::new(root);
     let mut out = Vec::new();
     for rel in vault::scan_root(root)?.files {
         let path = root.join(&rel);
@@ -358,7 +484,7 @@ pub fn backlinks(root: &Path, target: &Path) -> Result<Vec<PathBuf>, crate::erro
         }
         let Ok(content) = std::fs::read_to_string(&path) else { continue };
         let dir = path.parent().unwrap_or(root);
-        if find_links(&content).iter().any(|l| resolve_href(dir, &l.href).as_deref() == Some(target)) {
+        if find_links(&content).iter().any(|l| resolver.resolve(dir, &l.href).as_deref() == Some(target)) {
             out.push(rel);
         }
     }
@@ -369,11 +495,12 @@ pub fn backlinks(root: &Path, target: &Path) -> Result<Vec<PathBuf>, crate::erro
 /// first linked, each once. Links to missing files, other folders and the note
 /// itself are left out.
 pub fn outgoing(root: &Path, source: &Path) -> Result<Vec<PathBuf>, crate::error::AppError> {
+    let resolver = LinkResolver::new(root);
     let content = std::fs::read_to_string(source)?;
     let dir = source.parent().unwrap_or(root);
     let mut out: Vec<PathBuf> = Vec::new();
     for link in find_links(&content) {
-        let Some(target) = resolve_href(dir, &link.href) else { continue };
+        let Some(target) = resolver.resolve(dir, &link.href) else { continue };
         if target == source || !vault::is_markdown(&target) || !target.is_file() {
             continue;
         }
@@ -389,6 +516,103 @@ pub fn outgoing(root: &Path, source: &Path) -> Result<Vec<PathBuf>, crate::error
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn wiki_links_resolve_names_paths_and_literal_filenames() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(root.join("elsewhere")).unwrap();
+        for name in ["Plan.md", "sub/Plan.md", "elsewhere/Unique.md", "sub/50% off?.md", "sub/Σημειώσεις.md", "sub/report.pdf"] {
+            fs::write(root.join(name), "").unwrap();
+        }
+        let base = root.join("sub");
+        for (href, target) in [
+            ("[[Plan]]", "sub/Plan.md"),
+            ("[[../Plan#Heading]]", "Plan.md"),
+            ("[[elsewhere/Unique|label]]", "elsewhere/Unique.md"),
+            ("[[Unique]]", "elsewhere/Unique.md"),
+            ("[[50% off?]]", "sub/50% off?.md"),
+            ("[[Σημειώσεις]]", "sub/Σημειώσεις.md"),
+            ("[[report.pdf]]", "sub/report.pdf"),
+            ("[[Missing]]", "sub/Missing.md"),
+        ] {
+            assert_eq!(resolve_link(root, &base, href), Some(root.join(target)), "{href}");
+        }
+        let resolver = LinkResolver::new(root);
+        assert_eq!(resolver.classify(&base, "[[Plan]]").kind, "inside");
+        assert_eq!(resolver.classify(&base, "[[Missing]]").kind, "missing");
+        assert_eq!(resolver.classify(&base, "[[#Heading]]").kind, "anchor");
+        assert_eq!(resolve_link(root, &base, "[[./Unique]]"), Some(base.join("Unique.md")));
+        fs::create_dir(root.join("other")).unwrap();
+        fs::write(root.join("other/Unique.md"), "").unwrap();
+        // An ambiguous name does not silently navigate to an arbitrary note.
+        assert_eq!(resolve_link(root, &base, "[[Unique]]"), Some(base.join("Unique.md")));
+    }
+
+    #[test]
+    fn wiki_spans_exclude_code_escapes_embeds_and_link_labels() {
+        let source = "[[One]] `[[Code]]` ![[Embed]] \\[[Escaped]] [[[Nested]]] [label [[Inner]]](x.md) [[Two|alias]]\n\n```\n[[Block]]\n```\n\n<div>\n[[Html]]\n</div>\n\n[[ ]] [[Bad|]] [[Bad|a|b]]";
+        let spans = find_wiki_links(source);
+        assert_eq!(spans.iter().map(|s| s.href.as_str()).collect::<Vec<_>>(), ["[[One]]", "[[Two|alias]]"]);
+        for span in spans { assert_eq!(&source[span.start..span.end], span.href); }
+    }
+
+    #[test]
+    fn wiki_links_are_in_backlinks_and_outgoing_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "[b](b.md) [[Unique|label]] [[Unique#Heading]] [[Missing]]").unwrap();
+        fs::write(root.join("b.md"), "").unwrap();
+        fs::write(root.join("sub/Unique.md"), "").unwrap();
+        assert_eq!(outgoing(root, &root.join("a.md")).unwrap(), [PathBuf::from("b.md"), PathBuf::from("sub/Unique.md")]);
+        assert_eq!(backlinks(root, &root.join("sub/Unique.md")).unwrap(), [PathBuf::from("a.md")]);
+    }
+
+    #[test]
+    fn renaming_a_wiki_target_preserves_aliases_and_fragments() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "[[Old]] [[Old#Heading|label]] [[Old\\|table label]] `[[Old]]`").unwrap();
+        fs::write(root.join("sub/New.md"), "").unwrap();
+        let (old, new) = (root.join("sub/Old.md"), root.join("sub/New.md"));
+        assert_eq!(inbound_counts_after_move(root, &old, &new).unwrap(), (3, 1));
+        assert_eq!(apply_inbound(root, &old, &new).unwrap(), 1);
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "[[sub/New]] [[sub/New#Heading|label]] [[sub/New\\|table label]] `[[Old]]`");
+        assert_eq!(apply_inbound(root, &old, &new).unwrap(), 0);
+    }
+
+    #[test]
+    fn rewritten_wiki_paths_cannot_switch_to_a_same_named_local_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("targets")).unwrap();
+        fs::create_dir_all(root.join("nested/targets")).unwrap();
+        fs::write(root.join("nested/index.md"), "[[targets/Old]]").unwrap();
+        fs::write(root.join("targets/New.md"), "").unwrap();
+        fs::write(root.join("nested/targets/New.md"), "different note").unwrap();
+        apply_inbound(root, &root.join("targets/Old.md"), &root.join("targets/New.md")).unwrap();
+        assert_eq!(fs::read_to_string(root.join("nested/index.md")).unwrap(), "[[../targets/New]]");
+        assert_eq!(resolve_link(root, &root.join("nested"), "[[../targets/New]]"), Some(root.join("targets/New.md")));
+    }
+
+    #[test]
+    fn moving_a_folder_keeps_wiki_links_inside_and_outside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("new")).unwrap();
+        fs::write(root.join("new/a.md"), "[[./b]] [[../Top]]").unwrap();
+        fs::write(root.join("new/b.md"), "").unwrap();
+        fs::write(root.join("Top.md"), "[[old/a|A]]").unwrap();
+        let (old, new) = (root.join("old"), root.join("new"));
+        rewrite_moved(root, &old, &new).unwrap();
+        assert_eq!(fs::read_to_string(root.join("new/a.md")).unwrap(), "[[./b]] [[../Top]]");
+        assert_eq!(inbound_counts_after_move(root, &old, &new).unwrap(), (1, 1));
+        apply_inbound(root, &old, &new).unwrap();
+        assert_eq!(fs::read_to_string(root.join("Top.md")).unwrap(), "[[new/a|A]]");
+    }
 
     #[test]
     fn image_protocol_serves_images_only() {
@@ -476,7 +700,8 @@ mod tests {
         fs::write(dir.path().join("README.md"), "x").unwrap();
         fs::write(root.join("pic.png"), "x").unwrap();
         fs::write(root.join("run.sh"), "x").unwrap();
-        let c = |h: &str| classify(&root, &root, h).kind;
+        let resolver = LinkResolver::new(&root);
+        let c = |h: &str| resolver.classify(&root, h).kind;
         assert_eq!(c("in.md"), "inside");
         assert_eq!(c("../README.md"), "outside");
         assert_eq!(c("gone.md"), "missing");
@@ -504,7 +729,7 @@ mod tests {
     #[test]
     fn move_rewrites_outbound_links() {
         let content = "[API](../reference/api.md) [abs](/x/y.md) [web](https://a.b)\n";
-        let (out, n) = rewrite_outbound(content, Path::new("/r/guides"), Path::new("/r"), Path::new("/r/guides/a.md"), Path::new("/r/a.md"));
+        let (out, n) = rewrite_outbound(Path::new("/r"), content, Path::new("/r/guides"), Path::new("/r"), Path::new("/r/guides/a.md"), Path::new("/r/a.md"));
         assert_eq!(n, 1);
         assert_eq!(out, "[API](reference/api.md) [abs](/x/y.md) [web](https://a.b)\n");
     }

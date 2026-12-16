@@ -332,11 +332,12 @@ fn safe_note_path(root: &Path, path: &str) -> Result<PathBuf, AppError> {
 
 /// A move is only safe individually when every note can be checked for incoming links.
 fn has_inbound_links(root: &Path, target: &Path) -> Result<bool, AppError> {
+    let resolver = links::LinkResolver::new(root);
     for rel in vault::scan_root(root)?.files {
         let path = root.join(rel);
         let content = std::fs::read_to_string(&path).map_err(|_| AppError::Conflict("Could not check every note for links; use whole-turn Undo or Redo".into()))?;
         let dir = path.parent().unwrap_or(root);
-        if links::find_links(&content).iter().any(|link| links::resolve_href(dir, &link.href).as_deref() == Some(target)) {
+        if links::find_links(&content).iter().any(|link| resolver.resolve(dir, &link.href).as_deref() == Some(target)) {
             return Ok(true);
         }
     }
@@ -389,7 +390,7 @@ pub fn restore_note_at(store: &Path, id: &str, root: &Path, path: &str, undo: bo
                 let content = std::fs::read_to_string(blob_path(store, hash))?;
                 let dir = before_path.parent().unwrap_or(root);
                 if links::find_links(&content).iter().any(|link| {
-                    links::resolve_href(dir, &link.href).is_some_and(|target| changes.moved.iter().any(|(old, new)| target == root.join(old) || target == root.join(new)))
+                    links::resolve_link(root, dir, &link.href).is_some_and(|target| changes.moved.iter().any(|(old, new)| target == root.join(old) || target == root.join(new)))
                 }) {
                     return no("This note has links affected by a move in this turn. Use whole-turn Undo or Redo to restore them together.");
                 }
@@ -688,6 +689,25 @@ mod tests {
         assert!(!restore_note_at(store, &id, root, "index.md", true).unwrap().restored);
         assert!(restore_at(store, &id, root, true).unwrap().skipped.is_empty());
         assert!(read(root, "index.md").unwrap().contains("projects/moving.md"));
+    }
+
+    #[test]
+    fn wiki_link_updates_stay_with_their_checkpointed_move() {
+        let (root, store) = notes();
+        let (root, store) = (root.path(), store.path());
+        fs::write(root.join("index.md"), "[[moving#Heading|the note]]\n").unwrap();
+        let id = create_at(store, root).unwrap();
+        fs::rename(root.join("projects/moving.md"), root.join("moved.md")).unwrap();
+        finish_at(store, &id, root, |_| false).unwrap();
+        assert_eq!(read(root, "index.md").unwrap(), "[[moved#Heading|the note]]\n");
+        assert!(!restore_note_at(store, &id, root, "moved.md", true).unwrap().restored);
+        assert!(!restore_note_at(store, &id, root, "index.md", true).unwrap().restored);
+        assert!(restore_at(store, &id, root, true).unwrap().skipped.is_empty());
+        assert_eq!(read(root, "index.md").unwrap(), "[[moving#Heading|the note]]\n");
+        assert!(root.join("projects/moving.md").is_file());
+        assert!(restore_at(store, &id, root, false).unwrap().skipped.is_empty());
+        assert_eq!(read(root, "index.md").unwrap(), "[[moved#Heading|the note]]\n");
+        assert!(root.join("moved.md").is_file());
     }
 
     #[test]

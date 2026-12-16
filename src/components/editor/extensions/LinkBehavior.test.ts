@@ -66,3 +66,13 @@ it.each([true, false])("uses the same destinations in editability mode %s", (edi
   if (editable) expect(openLink).not.toHaveBeenCalled();
   else expect(openLink).toHaveBeenCalledWith("target.md", false, from, "active");
 });
+
+it("routes a wiki link through the same file navigation", () => {
+  editor.commands.setContent('<p><a href="[[My note]]">My note</a></p>');
+  editor.setEditable(false);
+  const anchor = editor.view.dom.querySelector("a")!;
+  const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+  anchor.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(openLink).toHaveBeenCalledWith("[[My note]]", false, expect.any(String), "active");
+});

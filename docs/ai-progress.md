@@ -8,6 +8,8 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Wiki links use the shared file resolver for checkpoint move repair and individual Undo guards (2026-12-14). Aliases and heading fragments survive automatic repair; linked moves require whole-turn Undo/Redo. Automated coverage only; no new desktop/provider checks.
+
 - [x] Inline chat mentions (2026-12-08): selecting an `@` note or folder inserts a reference at the caret, including in the middle of a sentence. Removing it removes its implicit context; note paths follow moves. The current note and selected external text files remain in the separate context area, and a removed current note can be added back. PDF and image attachments remain future work.
 - [x] Antigravity CLI replaces Gemini CLI (2026-12-07): Glade detects an installed `agy` and launches `agy acp`; Settings links to Google’s installation instructions and offers terminal sign-in. Keyring sign-in status cannot be detected reliably, so it remains unknown rather than being inferred from legacy Gemini credentials. Antigravity uses the user profile, including settings, hooks and plugins, to access its keyring-backed sign-in. Old Gemini executable and model overrides are discarded when migrating settings; older Gemini chats select Antigravity without restoring legacy model choices. This is not a signed-in end-to-end verification.
 
@@ -65,10 +67,11 @@ These checkboxes describe source code present now, not an installed desktop rele
 - [x] Single-file chat explains that agent-native tools may access other files according to their permissions and that turn-wide Undo requires opening a folder. The agent is instructed to find and read related notes and make requested changes where permitted; Glade client `fs/*` operations remain restricted to the open file.
 - [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Chats save their last agent and choices, with per-agent defaults for new chats. Saved choices are restored before sending; unavailable choices require a new selection. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
 
-## Latest verification — 2026-12-08
+## Latest verification — 2026-12-14
 
 | Check | Result |
 | --- | --- |
+| Wiki-link checkpoint integration (2026-12-14), automated | Rust library suite **177 passed, 8 opt-in checks ignored**, including wiki move repair, individual-Undo guards and whole-turn Undo/Redo. The initial sandboxed run could not create private assistant directories or local HTTP fixtures; the full suite passed with a temporary config directory and fixture access. Full frontend suite **929 passed**, followed by **81 focused tests** after final escaping/navigation changes; final TypeScript and the production Vite build passed. No live desktop/provider checks were run for wiki links. |
 | Inline chat mentions (2026-12-08), automated | Focused component checks cover selecting a note mid-sentence, keeping the inline reference, moving the note, queuing the complete sentence with its snapshot and removing the reference. The integrated working tree, including PDF viewing, passed **903 frontend tests** and the production TypeScript/Vite build. Before committing the mention changes, **10 focused assistant/mention/lookup tests** passed again. The earlier mention browser preview could not be opened because its browser transport failed; native desktop and real-provider checks were not run for inline mentions. |
 | Antigravity CLI (2026-12-07), real executable | Google’s Linux `agy` 1.5.25 was downloaded to a temporary directory and checksum-verified against its release manifest. An isolated, credential-free ACP initialization identified Antigravity ACP Server and advertised sign-in methods; with local loopback access, session creation returned the expected authentication-required error, also verified through Glade's warm host. No Google account, model request, desktop sign-in, permissions or note edits were tested. |
 | Antigravity CLI (2026-12-07), automated | Full frontend suite **889 passed**, followed by a new focused sign-in control test that passed; TypeScript and production Vite build passed. Assistant Rust subset **39 passed**, 7 opt-in checks ignored; the isolated real-CLI authentication check was run separately and passed. The first sandboxed Rust attempt could not access local fixtures or create the usual private directory; the subset passed on rerun with a temporary config and local access. |
@@ -142,6 +145,8 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 
 ## Remaining work
 
+- [ ] Live-check wiki-link navigation and agent-driven move/Undo/Redo in a disposable desktop workspace. Automated coverage is present; heading jumps and wiki embeds are not implemented.
+
 - [ ] Live-check inline mentions in the Linux desktop, including keyboard navigation, deletion, note moves, queued messages and a real agent turn. PDF and image attachments are not implemented.
 - [ ] Consider reordering queued messages and live-check queue behavior with OpenCode. Current queues preserve insertion order and allow editing or removal.
 
@@ -176,6 +181,13 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-14 — Preserve wiki links through moves and checkpoint Undo
+
+- **Implemented:** the editor loads, types, pastes and saves wiki links without converting their syntax. Shared workspace resolution feeds file navigation, backlinks, outgoing links, graph edges and rename/move repair. Checkpoint dependency guards recognize wiki links, keeping a move and its affected links together.
+- **Automated verification:** full Rust library suite 177 passed / 8 opt-in ignored, including a wiki-link move/Undo/Redo regression; full frontend suite 929 passed, followed by 81 focused escaping/navigation checks and final TypeScript; production Vite build passed.
+- **Live verification:** not run for wiki links; no real provider requests or user-note changes were made.
+- **Remaining:** desktop navigation and real-agent move/Undo/Redo checks; heading jumps and embeds remain unsupported.
 
 ### 2026-12-08 — Inline chat mentions
 

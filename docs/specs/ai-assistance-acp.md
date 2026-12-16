@@ -12,6 +12,8 @@ For trying current source builds without a release, see [Try the latest Glade](.
 
 ## Implemented slice
 
+- **Wiki-link move dependencies (2026-12-14):** checkpoint link repair and individual-Undo guards use the shared workspace resolver for `[[Note]]` and `[[Note|label]]` links. Automatic repairs preserve aliases and fragments; moving a linked note and undoing its dependent link updates stay together. Rust regression coverage includes whole-turn Undo/Redo. No live desktop/provider validation has been run for wiki links; see the progress record.
+
 - **Inline chat mentions (2026-12-08):** `@` inserts a note or folder reference at the cursor instead of moving it into the attachment area. Deleting the reference removes its implicit context, and its path follows note moves. The separate area holds the current note and external text-file attachments; the current note can be re-added. Focused component tests cover insertion, queuing with note context and deletion; native desktop and live-provider verification remain outstanding. PDF and image attachments are not yet supported.
 - **Antigravity CLI (2026-12-07):** replaces Gemini CLI; Glade finds a separately installed `agy` and runs `agy acp`, with a link to Google’s install instructions and terminal sign-in. Antigravity uses the user profile and OS keyring, so its settings, hooks and plugins apply; Glade cannot reliably infer keyring sign-in status. Old Gemini executable/model overrides are discarded on migration. An isolated real Linux CLI handshake and authentication-required response passed; signed-in desktop and provider flows remain unverified.
 
