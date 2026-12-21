@@ -357,6 +357,7 @@ export function NoteEditor({
 		const handleKeyDown = (e: KeyboardEvent) => {
 			const isMenuOpen = suggestionVisible || slashVisible;
 			if (!isMenuOpen) return;
+			if (!(e.target instanceof Node) || !editor?.view.dom.contains(e.target)) return;
 
 			if (
 				e.target instanceof HTMLInputElement ||
@@ -410,7 +411,7 @@ export function NoteEditor({
 			document.removeEventListener("keydown", handleKeyDown, true);
 			document.removeEventListener("keydown", handleKeyDown);
 		};
-	}, [suggestionVisible, slashVisible, suggestionItems.length, slashItems.length]);
+	}, [editor, suggestionVisible, slashVisible, suggestionItems.length, slashItems.length, closeSuggestion, closeSlash]);
 
 	// The menu changes width when the link form replaces the toolbar; re-center it on the selection.
 	useEffect(() => {

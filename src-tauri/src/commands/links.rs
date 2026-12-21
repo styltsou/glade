@@ -86,7 +86,7 @@ pub struct DirNote {
     pub path: String,
 }
 
-/// Markdown files next to a loose file (for its `@` picker).
+/// Markdown files next to a loose file (for its note picker).
 #[tauri::command]
 pub async fn list_dir_markdown(file: String) -> Result<Vec<DirNote>, AppError> {
     let file = Path::new(&file);
@@ -95,8 +95,10 @@ pub async fn list_dir_markdown(file: String) -> Result<Vec<DirNote>, AppError> {
     for entry in fs::read_dir(dir)?.flatten() {
         let p = entry.path();
         if p != file && p.is_file() && vault::is_markdown(&p) {
+            let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+            let content = fs::read_to_string(&p).unwrap_or_default();
             out.push(DirNote {
-                name: p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+                name: crate::frontmatter::derive_title(&content, &stem),
                 path: p.to_string_lossy().to_string(),
             });
         }

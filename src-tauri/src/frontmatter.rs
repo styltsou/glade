@@ -57,15 +57,20 @@ pub struct KeySpan {
     pub end: usize,
 }
 
-/// Parse a top-level `key:` line. Returns the key and the byte offset in the
-/// line where the value text begins (after the colon and following spaces).
-fn parse_key(line: &str) -> Option<(String, usize)> {
+struct ParsedKey {
+    name: String,
+    end: usize,
+    value_at: usize,
+}
+
+/// Parse a top-level `key:` line and locate the end of the name and start of the value.
+fn parse_key(line: &str) -> Option<ParsedKey> {
     let first = line.chars().next()?;
     if first.is_whitespace() || matches!(first, '#' | '-' | '[' | '{' | '?' | '&' | '*' | '!' | '|' | '>' | '%' | '@' | '`') {
         // `-` only disqualifies list items; plain keys may not start with it here.
         return None;
     }
-    let (key, colon_at) = if first == '"' || first == '\'' {
+    let (name, end, colon_at) = if first == '"' || first == '\'' {
         let mut i = 1;
         let bytes = line.as_bytes();
         let mut end = None;
@@ -84,13 +89,13 @@ fn parse_key(line: &str) -> Option<(String, usize)> {
             }
             i += 1;
         }
-        let end = end?;
-        let after = line[end + 1..].trim_start();
+        let end = end? + 1;
+        let after = line[end..].trim_start();
         if !after.starts_with(':') {
             return None;
         }
         let colon = line.len() - after.len();
-        (line[1..end].to_string(), colon)
+        (serde_yaml::from_str(&line[..end]).ok()?, end, colon)
     } else {
         let mut found = None;
         for (i, c) in line.char_indices() {
@@ -102,14 +107,15 @@ fn parse_key(line: &str) -> Option<(String, usize)> {
                 }
             }
         }
-        let i = found?;
-        (line[..i].trim_end().to_string(), i)
+        let colon = found?;
+        let key = line[..colon].trim_end();
+        (key.to_string(), key.len(), colon)
     };
     let mut value_at = colon_at + 1;
     while line[value_at..].starts_with(' ') || line[value_at..].starts_with('\t') {
         value_at += 1;
     }
-    Some((key, value_at))
+    Some(ParsedKey { name, end, value_at })
 }
 
 fn is_continuation(line: &str) -> bool {
@@ -127,11 +133,11 @@ pub fn key_spans(yaml: &str) -> Vec<KeySpan> {
         let len = rest.find('\n').map(|i| i + 1).unwrap_or(rest.len());
         let line = &rest[..len];
         let stripped = line.trim_end_matches(['\n', '\r']);
-        if let Some((key, _)) = parse_key(stripped) {
+        if let Some(key) = parse_key(stripped) {
             if let Some((k, s, e)) = current.take() {
                 spans.push(KeySpan { key: k, start: s, end: e });
             }
-            current = Some((key, pos, pos + len));
+            current = Some((key.name, pos, pos + len));
         } else if let Some((k, s, e)) = current.take() {
             if is_continuation(stripped) {
                 current = Some((k, s, pos + len));
@@ -205,7 +211,7 @@ fn value_text_has_markers(text: &str) -> bool {
 fn classify_editable(value: &Value, raw: &str) -> bool {
     let mut lines = raw.lines();
     let first = lines.next().unwrap_or("");
-    let value_at = parse_key(first).map(|(_, i)| i).unwrap_or(first.len());
+    let value_at = parse_key(first).map_or(first.len(), |key| key.value_at);
     let first_value = &first[value_at..];
     if value_text_has_markers(first_value) {
         return false;
@@ -220,7 +226,7 @@ fn classify_editable(value: &Value, raw: &str) -> bool {
             if rest.is_empty() {
                 return first_value.trim_start().starts_with('[');
             }
-            first_value.trim().is_empty()
+            (first_value.trim().is_empty() || first_value.starts_with('#'))
                 && rest.iter().all(|l| {
                     let t = l.trim_start();
                     (t.starts_with("- ") || t == "-") && !value_text_has_markers(&t[1..])
@@ -281,6 +287,13 @@ pub enum NewValue {
     List(Vec<String>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PropertyWriteMode {
+    Create,
+    Update,
+}
+
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FmError {
     #[error("frontmatter is not valid YAML")]
@@ -289,6 +302,8 @@ pub enum FmError {
     NotEditable,
     #[error("key not found")]
     NotFound,
+    #[error("A property named “{0}” already exists.")]
+    DuplicateKey(String),
 }
 
 fn eol_of(text: &str) -> &'static str {
@@ -404,8 +419,13 @@ fn render_entry(existing: Option<(&str, &str)>, key: &str, value: &NewValue) -> 
     let (key_prefix, old_value_text, old_comment, was_flow, indent): (String, String, String, bool, String) =
         if let Some((raw, _)) = existing {
             let first = raw.lines().next().unwrap_or("");
-            let value_at = parse_key(first).map(|(_, i)| i).unwrap_or(first.len());
-            let (v, c) = split_comment(&first[value_at..]);
+            let value_at = parse_key(first).map_or(first.len(), |key| key.value_at);
+            let value_text = &first[value_at..];
+            let (v, c) = if value_text.starts_with('#') {
+                ("", &first[first[..value_at].trim_end().len()..])
+            } else {
+                split_comment(value_text)
+            };
             let indent = raw
                 .lines()
                 .skip(1)
@@ -429,8 +449,8 @@ fn render_entry(existing: Option<(&str, &str)>, key: &str, value: &NewValue) -> 
             format!("{}{}{}{}", key_prefix, render_scalar(s, quote, false), old_comment, eol)
         }
         NewValue::List(items) => {
-            // Existing flow lists stay flow; block lists stay block; new keys use flow.
-            let flow = if existing.is_some() { was_flow } else { true };
+            // Write empty lists as `[]`, since a bare key would become null.
+            let flow = items.is_empty() || was_flow;
             if flow {
                 let rendered: Vec<String> = items.iter().map(|i| render_scalar(i, Quote::Plain, true)).collect();
                 let prefix = if key_prefix.ends_with(' ') || key_prefix.ends_with('\t') {
@@ -451,22 +471,66 @@ fn render_entry(existing: Option<(&str, &str)>, key: &str, value: &NewValue) -> 
 }
 
 fn render_key(key: &str) -> String {
-    if needs_quotes(key, true) || key.contains(':') {
+    if needs_quotes(key, true) || key.contains(':') || key.starts_with('-')
+        || !matches!(serde_yaml::from_str::<Value>(key), Ok(Value::String(ref value)) if value == key)
+    {
         render_scalar(key, Quote::Double, false)
     } else {
         key.to_string()
     }
 }
 
+/// Replace just the spelling of a top-level property name.
+pub fn rename_key(content: &str, from: &str, to: &str) -> Result<String, FmError> {
+    let parts = split(content).ok_or(FmError::NotFound)?;
+    let mapping = parse_mapping(parts.yaml).map_err(|_| FmError::Invalid)?;
+    if !mapping.contains_key(Value::String(from.into())) {
+        return Err(FmError::NotFound);
+    }
+    if from == to {
+        return Ok(content.to_string());
+    }
+    if mapping.contains_key(Value::String(to.into())) {
+        return Err(FmError::DuplicateKey(to.into()));
+    }
+    let spans = key_spans(parts.yaml);
+    let span = spans.iter().find(|span| span.key == from).ok_or(FmError::NotEditable)?;
+    let line = parts.yaml[span.start..span.end].lines().next().ok_or(FmError::NotEditable)?;
+    let key = parse_key(line).ok_or(FmError::NotEditable)?;
+    let start = parts.head.len() - parts.yaml.len() - closing_fence_len(parts.head) + span.start;
+    let mut renamed = content.to_string();
+    renamed.replace_range(start..start + key.end, &render_key(to));
+    let yaml = split(&renamed).ok_or(FmError::Invalid)?.yaml;
+    if !parse_mapping(yaml).map_err(|_| FmError::Invalid)?.contains_key(Value::String(to.into())) {
+        return Err(FmError::Invalid);
+    }
+    Ok(renamed)
+}
+
 /// Create or update one key, leaving every other line byte-for-byte unchanged.
 pub fn set_key(content: &str, key: &str, value: &NewValue) -> Result<String, FmError> {
+    set_property_value(content, key, value, None)
+}
+
+/// A create fails if its key already exists, and an update fails after a key is removed or renamed.
+pub fn set_property_value(content: &str, key: &str, value: &NewValue, mode: Option<PropertyWriteMode>) -> Result<String, FmError> {
     let Some(parts) = split(content) else {
+        if mode == Some(PropertyWriteMode::Update) {
+            return Err(FmError::NotFound);
+        }
         // No frontmatter: create a block holding only this key.
         let eol = eol_of(content);
         let entry = render_entry(None, key, value).replace('\n', eol);
+        parse_mapping(&entry).map_err(|_| FmError::Invalid)?;
         return Ok(format!("---{eol}{entry}---{eol}{content}"));
     };
-    parse_mapping(parts.yaml).map_err(|_| FmError::Invalid)?;
+    let mapping = parse_mapping(parts.yaml).map_err(|_| FmError::Invalid)?;
+    let exists = mapping.contains_key(Value::String(key.into()));
+    match (mode, exists) {
+        (Some(PropertyWriteMode::Create), true) => return Err(FmError::DuplicateKey(key.into())),
+        (Some(PropertyWriteMode::Update), false) => return Err(FmError::NotFound),
+        _ => {}
+    }
     let eol = eol_of(parts.head);
     let yaml_off = parts.head.len() - parts.yaml.len() - closing_fence_len(parts.head);
     let spans = key_spans(parts.yaml);
@@ -497,7 +561,11 @@ pub fn set_key(content: &str, key: &str, value: &NewValue) -> Result<String, FmE
         let abs_end = yaml_off + span.end;
         Ok(format!("{}{}{}", &content[..abs_start], rendered, &content[abs_end..]))
     } else {
+        if exists {
+            return Err(FmError::NotEditable);
+        }
         let entry = render_entry(None, key, value).replace('\n', eol);
+        parse_mapping(&entry).map_err(|_| FmError::Invalid)?;
         let insert_at = yaml_off + parts.yaml.len();
         let mut prefix = content[..insert_at].to_string();
         if !parts.yaml.is_empty() && !parts.yaml.ends_with('\n') {
@@ -803,6 +871,57 @@ mod tests {
             set_key(c2, "status", &NewValue::Scalar("a: b".into())).unwrap(),
             "---\nstatus: \"a: b\"\n---\n"
         );
+    }
+
+    #[test]
+    fn property_links_round_trip_as_strings() {
+        let wiki = "[[../work/api.md|API Guide]]";
+        let markdown = "[Setup, step 1](setup.md)";
+        let out = set_key("# Body\n", "related", &NewValue::Scalar(wiki.into())).unwrap();
+        let out = set_key(&out, "references", &NewValue::List(vec![wiki.into(), markdown.into()])).unwrap();
+        let Parsed::Entries(entries) = parse(&out) else { panic!("expected properties") };
+        assert!(entries.iter().all(|entry| entry.editable));
+        assert_eq!(entries[0].value, serde_json::json!(wiki));
+        assert_eq!(entries[1].value, serde_json::json!([wiki, markdown]));
+        assert_eq!(body_of(&out), "# Body\n");
+    }
+
+    #[test]
+    fn renaming_a_property_changes_only_its_key() {
+        let content = "---\r\n# Keep this\r\n'previous'' name'  : # links\r\n  - '[[Plan]]'\r\n  - '[Budget](budget.md)'\r\nbody: |\r\n  multiple\r\n  lines\r\n---\r\n# Note\r\n";
+        let renamed = rename_key(content, "previous' name", "Project: links").unwrap();
+        assert_eq!(renamed, content.replacen("'previous'' name'", "\"Project: links\"", 1));
+        let renamed_body = rename_key(&renamed, "body", "true").unwrap();
+        assert_eq!(renamed_body, renamed.replacen("body: |", "\"true\": |", 1));
+        let Parsed::Entries(entries) = parse(&renamed_body) else { panic!("expected properties") };
+        assert_eq!(entries[0].value, serde_json::json!(["[[Plan]]", "[Budget](budget.md)"]));
+        assert!(entries[0].editable);
+        assert_eq!(entries[1].key, "true");
+        assert!(!entries[1].editable);
+    }
+
+    #[test]
+    fn property_creates_and_renames_refuse_existing_names() {
+        let content = "---\nold: draft\n'present': 42\n---\n";
+        let empty = NewValue::List(vec![]);
+        let duplicate = Err(FmError::DuplicateKey("present".into()));
+        assert_eq!(rename_key(content, "old", "present"), duplicate);
+        assert_eq!(set_property_value(content, "present", &empty, Some(PropertyWriteMode::Create)), duplicate);
+        let renamed = rename_key(content, "old", "new").unwrap();
+        assert_eq!(set_property_value(&renamed, "old", &empty, Some(PropertyWriteMode::Update)), Err(FmError::NotFound));
+    }
+
+    #[test]
+    fn a_list_can_start_empty_and_stays_a_list_when_cleared() {
+        let empty = NewValue::List(vec![]);
+        let created = set_property_value("# Body\n", "related", &empty, Some(PropertyWriteMode::Create)).unwrap();
+        assert_eq!(created, "---\nrelated: []\n---\n# Body\n");
+        let block = "---\nrelated: # links\n  - '[[Plan]]'\n---\n# Body\n";
+        let cleared = set_property_value(block, "related", &empty, Some(PropertyWriteMode::Update)).unwrap();
+        assert_eq!(cleared, "---\nrelated: [] # links\n---\n# Body\n");
+        let Parsed::Entries(entries) = parse(&cleared) else { panic!("expected properties") };
+        assert_eq!(entries[0].value, serde_json::json!([]));
+        assert!(entries[0].editable);
     }
 
     #[test]

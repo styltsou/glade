@@ -47,8 +47,8 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **PDF viewer** — PDFs appear alongside notes in folders and open in tabs or split panes. Read, search, select text, navigate pages and zoom using [EmbedPDF](https://www.embedpdf.com/docs/viewer/react/quick-start). See [PDF support and validation](./docs/pdf-viewer.md).
 - **Graph view** — One global graph tab for the opened folder. Open it from the sidebar graph button or the **Open graph** action; search notes, filter by folder or tag, and click a node to open its note. Positions and zoom survive tab switches. See [graph behavior and validation](./docs/graph-view.md).
 - **Links** — `@` inserts standard relative markdown links (`[API](../reference/api.md)`) that work on GitHub too. Links to files outside the open folder are marked ↗ and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it.
-- **Wiki links** — Existing, typed and pasted `[[Note name]]`, `[[folder/Note]]` and `[[Note|label]]` links open files and keep their wiki syntax when saved. Names resolve beside the current note, then from the open folder, then by a unique matching path suffix; use `./` or `../` for an explicit relative path. Backlinks, outgoing links, the graph and rename/move updates include wiki links. Fragments such as `[[Note#Heading]]` are preserved and open the note; jumping to the heading is not implemented. `![[embeds]]` remain literal text.
-- **Properties** — Frontmatter is shown above the title (collapsible). Edits change only the lines you touch.
+- **Wiki links** — Type `[[` to open the note picker. Choosing a note inserts a wiki link with the note title as its label, such as `[[../reference/api.md|API Guide]]`. Existing, typed and pasted wiki links retain their syntax. Names resolve beside the current note, then from the open folder, then by a unique matching path suffix; use `./` or `../` for an explicit relative path. Backlinks, outgoing links, the graph and rename/move updates include wiki links in the note body. Fragments such as `[[Note#Heading]]` are preserved and open the note; jumping to the heading is not implemented. `![[embeds]]` remain literal text.
+- **Properties** — Frontmatter is shown above the title (collapsible). Choose **Text** or **List** when adding a property, and click a property's name to rename it. Type `[[` in a property value or a list's **Add…** field to pick a note. Wiki links and standard Markdown links in text and list values are clickable.
 - **Live files** — Changes made by other programs (git, editors, sync tools) show up automatically; unsaved edits get a "Keep mine / Load theirs" choice instead of being overwritten.
 
 ### 🗂️ Organization
@@ -233,7 +233,7 @@ The script sets the version in `package.json`, `src-tauri/tauri.conf.json`, `src
 
 ### 🔗 Linking & Discovery
 
-- [ ] **Wiki-style links** — Optional `[[Note Name]]` input that saves standard relative links.
+- [x] **Wiki-style links** — Type `[[` to pick a note and save a wiki link with the note title as its label.
 - [ ] **Read-only git info** — Branch and changed files in the tree, without owning sync.
 - [x] **Graph view** — Global note relationship graph, with folder/tag filters.
 

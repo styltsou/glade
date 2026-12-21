@@ -160,7 +160,7 @@ function setupSplitNotes() {
 }
 
 describe("CommandPalette current note actions", () => {
-  it("shows three default note actions together under the focused note's title", async () => {
+  it("shows default note actions together under the focused note's title", async () => {
     setupSplitNotes();
     await openActions();
     const group = [...document.querySelectorAll("[cmdk-group]")].find((el) =>
@@ -170,9 +170,9 @@ describe("CommandPalette current note actions", () => {
     expect(heading.querySelector(".text-right")?.textContent).toBe("Right note");
     expect(heading.textContent).not.toContain("·");
     expect([...group.querySelectorAll("[cmdk-item]")].map((el) => el.getAttribute("data-value")))
-      .toEqual(["Rename file", "Duplicate note", "Export note"]);
+      .toEqual(["Rename file", "Duplicate note", "Export note", "Toggle raw markdown"]);
     expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
-    for (const hidden of ["Add property", "Toggle table of contents", "Toggle links panel", "Toggle reading mode", "Toggle raw markdown", "Delete"]) {
+    for (const hidden of ["Add property", "Toggle table of contents", "Toggle links panel", "Toggle reading mode", "Delete"]) {
       expect(items().some((el) => el.getAttribute("data-value") === hidden)).toBe(false);
     }
     expect(selected()[0]).toContain("Rename file");
@@ -181,7 +181,7 @@ describe("CommandPalette current note actions", () => {
   it.each([
     ["property", "Add property"], ["contents", "Show table of contents"],
     ["links", "Show links panel"], ["editing", "Switch to editing mode"],
-    ["raw", "Show raw markdown"], ["delete", "Delete note"],
+    ["delete", "Delete note"],
   ])("finds the hidden note action when searching for %s", async (query, label) => {
     setupSplitNotes();
     await openActions();
@@ -200,6 +200,27 @@ describe("CommandPalette current note actions", () => {
     await key({ key: "e", code: "KeyE", ctrlKey: true }, window);
     expect(useStore.getState().noteEditMode[right.path]).toBe(true);
     expect(useStore.getState().noteEditMode["left.md"]).toBeUndefined();
+  });
+
+  it("toggles the focused note's Markdown view from the palette and its shortcut", async () => {
+    const { left, right } = setupSplitNotes();
+    const rawAction = () => document.querySelector<HTMLElement>('[cmdk-item][data-value="Toggle raw markdown"]');
+    const shortcut = { key: "R", code: "KeyR", ctrlKey: true, shiftKey: true };
+
+    await openActions();
+    expect(rawAction()?.textContent).toContain("Show raw markdown");
+    expect([...rawAction()!.querySelectorAll("kbd")].map((cap) => cap.textContent)).toEqual(["Ctrl", "Shift", "R"]);
+    await act(async () => rawAction()!.click());
+    expect(useStore.getState().isRawMode[right.path]).toBe(true);
+
+    await openActions();
+    expect(rawAction()?.textContent).toContain("Show rich text");
+    await key({ key: "Escape" });
+    await key(shortcut, window);
+    expect(useStore.getState().isRawMode[right.path]).toBe(false);
+    await key(shortcut, window);
+    expect(useStore.getState().isRawMode[right.path]).toBe(true);
+    expect(useStore.getState().isRawMode[left.path]).toBeUndefined();
   });
 
   it("sends Add property only to the focused pane and resets it when changing notes", async () => {
@@ -231,7 +252,7 @@ describe("CommandPalette current note actions", () => {
     await typeIn("Name", "status");
     const value = await typeIn("Value", "draft");
     await key({ key: "Enter" }, value);
-    expect(setProperty).toHaveBeenCalledExactlyOnceWith("status", { kind: "scalar", value: "draft" }, right.path);
+    expect(setProperty).toHaveBeenCalledExactlyOnceWith("status", { kind: "scalar", value: "draft" }, right.path, "create");
 
     await act(async () => useStore.getState().setAddPropertyPath(right.path));
     expect(rightPanel.querySelector('input[placeholder="Name"]')).not.toBeNull();

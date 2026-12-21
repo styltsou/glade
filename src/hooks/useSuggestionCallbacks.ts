@@ -17,18 +17,24 @@ export function useSuggestionCallbacks(editor: Editor | null) {
 	const [position, setPosition] = useState<SuggestionPosition | null>(null);
 	const [visible, setVisible] = useState(false);
 	const commandRef = useRef<((item: SuggestionItem) => void) | null>(null);
+	const frameRef = useRef(0);
 
-	const handleCommand = useCallback((item: SuggestionItem) => {
-		if (commandRef.current) {
-			commandRef.current(item);
-		}
+	const closeSuggestion = useCallback(() => {
+		cancelAnimationFrame(frameRef.current);
+		commandRef.current = null;
 		setVisible(false);
 	}, []);
+
+	const handleCommand = useCallback((item: SuggestionItem) => {
+		commandRef.current?.(item);
+		closeSuggestion();
+	}, [closeSuggestion]);
 
 	useEffect(() => {
 		if (!editor) return;
 
 		registerSuggestionCallbacks(
+			editor,
 			(props) => {
 				if (!props.clientRect) return;
 				const clientRect = props.clientRect();
@@ -37,9 +43,9 @@ export function useSuggestionCallbacks(editor: Editor | null) {
 				const spaceBelow = window.innerHeight - clientRect.bottom;
 				const showAbove = spaceBelow < 340 && clientRect.top > spaceBelow;
 
-				commandRef.current = props.command;
-
-				requestAnimationFrame(() => {
+				cancelAnimationFrame(frameRef.current);
+				frameRef.current = requestAnimationFrame(() => {
+					commandRef.current = props.command;
 					setItems(props.items);
 					setPosition({
 						top: showAbove ? undefined : clientRect.bottom + 4,
@@ -51,44 +57,14 @@ export function useSuggestionCallbacks(editor: Editor | null) {
 					setVisible(true);
 				});
 			},
-			(props) => {
-				if (!props.clientRect) return;
-				const clientRect = props.clientRect();
-				if (!clientRect) return;
-
-				const spaceBelow = window.innerHeight - clientRect.bottom;
-				const showAbove = spaceBelow < 340 && clientRect.top > spaceBelow;
-
-				commandRef.current = props.command;
-
-				requestAnimationFrame(() => {
-					setItems(props.items);
-					setPosition({
-						top: showAbove ? undefined : clientRect.bottom + 4,
-						bottom: showAbove
-							? window.innerHeight - clientRect.top + 4
-							: undefined,
-						left: clientRect.left,
-					});
-				});
-			},
-			() => {
-				requestAnimationFrame(() => {
-					setVisible(false);
-					commandRef.current = null;
-				});
-			},
+			closeSuggestion,
 		);
 
 		return () => {
-			unregisterSuggestionCallbacks();
-			setVisible(false);
+			unregisterSuggestionCallbacks(editor);
+			closeSuggestion();
 		};
-	}, [editor]);
-
-	const closeSuggestion = useCallback(() => {
-		setVisible(false);
-	}, []);
+	}, [editor, closeSuggestion]);
 
 	return {
 		suggestionItems: items,

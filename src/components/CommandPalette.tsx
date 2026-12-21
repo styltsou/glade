@@ -107,7 +107,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "toggle-toc", label: "Toggle table of contents", icon: BookOpenIcon, searchOnly: true },
       { id: "toggle-references", label: "Toggle links panel", icon: Link2Icon, searchOnly: true },
       { id: "toggle-edit-mode", label: "Toggle reading mode", icon: EyeIcon, searchOnly: true },
-      { id: "toggle-raw-mode", label: "Toggle raw markdown", icon: CodeIcon, searchOnly: true },
+      { id: "toggle-raw-mode", label: "Toggle raw markdown", icon: CodeIcon },
       { id: "delete", label: "Delete", icon: TrashIcon, searchOnly: true },
     ],
   },

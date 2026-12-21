@@ -100,7 +100,8 @@ export interface NoteSlice {
   setMissingLink: (link: MissingLink | null) => void;
   refreshNoteMeta: (path: string) => Promise<void>;
   applyNoteMeta: (note: NoteData) => void;
-  setProperty: (key: string, value: PropertyValue, path?: string) => Promise<void>;
+  setProperty: (key: string, value: PropertyValue, path?: string, mode?: "create" | "update") => Promise<void>;
+  renameProperty: (key: string, newKey: string, path: string) => Promise<void>;
   removeProperty: (key: string, path?: string) => Promise<void>;
   setFrontmatterText: (text: string, path?: string) => Promise<void>;
 }
@@ -735,17 +736,22 @@ const noteActions = (
     }
   },
 
-  setProperty: async (key: string, value: PropertyValue, path?: string) => {
+  setProperty: async (key: string, value: PropertyValue, path?: string, mode?: "create" | "update") => {
     const target = path ?? get().activeNote?.path;
     if (!target) return;
     try {
-      const note = await invoke<NoteData>("set_property", { path: target, key, value });
+      const note = await invoke<NoteData>("set_property", { path: target, key, value, mode });
       get().applyNoteMeta(note);
       get().loadTags();
     } catch (e) {
       set({ vaultError: String(e) });
       throw e;
     }
+  },
+
+  renameProperty: async (key: string, newKey: string, path: string) => {
+    const note = await invoke<NoteData>("rename_property", { path, key, newKey });
+    get().applyNoteMeta(note);
   },
 
   removeProperty: async (key: string, path?: string) => {

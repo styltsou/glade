@@ -13,6 +13,8 @@ import {
 } from "./suggestionScroll";
 
 interface MentionListProps {
+	id?: string;
+	onActiveOptionChange?: (id: string | undefined) => void;
 	items: {
 		id: string;
 		label: string;
@@ -44,6 +46,11 @@ export const MentionList = forwardRef<MentionListHandle, MentionListProps>(
 		const selectedIndexRef = useRef(0);
 		selectedIndexRef.current = selectedIndex;
 		const directionRef = useRef<SuggestionNavigationDirection | null>(null);
+		const activeOption = props.id && props.items[selectedIndex] ? `${props.id}-${selectedIndex}` : undefined;
+
+		useEffect(() => {
+			props.onActiveOptionChange?.(activeOption);
+		}, [activeOption, props.onActiveOptionChange]);
 
 		useEffect(() => {
 			directionRef.current = null;
@@ -137,6 +144,9 @@ export const MentionList = forwardRef<MentionListHandle, MentionListProps>(
 				<div
 					className="relative flex flex-col overflow-hidden rounded-md border-border/60 border bg-background/65 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl backdrop-saturate-150"
 					data-suggestion-menu="true"
+					id={props.id}
+					role="listbox"
+					aria-label="Notes"
 				>
 					<div
 						ref={commandListRef}
@@ -147,6 +157,9 @@ export const MentionList = forwardRef<MentionListHandle, MentionListProps>(
 							props.items.map((item, index) => (
 								<div
 									key={item.id}
+									id={props.id ? `${props.id}-${index}` : undefined}
+									role="option"
+									aria-selected={index === selectedIndex}
 									onClick={() => props.command(item)}
 									onMouseMove={(event) => hoverSelect(event, index)}
 									data-selected={index === selectedIndex}

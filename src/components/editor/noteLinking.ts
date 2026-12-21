@@ -1,4 +1,7 @@
-import type { SuggestionProps as TipTapSuggestionProps, SuggestionKeyDownProps } from '@tiptap/suggestion';
+import type { Editor } from '@tiptap/core';
+import type { MentionNodeAttrs } from '@tiptap/extension-mention';
+import { PluginKey } from '@tiptap/pm/state';
+import { findSuggestionMatch, type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion';
 import type { VaultEntry } from '@/types';
 import { useStore } from '@/store';
 import { invoke } from '@tauri-apps/api/core';
@@ -12,131 +15,143 @@ export interface SuggestionItem {
   modified?: string | null;
 }
 
-type SuggestionCallback = (props: TipTapSuggestionProps<SuggestionItem>) => void;
-type ExitCallback = () => void;
+type SuggestionCallback = (props: SuggestionProps<SuggestionItem, MentionNodeAttrs>) => void;
+const callbacks = new WeakMap<Editor, { update: SuggestionCallback; close: () => void }>();
+type NearbyNote = { name: string; path: string };
+const searches = new WeakMap<Editor, ReturnType<typeof createNoteSearch>>();
+const pluginKey = new PluginKey('noteLinkSuggestion');
 
-let onStartCallback: SuggestionCallback | null = null;
-let onUpdateCallback: SuggestionCallback | null = null;
-let onExitCallback: ExitCallback | null = null;
-
-export function registerSuggestionCallbacks(
-  onStart: SuggestionCallback,
-  onUpdate: SuggestionCallback,
-  onExit: ExitCallback
-) {
-  onStartCallback = onStart;
-  onUpdateCallback = onUpdate;
-  onExitCallback = onExit;
+export function findWikiLinkQuery(before: string) {
+  const match = /(?<![!\[])\[\[([^\[\]|\r\n\0]*)$/.exec(before);
+  if (!match || (/\\+$/.exec(before.slice(0, match.index))?.[0].length ?? 0) % 2 === 1) return null;
+  return { from: match.index, query: match[1], text: match[0] };
 }
 
-export function unregisterSuggestionCallbacks() {
-  onStartCallback = null;
-  onUpdateCallback = null;
-  onExitCallback = null;
+export function selectedNoteLink(from: string, id: string, title: string | null | undefined, useWiki: boolean) {
+  const windows = /^Win/i.test(navigator.platform);
+  const relative = windows ? relativeLink(from.replace(/\\/g, '/'), id.replace(/\\/g, '/')) : relativeLink(from, id);
+  const label = title || id;
+  const target = decodeURIComponent(relative.startsWith('../') ? relative : `./${relative}`);
+  // Wiki targets are literal filenames. Use Markdown when a delimiter would change the target or label.
+  const wikiAlias = useWiki && !/[#|\[\]\r\n]/.test(target) && !/[|\[\]\r\n]/.test(label);
+  return { label, href: wikiAlias ? `[[${target}]]` : relative, wikiAlias };
+}
+
+export function createNoteSearch() {
+  let nearby: { file: string; notes: Promise<NearbyNote[]> } | undefined;
+
+  async function items(query: string, file?: string | null): Promise<SuggestionItem[]> {
+    const { entries, target } = useStore.getState();
+    const needle = query.trim().toLowerCase();
+
+    // A loose file has no folder to search: offer the files next to it.
+    if (target?.kind === 'file' && file) {
+      if (nearby?.file !== file) {
+        const notes = invoke<NearbyNote[]>('list_dir_markdown', { file }).catch(() => []);
+        nearby = { file, notes };
+      }
+      const siblings = await nearby.notes;
+      return siblings
+        .filter((note) => note.name.toLowerCase().includes(needle) || note.path.toLowerCase().includes(needle))
+        .slice(0, 10)
+        .map((note) => ({ id: note.path, label: note.name }));
+    }
+
+    const allNotes: SuggestionItem[] = [];
+    const flatten = (items: VaultEntry[], parentFolder?: string) => {
+      for (const item of items ?? []) {
+        if (item.is_dir) {
+          flatten(item.children, item.path);
+        } else {
+          allNotes.push({ id: item.id, label: item.name, folder: parentFolder, modified: item.modified });
+        }
+      }
+    };
+    flatten(entries);
+
+    if (!needle) {
+      return allNotes.sort((a, b) => {
+        const aTime = a.modified ? new Date(a.modified).getTime() : 0;
+        const bTime = b.modified ? new Date(b.modified).getTime() : 0;
+        return bTime - aTime;
+      }).slice(0, 10);
+    }
+
+    return allNotes
+      .filter((item) => item.label.toLowerCase().includes(needle) || item.id.toLowerCase().includes(needle))
+      .slice(0, 10);
+  }
+
+  return { items, reset: () => { nearby = undefined; } };
+}
+
+export function registerSuggestionCallbacks(
+  editor: Editor,
+  update: SuggestionCallback,
+  close: () => void,
+) {
+  callbacks.set(editor, { update, close });
+}
+
+export function unregisterSuggestionCallbacks(editor: Editor) {
+  callbacks.delete(editor);
 }
 
 export default {
-  // Inserts a standard relative markdown link, e.g. [API](../reference/api.md).
-  command: ({ editor, range, props }: { editor: any; range: { from: number; to: number }; props: { id: string | null; label?: string | null } }) => {
+  pluginKey,
+  allowSpaces: true,
+  findSuggestionMatch: (config) => {
+    const { $position } = config;
+    const before = $position.parent.textBetween(0, $position.parentOffset, undefined, '\0');
+    const match = findWikiLinkQuery(before);
+    if (!match) return findSuggestionMatch({ ...config, allowSpaces: false });
+    if ($position.marks().some((mark) => mark.type.spec.code || mark.type.name === 'link')) return null;
+    return {
+      range: { from: $position.start() + match.from, to: $position.pos },
+      query: match.query,
+      text: match.text,
+    };
+  },
+
+  command: ({ editor, range, props }) => {
+    const active = pluginKey.getState(editor.state);
+    if (!active?.active || active.range.from !== range.from || active.range.to !== range.to) return;
     const from = paneNotePath(editor) ?? useStore.getState().activeNote?.path;
     if (!from || !props.id) return;
-    const href = relativeLink(from, props.id);
+    const { label, href, wikiAlias } = selectedNoteLink(from, props.id, props.label, active.text.startsWith('[['));
     editor
       .chain()
       .focus()
       .insertContentAt(range, [
-        { type: 'text', text: props.label ?? props.id, marks: [{ type: 'link', attrs: { href } }] },
+        { type: 'text', text: label, marks: [{ type: 'link', attrs: { href, wikiAlias } }] },
         { type: 'text', text: ' ' },
       ])
       .run();
   },
 
-  items: async ({ query }: { query: string }) => {
-    const { entries, target, activeNote } = useStore.getState();
-
-    // A loose file has no folder to search: offer the files next to it.
-    if (target?.kind === 'file' && activeNote) {
-      const siblings = await invoke<{ name: string; path: string }[]>('list_dir_markdown', { file: activeNote.path });
-      return siblings
-        .filter((s) => !query || s.name.toLowerCase().includes(query.toLowerCase()))
-        .slice(0, 10)
-        .map((s) => ({ id: s.path, label: s.name }));
+  items: ({ editor, query }) => {
+    let search = searches.get(editor);
+    if (!search) {
+      search = createNoteSearch();
+      searches.set(editor, search);
     }
-
-    const allNotes: SuggestionItem[] = [];
-    const flatten = (items: VaultEntry[], parentFolder?: string) => {
-      if (!items) return;
-      items.forEach(item => {
-        if (!item.is_dir) {
-          allNotes.push({
-            id: item.id,
-            label: item.name,
-            folder: parentFolder,
-            modified: item.modified,
-          });
-        }
-        if (item.children && item.children.length > 0) {
-          flatten(item.children, item.name);
-        }
-      });
-    };
-
-    flatten(entries);
-
-    if (!query) {
-      return allNotes
-        .sort((a, b) => {
-          const aTime = a.modified ? new Date(a.modified).getTime() : 0;
-          const bTime = b.modified ? new Date(b.modified).getTime() : 0;
-          return bTime - aTime;
-        })
-        .slice(0, 10);
-    }
-
-    const filtered = allNotes
-      .filter(item => item.label.toLowerCase().includes(query.toLowerCase()))
-      .slice(0, 10);
-
-    return filtered;
+    return search.items(query, paneNotePath(editor) ?? useStore.getState().activeNote?.path);
   },
 
   render: () => {
+    const update: SuggestionCallback = (props) => {
+      const active = pluginKey.getState(props.editor.state);
+      if (active?.active && active.text === props.text && active.range.from === props.range.from) {
+        callbacks.get(props.editor)?.update(props);
+      }
+    };
     return {
-      onStart: (props: TipTapSuggestionProps<SuggestionItem>) => {
-        if (!props.clientRect) {
-          return;
-        }
-
-        if (onStartCallback) {
-          onStartCallback(props);
-        }
-      },
-
-      onUpdate: (props: TipTapSuggestionProps<SuggestionItem>) => {
-        if (!props.clientRect) {
-          return;
-        }
-
-        if (onUpdateCallback) {
-          onUpdateCallback(props);
-        }
-      },
-
-      onKeyDown: (props: SuggestionKeyDownProps) => {
-        if (props.event.key === 'Escape') {
-          if (onExitCallback) {
-            onExitCallback();
-          }
-          return true;
-        }
-        return false;
-      },
-
-      onExit() {
-        if (onExitCallback) {
-          onExitCallback();
-        }
+      onStart: update,
+      onUpdate: update,
+      onExit: ({ editor }) => {
+        searches.delete(editor);
+        callbacks.get(editor)?.close();
       },
     };
   },
-};
+} satisfies Omit<SuggestionOptions<SuggestionItem, MentionNodeAttrs>, 'editor'>;

@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::config;
 use crate::error::AppError;
@@ -8,6 +9,9 @@ use crate::naming;
 use crate::types::{NoteCard, NoteData};
 use crate::vault;
 use crate::workspace_state;
+
+// Body saves and property edits both preserve part of the current file.
+static NOTE_EDIT_LOCK: Mutex<()> = Mutex::new(());
 
 fn stem_of(path: &Path) -> String {
     path.file_stem()
@@ -88,6 +92,7 @@ pub fn write_body(full_path: &Path, content: &str) -> Result<bool, AppError> {
 /// since Glade last read or wrote it, or to bring back one that is gone
 /// (renamed, moved, deleted), unless `force` is set.
 pub fn write_body_checked(full_path: &Path, content: &str, force: bool) -> Result<bool, AppError> {
+    let _edit = NOTE_EDIT_LOCK.lock().unwrap();
     if !force && !full_path.exists() {
         return Err(AppError::NotFound(format!("{} was moved or deleted", full_path.display())));
     }
@@ -135,6 +140,7 @@ pub fn edit_frontmatter(
     full_path: &Path,
     edit: impl FnOnce(&str) -> Result<String, frontmatter::FmError>,
 ) -> Result<String, AppError> {
+    let _edit = NOTE_EDIT_LOCK.lock().unwrap();
     let content = fs::read_to_string(full_path)?;
     let updated = edit(&content).map_err(|e| AppError::InvalidPath(format!("Cannot edit properties: {}", e)))?;
     if updated != content {
@@ -144,8 +150,11 @@ pub fn edit_frontmatter(
 }
 
 fn check_key(key: &str) -> Result<(), AppError> {
-    if key.trim().is_empty() || key.contains('\n') {
+    if key.trim().is_empty() {
         return Err(AppError::InvalidPath("Property name cannot be empty".into()));
+    }
+    if key.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(AppError::InvalidPath("Property name contains a control character".into()));
     }
     Ok(())
 }
@@ -157,11 +166,27 @@ pub async fn set_property(
     path: String,
     key: String,
     value: frontmatter::NewValue,
+    mode: Option<frontmatter::PropertyWriteMode>,
 ) -> Result<NoteData, AppError> {
     check_key(&key)?;
     let root = crate::workspace::root_for(&window)?;
     let full = crate::workspace::resolve_markdown(&root, &path)?;
-    let updated = edit_frontmatter(&full, |c| frontmatter::set_key(c, key.trim(), &value))?;
+    let updated = edit_frontmatter(&full, |c| frontmatter::set_property_value(c, key.trim(), &value, mode))?;
+    vault::invalidate_vault_cache();
+    Ok(note_data(path, &full, &updated))
+}
+
+/// Rename a property in one edit, preserving the original value and its formatting.
+#[tauri::command]
+pub async fn rename_property(window: tauri::Window, path: String, key: String, new_key: String) -> Result<NoteData, AppError> {
+    let new_key = new_key.trim();
+    check_key(new_key)?;
+    if key.eq_ignore_ascii_case("tags") || new_key.eq_ignore_ascii_case("tags") {
+        return Err(AppError::InvalidPath("Use the Tags field to edit tags".into()));
+    }
+    let root = crate::workspace::root_for(&window)?;
+    let full = crate::workspace::resolve_markdown(&root, &path)?;
+    let updated = edit_frontmatter(&full, |content| frontmatter::rename_key(content, &key, new_key))?;
     vault::invalidate_vault_cache();
     Ok(note_data(path, &full, &updated))
 }
