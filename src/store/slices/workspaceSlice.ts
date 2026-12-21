@@ -236,6 +236,21 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
   },
 
   applyTarget: async (target) => {
+    const before = get();
+    // A loose file whose folder is opening around it stays on screen: its tab,
+    // note and mode carry over under the folder-relative path. Otherwise the
+    // editor would flash the folder overview (and the folder's last note) first.
+    const pending = target?.kind === "folder" ? before.pendingFile : null;
+    const pendingRel = pending && target?.kind === "folder" ? relativeTo(target.path, pending) : null;
+    const kept = pending && pendingRel ? {
+      file: pending,
+      rel: pendingRel,
+      note: before.noteCache[pending] ?? (before.activeNote?.path === pending ? before.activeNote : null),
+      mode: before.noteEditMode[pending],
+      scroll: before.noteScrollPositions[pending],
+    } : null;
+    const keptNote = kept?.note ? { ...kept.note, id: kept.rel, path: kept.rel } : null;
+
     // Start from a clean slate so nothing from the previous root leaks in.
     resetNoteSession();
     set({
@@ -250,17 +265,17 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       filesVersion: get().filesVersion + 1,
       uiLoadedFor: null,
       expandedFolders: [],
-      noteEditMode: {},
-      noteScrollPositions: {},
+      noteEditMode: kept && kept.mode !== undefined ? { [kept.rel]: kept.mode } : {},
+      noteScrollPositions: kept && kept.scroll !== undefined ? { [kept.rel]: kept.scroll } : {},
       entries: [],
       idToPath: {},
-      noteCache: {},
+      noteCache: keptNote ? { [keptNote.path]: keptNote } : {},
       tags: [],
       activeTagFilters: [],
       searchResults: [],
       sidebarQuery: "",
-      activeNote: null,
-      tabsState: target?.kind === "folder" ? T.rootTabs() : T.initialTabs(),
+      activeNote: keptNote,
+      tabsState: target?.kind === "folder" ? (kept ? T.renamePath(before.tabsState, kept.file, kept.rel) : T.rootTabs()) : T.initialTabs(),
       closedTabs: [],
       tabDropTarget: null,
       currentFolder: null,
@@ -278,11 +293,18 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       get().loadAll();
       get().offerLegacyCleanup();
       await get().restoreWorkspaceUi(target.path);
-      const pending = get().pendingFile;
-      if (pending) {
+      if (kept) {
         set({ pendingFile: null });
-        const rel = relativeTo(target.path, pending);
-        if (rel) await get().openNote(rel, T.focusedPath(get().tabsState) ? "tab" : "active");
+        // The folder's saved UI comes back first; the note the user was on keeps
+        // its edit mode, and a scroll made meanwhile is not undone.
+        set((s) => ({
+          noteEditMode: kept.mode === undefined ? s.noteEditMode : { ...s.noteEditMode, [kept.rel]: kept.mode },
+          noteScrollPositions: kept.scroll === undefined ? s.noteScrollPositions : { ...s.noteScrollPositions, [kept.rel]: s.noteScrollPositions[kept.rel] ?? kept.scroll },
+        }));
+        // The tab already shows it under its new path: this refreshes it from disk.
+        await get().openNote(kept.rel, "active");
+      } else if (get().pendingFile) {
+        set({ pendingFile: null });
       }
     } else {
       await get().openNote(target.path);

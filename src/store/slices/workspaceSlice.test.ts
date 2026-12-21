@@ -131,6 +131,38 @@ describe("opening another root", () => {
     expect(useStore.getState().noteCache["a.md"]).toBeUndefined();
   });
 
+  it("keeps a loose file open, under its folder path, while its containing folder opens", async () => {
+    const file = "/notes/sub/a.md";
+    invoke.mockImplementation(async (cmd: string, args: { path?: string }) => {
+      if (cmd === "read_note") return note(args.path!);
+      if (cmd === "get_workspace_ui") {
+        return { expanded_folders: [], last_file: null, edit_mode: {}, scroll: {}, tabs: [], active_tab: 0, focused_pane: 0 };
+      }
+      if (cmd === "legacy_cleanup_pending") return false;
+      return [];
+    });
+    useStore.setState({
+      target: { kind: "file", path: file },
+      activeNote: note(file),
+      noteCache: { [file]: note(file) },
+      tabsState: T.initialTabs(file),
+      noteEditMode: { [file]: true },
+      noteScrollPositions: { [file]: 120 },
+      pendingFile: file,
+    });
+
+    await useStore.getState().applyTarget({ kind: "folder", path: "/notes/sub" });
+
+    const state = useStore.getState();
+    expect(state.target).toEqual({ kind: "folder", path: "/notes/sub" });
+    expect(state.pendingFile).toBeNull();
+    expect(T.activeTab(state.tabsState).path).toBe("a.md");
+    expect(state.activeNote?.path).toBe("a.md");
+    expect(state.noteEditMode["a.md"]).toBe(true);
+    expect(state.noteScrollPositions["a.md"]).toBe(120);
+    expect(state.noteCache[file]).toBeUndefined();
+  });
+
   it("does not discard an empty note because a note with its name was created in the previous root", async () => {
     useStore.setState({ target: { kind: "folder", path: "/old" } });
     invoke.mockImplementationOnce(async () => note("untitled.md"));
