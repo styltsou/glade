@@ -41,7 +41,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Find & Replace** — `Cmd/Ctrl+F` with support for case-sensitive, whole-word, and regex matching.
 - **Command Palette** — `Cmd/Ctrl+K` searches notes (recent first, full text for longer queries); `Tab` switches to grouped actions with their shortcuts, `Backspace` on an empty query switches back. `Cmd/Ctrl+Enter` opens a note in a new tab, `Alt+Enter` beside the current one.
 - **@-Mentions** — Type `@` to search and link any note; click mentions in read mode to navigate.
-- **Breadcrumbs** — `Folder > Note` path at the top of the editor; loose files show their real path with "Open containing folder".
+- **Breadcrumbs** — `Folder > Note` path at the top of the editor; loose files show their real path as a read-only trail, with their folder and repository root in the file's menu.
 - **Home** — A keyboard-first start screen listing pinned folders, recent folders and recent files (`Cmd/Ctrl+Shift+H`); `Cmd/Ctrl+O` switches between them.
 - **Backlinks** — A "Linked from" list under each note shows which notes link to it.
 - **PDF viewer** — PDFs appear alongside notes in folders and open in tabs or split panes. Read, search, select text, navigate pages and zoom using [EmbedPDF](https://www.embedpdf.com/docs/viewer/react/quick-start). See [PDF support and validation](./docs/pdf-viewer.md).

@@ -12,12 +12,12 @@ import { HoverCard } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, dirName, shortenPath } from "@/lib/paths";
+import { baseName, dirName, pathSegments } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
-import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
-import { ChevronDown, ClipboardCopy, Copy, Ellipsis, Folder, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardCopy, Copy, Ellipsis, Folder, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { useNoteLabel } from "@/lib/noteLabel";
@@ -33,6 +33,8 @@ interface BreadcrumbsProps {
 const CRUMB =
   "flex h-7 cursor-pointer items-center rounded-lg px-2 outline-none transition-colors";
 const FOLDER_CRUMB = "text-muted-foreground hover:text-foreground focus-visible:text-foreground";
+/** A path segment that only shows where the file lives: nothing to press. */
+const PATH_CRUMB = "flex h-7 max-w-[160px] items-center px-2 text-muted-foreground";
 
 /** What the pointer or focus is on is measured before the tooltip may open, so it shows only for text that is cut off. */
 function measureTruncation(element: HTMLElement): boolean {
@@ -60,7 +62,8 @@ function TruncatedTip({ label, always, children }: { label: ReactNode; always?: 
 
 /**
  * The note's actions, from its name in the trail, as in a chat's title menu.
- * A single opened file has no folder around it to pin, copy or delete it in.
+ * A single opened file has no folder around it to pin, copy or delete it in,
+ * so its menu also carries the ways to open the folders around it.
  */
 function NoteMenu({ file, label, loose }: { file: string; label: string; loose?: boolean }) {
   const openRename = useStore((state) => state.openRename);
@@ -68,7 +71,17 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
   const duplicateNote = useStore((state) => state.duplicateNote);
   const pinNote = useStore((state) => state.pinNote);
   const unpinNote = useStore((state) => state.unpinNote);
+  const openPath = useStore((state) => state.openPath);
   const pinned = useStore((state) => state.pinnedNotePaths.includes(file));
+  const dir = dirName(file);
+  // For a loose file, the repository around it (if any) is another place to open.
+  const [repoRoot, setRepoRoot] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loose) return;
+    invoke<string | null>("repo_root_of", { path: file })
+      .then(setRepoRoot)
+      .catch(() => setRepoRoot(null));
+  }, [file, loose]);
   // Set when an item is chosen: focus then goes where the action takes it (the rename
   // dialog, the note), not back to the crumb, which made the two fight over it.
   const chose = useRef(false);
@@ -123,6 +136,16 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        {loose && (
+          <DropdownMenuItem onSelect={() => void openPath(dir)}>
+            <FolderOpen /> Open containing folder
+          </DropdownMenuItem>
+        )}
+        {loose && repoRoot && repoRoot !== dir && (
+          <DropdownMenuItem onSelect={() => void openPath(repoRoot)}>
+            <FolderGit2 /> Open repository root
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => revealInFileManager(file)}>
           <FolderSearch /> Reveal in file manager
         </DropdownMenuItem>
@@ -142,35 +165,21 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
   );
 }
 
-/** Breadcrumb for a single opened file: its real path, plus ways to open around it. */
+/**
+ * Breadcrumb for a single opened file: the folders it lives in, read-only, ending
+ * in the file's menu. The folder segments are a trail to read, not a way to move:
+ * the menu is where its folder (and repository) are opened.
+ */
 function LooseFileCrumb({ filePath, className }: { filePath: string; className?: string }) {
-  const openPath = useStore((state) => state.openPath);
   const home = useStore((state) => state.homeDir);
-  const [repoRoot, setRepoRoot] = useState<string | null>(null);
-  const dir = dirName(filePath);
+  const folders = pathSegments(dirName(filePath), home);
 
-  useEffect(() => {
-    invoke<string | null>("repo_root_of", { path: filePath })
-      .then(setRepoRoot)
-      .catch(() => setRepoRoot(null));
-  }, [filePath]);
+  const items: Crumb[] = [
+    ...folders.map((label, i) => ({ key: `folder-${i}`, label, folderPath: null })),
+    { key: "active", label: baseName(filePath), folderPath: undefined, file: filePath, loose: true },
+  ];
 
-  return (
-    <div className={cn("flex items-center gap-3 select-none overflow-hidden text-[14px]", className)}>
-      <Tip label={filePath}><span className="truncate text-muted-foreground">
-        {shortenPath(dir, home)}/
-        <NoteMenu file={filePath} label={baseName(filePath)} loose />
-      </span></Tip>
-      <button className="shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => openPath(dir)}>
-        Open containing folder
-      </button>
-      {repoRoot && repoRoot !== dir && (
-        <button className="shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => openPath(repoRoot)}>
-          Open repository root
-        </button>
-      )}
-    </div>
-  );
+  return <CollapsingCrumbs items={items} className={className} readOnly rootIcon={false} />;
 }
 
 export function Breadcrumbs({ path, file, className }: BreadcrumbsProps) {
@@ -216,6 +225,8 @@ interface Crumb {
   folderPath: string | null | undefined;
   /** The note this item is: clicking it opens the note's actions. */
   file?: string;
+  /** The file was opened on its own, with no folder around it. */
+  loose?: boolean;
 }
 
 /**
@@ -226,10 +237,16 @@ function CollapsingCrumbs({
   items,
   className,
   onNavigate,
+  readOnly = false,
+  rootIcon = true,
 }: {
   items: Crumb[];
   className?: string;
-  onNavigate: (folderPath: string | null) => void;
+  onNavigate?: (folderPath: string | null) => void;
+  /** The trail only shows where something lives: its folder segments are not links. */
+  readOnly?: boolean;
+  /** Draw the first segment as a folder icon instead of its name. */
+  rootIcon?: boolean;
 }) {
   const outerRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(0);
@@ -242,7 +259,8 @@ function CollapsingCrumbs({
   }, [itemsKey]);
   useLayoutEffect(() => {
     const outer = outerRef.current;
-    if (!outer) return;
+    // Tests render in a DOM without ResizeObserver; the trail then just stays full.
+    if (!outer || typeof ResizeObserver === "undefined") return;
     let last = outer.clientWidth;
     const observer = new ResizeObserver(() => {
       if (outer.clientWidth !== last) {
@@ -271,21 +289,24 @@ function CollapsingCrumbs({
   // window and the tab, and the icon keeps the trail short.
   const renderItem = (item: Crumb) => {
     const isRoot = item === items[0];
-    const content = isRoot ? <Folder className="size-4" aria-label={item.label} /> : item.label;
+    const iconRoot = isRoot && rootIcon;
+    const content = iconRoot ? <Folder className="size-4" aria-label={item.label} /> : item.label;
     const isLast = item.folderPath === undefined || item === items[items.length - 1];
-    if (item.file) return <NoteMenu file={item.file} label={item.label} />;
+    if (item.file) return <NoteMenu file={item.file} label={item.label} loose={item.loose} />;
     // The text is what gets measured for being cut off; the root's icon is not text.
-    const text = isRoot ? content : <span data-truncate className="block truncate">{content}</span>;
+    const text = iconRoot ? content : <span data-truncate className="block truncate">{content}</span>;
     return (
       // The root shows only an icon, so its name is always worth saying.
-      <TruncatedTip label={item.label} always={isRoot}>
+      <TruncatedTip label={item.label} always={iconRoot}>
         {isLast ? (
           <BreadcrumbPage className="flex h-7 max-w-[480px] items-center px-2 font-semibold text-foreground">
             {text}
           </BreadcrumbPage>
+        ) : readOnly ? (
+          <span className={PATH_CRUMB}>{text}</span>
         ) : (
           <BreadcrumbLink
-            onClick={() => onNavigate(item.folderPath ?? null)}
+            onClick={() => onNavigate?.(item.folderPath ?? null)}
             className={cn(CRUMB, FOLDER_CRUMB, "max-w-[160px]", isRoot && "press w-7 justify-center px-0")}
           >
             {text}
@@ -323,16 +344,22 @@ function CollapsingCrumbs({
                       sideOffset={6}
                       className="z-50 min-w-40 max-w-72 origin-[var(--radix-hover-card-content-transform-origin)] rounded-xl bg-popover p-1 text-popover-foreground animate-in fade-in-0 zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0"
                     >
-                      {collapsed.map((c) => (
-                        <button
-                          key={c.key}
-                          type="button"
-                          onClick={() => onNavigate(c.folderPath ?? null)}
-                          className="flex w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                        >
-                          <span className="truncate">{c.label}</span>
-                        </button>
-                      ))}
+                      {collapsed.map((c) =>
+                        readOnly ? (
+                          <div key={c.key} className="flex w-full items-center px-2 py-1.5 text-sm text-muted-foreground">
+                            <span className="truncate">{c.label}</span>
+                          </div>
+                        ) : (
+                          <button
+                            key={c.key}
+                            type="button"
+                            onClick={() => onNavigate?.(c.folderPath ?? null)}
+                            className="flex w-full items-center rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          >
+                            <span className="truncate">{c.label}</span>
+                          </button>
+                        ),
+                      )}
                     </HoverCard.Content>
                   </HoverCard.Portal>
                 </HoverCard.Root>

@@ -30,6 +30,16 @@ export function shortenPath(path: string, home: string): string {
   return path;
 }
 
+/**
+ * A path as breadcrumb segments, home shortened to `~`. Absolute paths keep a
+ * leading `/` segment; `C:\notes` becomes `C:`, `notes`.
+ */
+export function pathSegments(path: string, home: string): string[] {
+  const shown = shortenPath(path, home).replace(/\\/g, "/");
+  const parts = shown.split("/").filter(Boolean);
+  return shown.startsWith("/") ? ["/", ...parts] : parts;
+}
+
 /** Path of `abs` relative to `root`, or null when it is outside the root. */
 export function relativeTo(root: string, abs: string): string | null {
   const prefix = root.endsWith("/") ? root : root + "/";

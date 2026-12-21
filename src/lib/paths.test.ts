@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseName, dirName, isUntitled, relativeTo, shortenPath, splitExtension } from "./paths";
+import { baseName, dirName, isUntitled, pathSegments, relativeTo, shortenPath, splitExtension } from "./paths";
 
 describe("path helpers", () => {
   it("takes the last segment across separators and trailing slashes", () => {
@@ -32,6 +32,14 @@ describe("path helpers", () => {
     expect(shortenPath("/home/ana", "/home/ana")).toBe("~");
     expect(shortenPath("/home/anabel/notes", "/home/ana")).toBe("/home/anabel/notes");
     expect(shortenPath("/home/ana/notes", "")).toBe("/home/ana/notes");
+  });
+
+  it("breaks a path into breadcrumb segments, with home as ~ and a leading root", () => {
+    expect(pathSegments("/home/ana/Documents/notes", "/home/ana")).toEqual(["~", "Documents", "notes"]);
+    expect(pathSegments("/home/ana", "/home/ana")).toEqual(["~"]);
+    expect(pathSegments("/", "/home/ana")).toEqual(["/"]);
+    expect(pathSegments("/opt/notes", "/home/ana")).toEqual(["/", "opt", "notes"]);
+    expect(pathSegments("C:\\notes\\work", "")).toEqual(["C:", "notes", "work"]);
   });
 
   it("makes paths relative to a root, rejecting siblings that share a prefix", () => {
