@@ -6,7 +6,7 @@ import { offerLinkUpdates } from "@/lib/linkUpdates";
 import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } from "@/lib/fileChanges";
 import * as T from "@/lib/tabs";
 import { isAbsolutePath } from "@/lib/links";
-import { isPdfPath, isUntitled } from "@/lib/paths";
+import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
 import { splitNoteTitle } from "@/lib/noteTitle";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
@@ -343,7 +343,15 @@ const noteActions = (
   createNote: async (folder?: string) => {
     try {
       const note = await invoke<NoteData>("create_note", { folder: folder ?? null });
-      
+      // A loose file's window has that file's folder as its backend root, but it
+      // shows absolute paths: the note made there is addressed the same way.
+      const target = get().target;
+      if (target?.kind === "file" && !isAbsolutePath(note.path)) {
+        const dir = dirName(target.path);
+        note.path = dir.endsWith("/") ? `${dir}${note.path}` : `${dir}/${note.path}`;
+        note.id = note.path;
+      }
+
       const newEntry: VaultEntry = {
         id: note.id,
         name: note.title,

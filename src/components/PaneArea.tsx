@@ -119,7 +119,9 @@ export function PaneArea() {
                 />
               </Suspense>
             ) : targetKind === "file" ? (
-              <EditorSkeleton path={rootPath} />
+              // A blank tab in a loose-file window has no folder overview to
+              // show, and no note of its own to load: offer the ways forward.
+              <EmptyPane />
             ) : (
               <HomeView />
             )}
@@ -133,13 +135,17 @@ export function PaneArea() {
 /** Every tab is closed: point at the sidebar and the shortcuts that open something. */
 function EmptyPane() {
   const openRoot = useStore((s) => s.openFolderTab);
+  const createNote = useStore((s) => s.createNote);
+  // A loose-file window has no folder to show an overview of; it can still
+  // start a note in the folder its file lives in.
+  const loose = useStore((s) => s.target?.kind === "file");
   const hints = [
     { label: "Open a note", command: "toggle-command-palette" },
     { label: "New note", command: "new-note" },
   ] as const;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center text-muted-foreground">
-      <p className="text-base">Open a note or folder from the sidebar</p>
+      <p className="text-base">{loose ? "Open a note or start a new one" : "Open a note or folder from the sidebar"}</p>
       <dl className="grid grid-cols-[auto_auto] gap-x-6 gap-y-1.5 text-sm">
         {hints.map((h) => {
           const binding = bindingFor(h.command);
@@ -151,8 +157,8 @@ function EmptyPane() {
           );
         })}
       </dl>
-      <button type="button" onClick={() => openRoot(null)} className="text-sm text-primary hover:underline">
-        Show folder overview
+      <button type="button" onClick={() => (loose ? void createNote() : openRoot(null))} className="text-sm text-primary hover:underline">
+        {loose ? "New note in this folder" : "Show folder overview"}
       </button>
     </div>
   );

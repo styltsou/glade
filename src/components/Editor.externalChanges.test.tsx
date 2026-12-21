@@ -102,7 +102,7 @@ describe("closing a file moved outside Glade", () => {
     expect(state.tabsState.groups).toHaveLength(1);
     expect(state.tabsState.groups[0].tabs).toEqual([]);
     expect(state.activeNote).toBeNull();
-    expect(host.textContent).toContain("Open a note or folder");
+    expect(host.textContent).toContain("Open a note");
     expect(host.textContent).not.toContain("Loading");
     expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(invoke).not.toHaveBeenCalledWith("write_note", expect.anything());

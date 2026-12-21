@@ -150,6 +150,9 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
 
     newTab: () => {
       set({ tabsState: T.newTab(get().tabsState), activeNote: null, currentFolder: null });
+      // A window showing one loose file has no folder overview to offer: a new
+      // tab starts a note beside that file.
+      if (get().target?.kind === "file") void get().createNote();
     },
     activateTab: (group, id) => apply(T.activateTab(get().tabsState, group, id)),
     closedTabs: [],

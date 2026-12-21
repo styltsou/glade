@@ -41,6 +41,27 @@ describe("note files", () => {
 		expect(useStore.getState().activeNote?.path).toBe("untitled.md");
 	});
 
+	it("makes a note beside a loose file at its absolute path", async () => {
+		useStore.setState({ target: { kind: "file", path: "/notes/sub/brigada.md" } });
+		await useStore.getState().createNote();
+		const s = useStore.getState();
+		expect(T.activeTab(s.tabsState).path).toBe("/notes/sub/untitled.md");
+		expect(s.activeNote?.path).toBe("/notes/sub/untitled.md");
+		expect(s.noteCache["/notes/sub/untitled.md"]).toBeDefined();
+	});
+
+	it("starts a note beside a loose file from a new tab", () => {
+		const createNote = vi.fn(async () => {});
+		useStore.setState({
+			target: { kind: "file", path: "/notes/sub/brigada.md" },
+			tabsState: T.initialTabs("/notes/sub/brigada.md"),
+			createNote,
+		});
+		useStore.getState().newTab();
+		expect(createNote).toHaveBeenCalledOnce();
+		expect(T.activeTab(useStore.getState().tabsState).path).toBeNull();
+	});
+
 	it("carries open tabs and per-note state through a folder rename", async () => {
 		await useStore.getState().openNote("old/a.md");
 		useStore.setState({
