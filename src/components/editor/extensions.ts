@@ -12,7 +12,6 @@ import { all, createLowlight } from "lowlight";
 import { CustomCodeBlock } from "./CustomCodeBlock";
 import suggestion from "./noteLinking";
 import { SlashCommands } from "./SlashCommands";
-import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
@@ -20,6 +19,7 @@ import { MermaidBlock } from "./extensions/MermaidBlock";
 import { LinkBehavior } from "./extensions/LinkBehavior";
 import { PaneNote } from "./extensions/PaneNote";
 import { NoteTableView } from "./tables/tableView";
+import { NoteTable } from "./tables/tableExtension";
 import { TableActiveCell } from "./tables/tableActiveCell";
 import { LocalImage } from "./extensions/LocalImage";
 import { isAllowedLinkHref } from "@/lib/links";
@@ -29,14 +29,13 @@ import { AutoLink } from "./extensions/AutoLink";
 import { linkMarkdown } from "./extensions/linkMarkdown";
 import { SoftBreaks } from "./extensions/SoftBreaks";
 import { ListMarkers } from "./extensions/ListMarkers";
-import { tableMarkdown } from "./tables/tableMarkdown";
 
 const lowlight = createLowlight(all);
 
 export const extensions = [
   // Column resizing is on (as in the mnemee editor); its plugin installs our
   // scrolling node view. Widths live for the session: markdown can't store them.
-  Table.extend({ addStorage: () => ({ markdown: tableMarkdown }) }).configure({
+  NoteTable.configure({
     resizable: true,
     View: NoteTableView as never,
   }),

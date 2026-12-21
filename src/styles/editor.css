@@ -409,17 +409,37 @@
 /* ── Tables ─────────────────────────────────────────────────────────────────
    Node view: .note-table-scroller > .tableWrapper > table. The wrapper also
    hosts the add / move controls, so it reserves room for them. */
+
+/* The note's column is the measuring stick for breaking a table out of it. */
+.note-scroll {
+  container-type: inline-size;
+}
+
+/* The scroller spans the whole pane, so a wide table can use the room the
+   centered note column leaves empty. The table keeps the note's width until
+   its content needs more; margin auto centers it while it fits and resolves
+   to 0 once it doesn't, so a table wider than the pane starts at the left
+   edge instead of having its first columns out of reach. */
 .tiptap-editor .note-table-scroller {
   margin: 0.75rem 0;
-  max-width: 100%;
-  overflow-x: auto;
+  margin-left: calc((100% - 100cqw) / 2);
+  width: 100cqw;
+  /* A tall table gets its own viewport, which is what lets the header stick. */
+  max-height: 70vh;
+  overflow: auto;
 }
 
 .tiptap-editor .tableWrapper {
   position: relative;
   width: max-content;
-  min-width: 100%;
+  min-width: min(53.75rem, 100cqw);
+  margin-inline: auto;
   padding: 9px 20px 20px 9px;
+}
+
+/* Reading mode renders the wrapper from HTML, without controls to reserve room for. */
+.tiptap-editor .tableWrapper[data-static] {
+  padding: 0;
 }
 
 .tiptap-editor table {
@@ -447,6 +467,27 @@
 .tiptap-editor table th {
   font-weight: 600;
   color: hsl(var(--foreground));
+}
+
+/* Keep the header row and the first column in view while the table scrolls. */
+.tiptap-editor table tr:first-child > th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: hsl(var(--card));
+}
+
+.tiptap-editor table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: hsl(var(--background));
+  box-shadow: 1px 0 0 hsl(var(--border));
+}
+
+.tiptap-editor table tr:first-child > :first-child {
+  z-index: 4;
+  background: hsl(var(--card));
 }
 
 .tiptap-editor table td {
