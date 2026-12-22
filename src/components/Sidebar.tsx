@@ -106,6 +106,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
         )}
         <div
           data-sidebar-preview-zone
+          data-sidebar-preview-panel
           onPointerEnter={sidebarPreview.enter}
           onPointerLeave={leavePeek}
           aria-hidden={hidden}
