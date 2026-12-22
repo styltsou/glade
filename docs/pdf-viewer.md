@@ -11,11 +11,33 @@ notes open in Glade too. Open File and the command line also accept PDFs.
 
 The read-only viewer uses `@embedpdf/viewer-react` 3.6 (Apache-2.0). EmbedPDF
 provides page rendering, navigation, zoom, search, text selection and its own
-document-loading/password/error UI. Glade supplies local bytes and a loading,
+password/error UI. Glade supplies local bytes, the one loading state, and a
 read-error and retry state. Editing and the viewer's independent file opening
-and tabs are disabled. Files can still be renamed, moved, pinned or trashed
-through Glade; Markdown-only editing, properties, export and duplication actions
-are unavailable for PDFs.
+and tabs are disabled. Glade dresses the viewer's chrome with its own theme
+tokens, shares the page background with its tab strip (no divider under the
+toolbar), and opens documents at fit-width; the editing bars and floating pager
+are removed. The toolbar is Glade's own, laid out like the note header: the
+document's breadcrumb trail on the left, and all controls on the right
+(`ToolbarItem` slots render Glade-styled buttons with Lucide icons and Glade
+tooltips, driving the viewer's commands, while `useStageState` supplies the
+page numbers). The controls are page navigation with fit-width, and the pages
+toggle; the zoom widget is gone (wheel or fit-width zooms). The pages drawer is
+a Glade panel (`glade-thumbnails`) on the right, a card with a gutter, running
+the full height of the pane beside the toolbar, which narrows to make room
+exactly as the note view's contents and links panels do. Its header is a plain
+title: the toolbar toggle opens and closes it (with an active state), and it
+closes only after its slide-out (240ms in, 160ms out). Page previews mount only
+as they scroll near view. The outline is not a drawer: it reuses the note
+view's preview rail (the shared `SectionRail`), one dash per outline entry
+(shorter with depth), the current entry highlighted, with the same hover
+scaling, keyboard behavior and outline card on hover or focus, clickable to
+jump; because it draws over the page, it floats on a glass pill. Search is a
+classic find bar
+(Mod+F, opened by overriding the viewer's `search:find` command): search as
+you type, match count, previous/next, match case and whole word, Escape to
+close. Files can still be renamed, moved, pinned or trashed through Glade;
+Markdown-only editing, properties, export and duplication actions are
+unavailable for PDFs.
 
 ## Integration
 
@@ -23,28 +45,100 @@ are unavailable for PDFs.
   folder cards include both; note text, tags and graph indexing only read Markdown.
 - `read_pdf` reads bytes on a blocking worker and returns a binary IPC response.
   The viewer receives a `File`; no PDF upload or external viewer service is used.
+- Loading: one state from the lazy chunk through the document opening. The
+  `Suspense` fallback and the viewer's cover are the same `PdfLoading` (main
+  chunk), a blank page whose message fades in only after 400ms. `PdfViewer`
+  mounts the viewer before the bytes arrive (`src` null, so it starts up
+  during the read) and covers it until `viewer.watch` sees the active
+  document leave `loading` (ready, locked or failed: the viewer shows a
+  password prompt or error itself).
+- Engine: one module-level `localEngine()` from `@embedpdf/engine` (pinned to
+  the viewer's exact version so Vite bundles a single copy), passed as the
+  viewer's borrowed `engine` and warmed on first mount. The PDFium worker and
+  wasm boot once per app run, not once per open.
+- Document ids: a shared engine refuses a second open under an id that is
+  open or still closing (checked: `InvalidArg`), and the viewer would use the
+  file name. So `src` is the engine's own open input,
+  `{ kind: "bytes", id: "<name>#<n>", bytes }`, with a fresh id per open. The
+  element opens it as it is (`documentFromSrc`); the local door's `src` type
+  names only URLs, files and bytes, hence a cast. The viewer passes a byte
+  view, which the engine copies, so cached bytes stay usable.
+- Bytes cache (`lib/pdfCache.ts`): the last six PDFs' bytes, keyed by absolute
+  path and stamped with the tree timestamp and external change count. A
+  folder PDF with a matching stamp opens without `read_pdf`. A loose PDF (no
+  timestamp) is read again on mount and on window focus, and its bytes
+  replace the open document only when they differ, so focus no longer tears
+  the viewer down.
+- Place per tab: `PaneArea` passes the tab id, and `RememberPlace` (in the
+  header region) keeps the stage's view state (`getViewState()`: page, the
+  spot on it, zoom and the other stage settings) under `tab id:path` in
+  `lib/pdfCache.ts` (last 50, this app run only). It saves 150ms after the
+  camera settles and again before the viewer's DOM goes, and nothing before
+  the document is placed. On reopen it applies the saved state with
+  `applyViewState()` one frame after the stage has pages, so it wins over the
+  stage's first placement; the loading cover stays up until then (but not
+  over a locked or failed document), so the page appears where you left it.
+- Rendering uses `render.format: "bmp"`, the local engine's fast path (no PNG
+  encode or encoder-worker round trip per page and tile).
 - `PaneArea` loads `PdfViewer` on demand. Vite bundles the engine, workers and
   WebAssembly locally and preserves the library's lazy asset chunks.
+  `@embedpdf/react` is a direct dependency for the stage and search hooks the
+  toolbar and find bar use.
 - PDF opens clear `activeNote`, and PDF paths bypass note reads and prefetching.
   The Markdown write path still rejects PDFs.
 - Filesystem creation, changes, removal and paired renames refresh the tree and
   open PDF views. PDF reads ignore results from superseded requests.
 
-## Verification — 8 December 2026
+## Verification
 
-- Frontend suite: 89 test files, 903 tests passed.
-- Rust suite: 170 passed, 8 live-provider/performance tests intentionally ignored.
-- TypeScript and production frontend build passed.
+- 23 December 2026 (loading and engine): `PdfViewer.test.tsx` 12 passed,
+  covering the open input and its unique ids, the shared engine and `bmp`
+  render config, the single loading cover, cached reopen without a read, and
+  loose-file focus checks that keep unchanged bytes. TypeScript passed.
+  Later the same day, place per tab: `PdfViewer.place.test.tsx` (4, with a
+  fake stage: restore once pages exist, no restore without a save, save on
+  close and after scrolling settles, no save before placement) and a
+  `PdfViewer.test.tsx` case for the cover waiting on a saved place; 17 PDF
+  tests passed, TypeScript passed, full suite 974 of 978 with the failures
+  again load timeouts (`aiDisabled`, `ModelPicker`, `bubbleMenu`) that pass
+  alone. Not checked live: that `applyViewState` lands on the saved spot in
+  the real viewer, rather than the stage's first placement overriding it. A
+  production build emitted one engine wasm and worker, with engine code only
+  in the lazy `PdfViewer` chunk. Full frontend suite: 972–973 of 973 across
+  runs; the failures were 5-second timeouts in unrelated editor tests
+  (`bubbleMenu`, `blockText`), which pass alone. A bun script against the
+  engine confirmed a duplicate document id is refused. Not checked: the real
+  Tauri/WebKit app (time to first page, tab-switch return, that only one
+  loading state is visible).
+
+- 22 December 2026: frontend suite 92 test files, 956 tests. One full run
+  passed; later runs under load hit 5-second timeouts in unrelated editor and
+  assistant tests (`aiDisabled`, `bubbleMenu`, `ModelPicker`), which pass when
+  run alone. TypeScript and production frontend build passed. The Rust suite
+  was not rerun (last run 8 December: 170 passed, 8 live-provider/performance
+  tests intentionally ignored).
+- 8 December 2026: frontend suite 89 test files, 903 tests passed; Rust suite
+  170 passed, 8 live-provider/performance tests intentionally ignored;
+  TypeScript and production frontend build passed.
 
 Automated checks cover PDF-only folders, binary reads and renames, rejecting PDF
 paths in Markdown operations, watcher changes, PDF tabs and restoration, stale
-note/PDF reads, local PDF links, filename labels, read errors/retry, and file
-action shortcuts. The frontend build includes the local engine and worker assets.
+note/PDF reads, local PDF links, filename labels, read errors/retry, the
+reading-only toolbar configuration, and file action shortcuts. The frontend
+build includes the local engine and worker assets.
 
-A browser check used Glade's real file tree, tabs, pane area and PDF viewer with
-mocked filesystem IPC and a local multipage PDF. It verified rendered pages,
-zoom controls, page navigation and opening a Markdown note beside the PDF.
+Browser checks rendered the viewer with local PDFs: on 8 December inside
+Glade's real file tree, tabs and pane area with mocked filesystem IPC (rendered
+pages, zoom controls, page navigation, a Markdown note beside the PDF), and on
+22 December in light and dark mode through a temporary harness (Glade's own
+toolbar with Lucide icons: thumbnails toggle, page navigation and zoom; the
+thumbnails panel docked beside the pages; borderless chrome sharing the page
+background; fit-width opening; and the classic find bar opened with Mod+F,
+with a text PDF showing a highlighted match, its count and Escape closing).
 
-A packaged Tauri/WebKit desktop check has not been run. In-document PDF reading
-position and zoom are not persisted across tab switches; PDF content is not
+A packaged Tauri/WebKit desktop check has not been run. Switching tabs still
+unmounts the viewer (`PaneArea` renders only the active tab), so the document
+is opened again on return, now from cached bytes on a warm engine, and put
+back where the tab was. Reading position and zoom are kept per tab for the app
+run only, not across restarts; PDF content is not
 included in Glade's note full-text search or graph.

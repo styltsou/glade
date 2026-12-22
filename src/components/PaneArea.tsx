@@ -4,6 +4,7 @@ import { isPdfPath } from "@/lib/paths";
 import { activeTabOf } from "@/lib/tabs";
 import { HomeView } from "@/components/HomeView";
 import { EditorSkeleton } from "@/components/editor/EditorSkeleton";
+import { PdfLoading } from "@/components/PdfLoading";
 import { cn } from "@/lib/utils";
 import { ResizeGrip } from "@/components/ResizeGrip";
 import { SPLIT_GAP, pageCorner, paneBox, tabsStartFlush, useSidebarVisible } from "@/lib/surfaces";
@@ -105,8 +106,9 @@ export function PaneArea() {
                 <GraphView key={rootPath} root={rootPath} />
               </Suspense>
             ) : pane.path && isPdfPath(pane.path) ? (
-              <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">Loading PDF viewer…</div>}>
-                <PdfViewer key={`${rootPath}:${pane.path}`} path={pane.path} />
+              // The same loading state the viewer shows until its document opens.
+              <Suspense fallback={<PdfLoading />}>
+                <PdfViewer key={`${rootPath}:${pane.path}`} path={pane.path} tabId={pane.id} />
               </Suspense>
             ) : pane.path ? (
               <Suspense fallback={<EditorSkeleton path={pane.path} />}>

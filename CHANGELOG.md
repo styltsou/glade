@@ -22,3 +22,4 @@
 - The floating sidebar stays open while the pointer travels from the toggle to it, instead of closing in the gap.
 - Nested bullet markers vary with indentation depth. Tag lists show how many tags are hidden when space runs out.
 - Editing a title keeps accent marks visible, and saving a note keeps the editor in place.
+- PDFs open with a single loading state and open faster, especially the second time and when you switch back to one. Switching back to a PDF tab returns to the page and zoom you left. A loose PDF no longer reloads every time its window regains focus.

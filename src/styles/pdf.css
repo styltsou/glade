@@ -1,0 +1,117 @@
+/*
+ * PDF viewer (EmbedPDF) chrome, dressed in Glade's tokens.
+ *
+ * The viewer reads the `--epdf-*` variables from the page around it; mapping
+ * them to the semantic tokens makes PDFs follow every theme and light/dark
+ * mode instead of shipping their own blue and gray scale.
+ */
+.pdf-viewer {
+  --epdf-accent: hsl(var(--primary));
+  --epdf-background: hsl(var(--background));
+  /* The toolbar paints with surface: keep it the page's own background so it
+     reads as part of the tab strip, not a second header. */
+  --epdf-surface: hsl(var(--background));
+  --epdf-surface-raised: hsl(var(--popover));
+  --epdf-text: hsl(var(--foreground));
+  --epdf-text-muted: hsl(var(--muted-foreground));
+  --epdf-border: hsl(var(--border));
+  --epdf-hover: hsl(var(--accent));
+  --epdf-canvas: hsl(var(--background));
+  --epdf-page-background: #fff;
+  --epdf-page-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.06), 0 8px 24px -8px rgb(var(--shadow-rgb) / 0.12);
+  --epdf-tooltip: hsl(var(--foreground));
+  --epdf-tooltip-text: hsl(var(--background));
+  /* The viewer's md radius is this value; 6px matches Glade's buttons. */
+  --epdf-radius: 6px;
+  --epdf-font: var(--font-sans);
+  --epdf-scrollbar-thumb: hsl(var(--foreground) / 0.18);
+  --epdf-toolbar-surface: hsl(var(--background));
+  --epdf-toolbar-border: hsl(var(--border));
+  --epdf-toolbar-active: hsl(var(--accent));
+}
+
+[data-mode="dark"] .pdf-viewer {
+  --epdf-page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+/* The toolbar has the note view header's shape and side padding, with no
+   divider under it: 28px controls, 6px above and below. It narrows while the
+   drawer is open, as the note header does, sliding with the drawer. */
+.pdf-viewer embedpdf-viewer::part(toolbar-main) {
+  border-bottom-width: 0;
+  padding-block: 6px;
+  padding-inline: 12px 4px;
+  transition: padding-right 240ms var(--ease-drawer);
+}
+
+.pdf-viewer[data-thumbnails-open] embedpdf-viewer::part(toolbar-main) {
+  padding-right: 224px;
+}
+
+.pdf-viewer[data-thumbnails-closing] embedpdf-viewer::part(toolbar-main) {
+  padding-right: 4px;
+  transition-duration: 160ms;
+}
+
+/* The sidebar draws its own header, so the viewer's is hidden. */
+.pdf-viewer embedpdf-viewer::part(panel-header) {
+  display: none;
+}
+
+/* The sidebar is a card drawer with a gutter, like the links panel: the panel
+   itself is the gutter and the slide, the card is inside it. It runs the full
+   height of the pane beside the toolbar, which narrows to make room. */
+.pdf-viewer embedpdf-viewer::part(panel) {
+  --pdf-toolbar-height: 40px;
+  margin-top: calc(-1 * var(--pdf-toolbar-height));
+  height: calc(100% + var(--pdf-toolbar-height));
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  animation: pdf-sidebar-in 240ms var(--ease-drawer);
+}
+
+/* Closing slides back out before the panel unmounts. */
+.pdf-viewer[data-thumbnails-closing] embedpdf-viewer::part(panel) {
+  animation: pdf-sidebar-out 160ms var(--ease-ui) forwards;
+  pointer-events: none;
+}
+
+@keyframes pdf-sidebar-in {
+  from {
+    width: 0;
+    opacity: 0.4;
+  }
+}
+
+@keyframes pdf-sidebar-out {
+  to {
+    width: 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-viewer embedpdf-viewer::part(panel),
+  .pdf-viewer[data-thumbnails-closing] embedpdf-viewer::part(panel) {
+    animation: none;
+  }
+}
+
+/* One loading state for a PDF (PdfLoading): nothing for a quick open, the
+   message only once the wait is noticeable. */
+.pdf-loading-text {
+  animation: pdf-loading-in 200ms var(--ease-ui) 400ms both;
+}
+
+@keyframes pdf-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-loading-text {
+    animation: pdf-loading-in 1ms linear 400ms both;
+  }
+}

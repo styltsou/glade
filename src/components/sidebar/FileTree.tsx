@@ -287,7 +287,8 @@ export function FileTree() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-2 pl-4 py-2 shrink-0">
+      {/* Same 40px row as the breadcrumb toolbar beside it (and the title bar above), so the three line up. */}
+      <div className="flex h-10 items-center justify-between px-2 pl-4 shrink-0">
         <span className="text-[13px] font-medium text-muted-foreground">
           Notes
         </span>

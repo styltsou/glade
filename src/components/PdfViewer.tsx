@@ -1,20 +1,484 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { PDFViewer, type ViewerConfig } from "@embedpdf/viewer-react";
+import { localEngine, type LocalEngine } from "@embedpdf/engine";
+import { PageView } from "@embedpdf/react/page-view";
+import { useOutline, useOutlineState } from "@embedpdf/react/outline";
+import { RenderLayer } from "@embedpdf/react/render";
+import { usePageList } from "@embedpdf/react/runtime";
+import { useSearch, useSearchEvent, useSearchState } from "@embedpdf/react/search";
+import { useStage, useStageEvent, useStageState } from "@embedpdf/react/stage";
+import { PDFViewer, Panel, Region, ToolbarItem, useCommand, type ViewerConfig } from "@embedpdf/viewer-react";
+import { ChevronLeft, ChevronRight, LayoutGrid, MoveHorizontal, Search, CaseSensitive, ChevronDown, ChevronUp, WholeWord, X } from "lucide-react";
 import { useStore } from "@/store";
-import { baseName } from "@/lib/paths";
+import { baseName, dirName } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
+import { Tip } from "@/components/ui/tooltip";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { SectionRail } from "@/components/SectionRail";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { PdfLoading } from "@/components/PdfLoading";
+import { cachedPdf, pdfPlace, rememberPdf, rememberPdfPlace, sameBytes } from "@/lib/pdfCache";
+
+/**
+ * One PDFium engine (wasm in a worker) for every viewer, kept for the app's
+ * life. Each viewer borrows it, so opening a PDF, or coming back to one after
+ * a tab switch, doesn't spawn a worker and compile the wasm again. Created on
+ * first use; it allocates nothing until `warmup()` or the first open.
+ */
+let sharedEngine: LocalEngine | null = null;
+const pdfEngine = () => (sharedEngine ??= localEngine());
+
+/**
+ * What a viewer opens: the bytes as the engine's own open input, under an id
+ * no other open shares. The engine refuses a second document under an id
+ * already open (or still closing), and the viewer would otherwise use the
+ * file's name, so the same PDF in two panes, or a quick switch away and back,
+ * would fail on a shared engine. The viewer passes a byte view to the engine
+ * as a copy, so the cached bytes stay whole for the next open.
+ */
+type OpenBytes = { kind: "bytes"; id: string; bytes: Uint8Array };
+let opens = 0;
+
+type ViewerHandle = Parameters<NonNullable<ViewerConfig["onReady"]>>[0];
+
+const THUMBNAILS_PANEL = "glade-thumbnails";
+/** The width of a page thumbnail: the drawer's width less its padding. */
+const THUMB_WIDTH = 176;
+
+/** What the viewer's Mod+F command gets: this viewer instance's find bar opener. */
+type FindAppState = { openFind: () => void };
 
 const viewerConfig: ViewerConfig = {
   readOnly: true,
   features: { "documents.open": false, "documents.tabs": false, comments: false },
-  layout: (layout) => layout.tabs("never"),
+  // Mod+F opens our find bar instead of the library's search drawer.
+  commands: [{ id: "search:find", run: ({ appState }) => (appState as FindAppState | undefined)?.openFind() }],
+  plugins: {
+    // Open at fit-width, with a quiet gutter around the page; matches land
+    // where a browser's find bar puts them.
+    stage: { zoom: { mode: "fit-width" }, padding: 16, gap: 12 },
+    search: { reveal: { align: { y: 0.35 } } },
+    // Raw bitmaps: the local engine's fast path, with no PNG encode and no
+    // round trip through its encoder worker for every page and tile.
+    render: { format: "bmp" },
+  },
+  // The note viewer's layout: breadcrumbs on the left, controls on the right.
+  // Everything else (document menu, view menu, pan/pointer tools, comments,
+  // search, the floating pager, the zoom widget) is editing chrome this
+  // read-only viewer doesn't need; search is the find bar's, zoom is the
+  // scroll wheel's or fit-width's.
+  layout: (layout) =>
+    layout
+      .tabs("never")
+      .remove(
+        ["menu:document", "panel:thumbnails", "menu:view", "zoom", "tool:pan", "tool:pointer", "panel:comments", "panel:search"],
+        { from: "main" },
+      )
+      .add({ custom: "glade-breadcrumbs" }, { to: "main", section: "start" })
+      .add({ custom: "glade-controls" }, { to: "main", section: "end" })
+      // Our own thumbnails panel: a drawer beside the pages at every size, on
+      // the right like the notes view's contents and links panels.
+      .addPanel(THUMBNAILS_PANEL, { side: "end", present: "dock", width: 224, title: "Thumbnails" })
+      .removeBar("pager"),
 };
 
+/** A toolbar button in the app's action style, with our own icons. */
+function ToolButton({ label, onClick, disabled, active, children }: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={onClick}
+        className={cn(
+          "press flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4",
+          active && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+        )}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+}
+
+function ViewerBreadcrumbs({ path }: { path: string }) {
+  // dirName gives "/" for a file at the root; let Breadcrumbs use the open folder then.
+  const parent = dirName(path);
+  return <Breadcrumbs path={parent === "/" ? null : parent} file={path} />;
+}
+
+/** The toolbar's controls, right-aligned as in the note viewer: page
+ *  navigation, fit-width and the pages drawer toggle. */
+function ViewerControls({ onOpenChange, onClosing }: {
+  onOpenChange: (open: boolean) => void;
+  onClosing: () => void;
+}) {
+  const page = useStageState((s) => s.currentPageIndex + 1);
+  const count = useStageState((s) => s.pageCount);
+  const previous = useCommand("page:previous");
+  const next = useCommand("page:next");
+  const goTo = useCommand("page:go-to");
+  const fitWidth = useCommand("zoom:fit-width");
+  const sidebar = useCommand(`panel:${THUMBNAILS_PANEL}`);
+  const [closing, setClosing] = useState(false);
+  useLayoutEffect(() => onOpenChange(sidebar.active), [sidebar.active, onOpenChange]);
+
+  // Close after the slide-out, so the drawer doesn't vanish mid-gesture.
+  const toggleSidebar = () => {
+    if (!sidebar.active) {
+      void sidebar.run();
+      return;
+    }
+    if (closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      void sidebar.run();
+      return;
+    }
+    setClosing(true);
+    onClosing();
+    setTimeout(() => {
+      void sidebar.run();
+      setClosing(false);
+    }, 160);
+  };
+
+  return (
+    <div className="flex items-center gap-1">
+      {previous.visible && (
+        <>
+          <ToolButton label="Previous page" onClick={() => previous.run()} disabled={!previous.enabled}>
+            <ChevronLeft />
+          </ToolButton>
+          <button
+            type="button"
+            onClick={() => goTo.run()}
+            disabled={!goTo.enabled}
+            aria-label={`Page ${page} of ${count}. Go to page`}
+            className="press h-7 min-w-14 cursor-pointer rounded-md px-1.5 text-xs tabular-nums text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.07] hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          >
+            {page} / {count}
+          </button>
+          <ToolButton label="Next page" onClick={() => next.run()} disabled={!next.enabled}>
+            <ChevronRight />
+          </ToolButton>
+        </>
+      )}
+      <ToolButton label="Fit width" onClick={() => fitWidth.run()} disabled={!fitWidth.enabled}>
+        <MoveHorizontal />
+      </ToolButton>
+      <ToolButton label="Pages" active={sidebar.active} onClick={toggleSidebar}>
+        <LayoutGrid />
+      </ToolButton>
+    </div>
+  );
+}
+
+/** One page thumbnail; its page picture mounts once it scrolls near the list. */
+function PageThumb({ page, index, current, onPick }: {
+  page: ReturnType<typeof usePageList>[number];
+  index: number;
+  current: boolean;
+  onPick: () => void;
+}) {
+  const host = useRef<HTMLButtonElement>(null);
+  const [near, setNear] = useState(false);
+
+  useEffect(() => {
+    const element = host.current;
+    if (near || !element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setNear(true);
+      observer.disconnect();
+    }, { rootMargin: "300px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+
+  const turned = page.rotation % 180 !== 0;
+  const ratio = turned
+    ? `${page.size.height} / ${page.size.width}`
+    : `${page.size.width} / ${page.size.height}`;
+
+  return (
+    <button
+      ref={host}
+      type="button"
+      onClick={onPick}
+      aria-label={`Page ${index + 1}`}
+      aria-current={current ? "page" : undefined}
+      data-thumb={index}
+      className={cn(
+        "group flex w-fit shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-xl p-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
+        current ? "bg-primary/[0.15]" : "hover:bg-foreground/[0.06]",
+      )}
+    >
+      <span
+        className="block w-44 overflow-hidden rounded-md bg-white shadow-[0_1px_2px_rgb(0_0_0/0.08),0_1px_1px_rgb(0_0_0/0.04)]"
+        style={{ aspectRatio: ratio }}
+      >
+        {near && (
+          <PageView page={page.ref} width={THUMB_WIDTH}>
+            <RenderLayer thumbnail />
+          </PageView>
+        )}
+      </span>
+      <span className={cn("pb-0.5 text-[11px] leading-none tabular-nums", current ? "text-foreground" : "text-muted-foreground")}>
+        {index + 1}
+      </span>
+    </button>
+  );
+}
+
+/** Our pages drawer: a card in the app's panel style with a plain title
+ *  header (the toolbar toggle opens and closes it). */
+function Sidebar() {
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-sidebar shadow-sm">
+      <header className="flex h-9 shrink-0 items-center px-4">
+        <span className="text-[13px] font-medium tracking-[-0.005em] text-muted-foreground">Pages</span>
+      </header>
+      <PageList />
+    </div>
+  );
+}
+
+function PageList() {
+  const pages = usePageList();
+  const stage = useStage();
+  const current = useStageState((s) => s.currentPageIndex);
+  const list = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>(`[data-thumb="${current}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+
+  return (
+    <nav ref={list} aria-label="Page thumbnails" className="overlay-scroll flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
+      {pages.map((page, index) => (
+        <PageThumb
+          key={page.ref.objectNumber}
+          page={page}
+          index={index}
+          current={index === current}
+          onPick={() => stage.goToPage(index)}
+        />
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * The outline as a rail at the page edge, reusing the note view's preview rail
+ * (same marks, hover scale, outline card and keyboard behavior), floated on a
+ * glass pill because it draws over the page.
+ */
+function OutlineRail() {
+  const outline = useOutline();
+  const rows = useOutlineState((s) => s.rows);
+  const current = useOutlineState((s) => s.current);
+
+  useEffect(() => {
+    void outline.ensureLoaded().catch(() => {});
+  }, [outline]);
+
+  if (rows.length < 2) return null;
+
+  const sections = rows.map((row) => ({
+    id: `${row.item.ref.objectNumber}`,
+    label: row.item.title,
+    level: Math.min(row.depth + 1, 3),
+  }));
+  const activeId = current ? `${current.objectNumber}` : "";
+
+  return (
+    <SectionRail
+      glass
+      sections={sections}
+      activeId={activeId}
+      visibleIds={new Set(activeId ? [activeId] : [])}
+      onSelect={(index) => {
+        const row = rows[index];
+        if (row) outline.activate(row.item.ref);
+      }}
+      ariaLabel="Document outline"
+      outlineLabel="Document outline"
+      className="absolute top-[calc(50%+20px)] left-2 z-20 -translate-y-1/2"
+    />
+  );
+}
+
+type ViewState = ReturnType<ReturnType<typeof useStage>["getViewState"]>;
+
+/**
+ * Keeps this tab's place in the document across tab switches, which unmount
+ * the viewer: the view state (page, the spot on it, zoom) is saved as the
+ * reader moves and applied once the reopened document has pages. `onPlaced`
+ * tells the viewer it may lift its loading cover, so the restored page shows
+ * without a jump from page 1.
+ */
+export function RememberPlace({ placeKey, onPlaced }: { placeKey: string; onPlaced: () => void }) {
+  const stage = useStage();
+  const pages = useStageState((s) => s.pageCount);
+  const placed = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const save = useCallback(() => {
+    if (!placed.current) return;
+    try {
+      rememberPdfPlace(placeKey, stage.getViewState());
+    } catch {
+      // No document (closing, or not open yet): keep the last place saved.
+    }
+  }, [placeKey, stage]);
+
+  useEffect(() => {
+    if (placed.current || pages === 0) return;
+    const saved = pdfPlace<ViewState>(placeKey);
+    // After the stage's own first placement, so the saved place wins.
+    const frame = requestAnimationFrame(() => {
+      if (saved) {
+        try {
+          stage.applyViewState(saved);
+        } catch {
+          // A place the document no longer fits (it changed): start fresh.
+        }
+      }
+      placed.current = true;
+      onPlaced();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pages, placeKey, stage, onPlaced]);
+
+  // Wheel scrolling moves the camera without a motion to end, so saving
+  // follows the camera, settling first.
+  useStageEvent((s) => s.onCameraChanged, () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(save, 150);
+  });
+  // Before the viewer's DOM goes, while the stage still answers.
+  useLayoutEffect(() => () => {
+    clearTimeout(timer.current);
+    save();
+  }, [save]);
+
+  return null;
+}
+
+/**
+ * A classic find bar over the pages, opened with Mod+F: search as you type,
+ * match count, previous/next, match case and whole word, Escape to close.
+ */
+function FindBar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const search = useSearch();
+  const status = useSearchState((s) => s.status);
+  const hits = useSearchState((s) => s.hitCount);
+  const active = useSearchState((s) => s.activeHitIndex);
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+
+  useEffect(() => {
+    if (open) input.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => {
+      if (!query) search.clear();
+      else void search.search({ text: query, matchCase, wholeWord }).catch(() => {});
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [open, query, matchCase, wholeWord, search]);
+
+  // Like a browser's find bar: a finished search brings its first match into view.
+  useSearchEvent((s) => s.onCompleted, () => {
+    if (open && search.getHitCount() > 0) search.revealActiveHit();
+  });
+
+  const close = () => {
+    onClose();
+    search.clear();
+  };
+  const step = (direction: 1 | -1) => {
+    if (!hits) return;
+    if (direction > 0) search.nextHit();
+    else search.previousHit();
+  };
+
+  if (!open) return null;
+  const counter = !query
+    ? null
+    : hits > 0
+      ? `${active + 1} / ${hits}`
+      : status === "searching"
+        ? "…"
+        : "No results";
+
+  return (
+    <div
+      role="search"
+      aria-label="Find in document"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          close();
+        }
+      }}
+      className="absolute top-11 right-2 z-30 flex w-[22rem] max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-[var(--elev-md)]"
+    >
+      <Search aria-hidden className="ml-1 size-3.5 shrink-0 text-muted-foreground" />
+      <input
+        ref={input}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            step(event.shiftKey ? -1 : 1);
+          }
+        }}
+        placeholder="Find in document"
+        aria-label="Find in document"
+        className="h-6 w-40 min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+      />
+      <span className={cn("min-w-14 shrink-0 text-center text-xs tabular-nums text-muted-foreground", status === "error" && "text-destructive")}>
+        {counter}
+      </span>
+      <ToolButton label="Previous match" onClick={() => step(-1)} disabled={!hits}>
+        <ChevronUp />
+      </ToolButton>
+      <ToolButton label="Next match" onClick={() => step(1)} disabled={!hits}>
+        <ChevronDown />
+      </ToolButton>
+      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+      <ToolButton label="Match case" active={matchCase} onClick={() => setMatchCase((value) => !value)}>
+        <CaseSensitive />
+      </ToolButton>
+      <ToolButton label="Whole word" active={wholeWord} onClick={() => setWholeWord((value) => !value)}>
+        <WholeWord />
+      </ToolButton>
+      <ToolButton label="Close" onClick={close}>
+        <X />
+      </ToolButton>
+    </div>
+  );
+}
+
 /** EmbedPDF owns rendering, navigation, zoom, search and text selection. */
-export function PdfViewer({ path }: { path: string }) {
+/** `tabId` names the tab showing the PDF, whose place in it is kept across switches. */
+export function PdfViewer({ path, tabId = "" }: { path: string; tabId?: string }) {
   const mode = useStore((s) => s.resolvedMode);
   const target = useStore((s) => s.target);
   const entries = useStore((s) => s.entries);
@@ -22,30 +486,94 @@ export function PdfViewer({ path }: { path: string }) {
   const externalPath = isAbsolutePath(path) ? path : `${target?.path ?? ""}/${path}`;
   const revision = useStore((s) => s.externalChanges[externalPath]?.seq ?? 0);
   const modified = findEntryByPath(entries, path)?.modified ?? null;
-  const [file, setFile] = useState<File | null>(null);
+  const stamp = `${modified ?? ""}:${revision}`;
+  const [bytes, setBytes] = useState<Uint8Array | null>(() => cachedPdf(externalPath, stamp));
+  const shown = useRef({ key: externalPath, bytes });
   const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [reload, setReload] = useState(0);
+  // Glade's loading state covers the viewer until its document has opened (or
+  // locked, or failed, which the viewer shows itself), so there is one.
+  const [openStatus, setOpenStatus] = useState("loading");
+  const placeKey = `${tabId}:${externalPath}`;
+  // With a place to return to, the cover also waits until it is applied.
+  const [placed, setPlaced] = useState(() => pdfPlace(placeKey) === null);
+  const markPlaced = useCallback(() => setPlaced(true), []);
+  const stopWatching = useRef<(() => void) | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [thumbnailsOpen, setThumbnailsOpen] = useState(false);
+  const [thumbnailsClosing, setThumbnailsClosing] = useState(false);
+  useEffect(() => {
+    if (!thumbnailsOpen) setThumbnailsClosing(false);
+  }, [thumbnailsOpen]);
+  // Per viewer instance, so Mod+F in one split pane doesn't open find in another.
+  const findAppState = useMemo<FindAppState>(() => ({ openFind: () => setFindOpen(true) }), []);
+
+  useEffect(() => pdfEngine().warmup(), []);
 
   useEffect(() => {
     let current = true;
-    setFile(null);
-    setError(null);
+    const known = cachedPdf(externalPath, stamp);
+    const show = (next: Uint8Array | null) => {
+      shown.current = { key: externalPath, bytes: next };
+      setBytes(next);
+    };
+    if (shown.current.key !== externalPath) show(known);
+    else if (known && known !== shown.current.bytes) show(known);
+    // A folder file's timestamp says when it changed. A loose file has none,
+    // so it is read again, and its bytes replace what's open only if they differ.
+    if (known && modified !== null) return;
     invoke<ArrayBuffer>("read_pdf", { path }).then(
-      (bytes) => {
-        if (current) setFile(new File([bytes], baseName(path), { type: "application/pdf" }));
+      (buffer) => {
+        if (!current) return;
+        const next = new Uint8Array(buffer);
+        const open = shown.current.key === externalPath ? shown.current.bytes : null;
+        // An unchanged file keeps the open document: no reopen, no flash.
+        const kept = open && sameBytes(open, next) ? open : next;
+        rememberPdf(externalPath, stamp, kept);
+        setError(null);
+        if (kept !== open) show(kept);
       },
       (reason) => {
-        if (current) setError(String(reason));
+        if (!current) return;
+        setOpenStatus("loading");
+        setError(String(reason));
       },
     );
     return () => { current = false; };
-  }, [path, modified, revision, retry]);
+  }, [path, externalPath, stamp, modified, reload]);
+
+  const src = useMemo<OpenBytes | null>(
+    () => (bytes ? { kind: "bytes", id: `${baseName(path)}#${++opens}`, bytes } : null),
+    [bytes, path],
+  );
+
+  // Watches only until the first document opens; the viewer's own teardown
+  // drops the watch if it unmounts first.
+  const watchOpening = useCallback((viewer: ViewerHandle) => {
+    stopWatching.current?.();
+    stopWatching.current = null;
+    let done = false;
+    const stop = viewer.watch(
+      () => viewer.documents.getActive()?.status ?? "loading",
+      (status) => {
+        if (status === "loading") return;
+        done = true;
+        setOpenStatus(status);
+        stopWatching.current?.();
+        stopWatching.current = null;
+      },
+      { immediate: true },
+    );
+    // With `immediate`, a document already open has stopped it before `stop` existed.
+    if (done) stop();
+    else stopWatching.current = stop;
+  }, []);
 
   useEffect(() => {
     // Folder polling refreshes entry timestamps; a loose PDF has no tree entry.
     if (!pollExternal || target?.kind !== "file") return;
     const refresh = () => {
-      if (document.visibilityState !== "hidden") setRetry((value) => value + 1);
+      if (document.visibilityState !== "hidden") setReload((value) => value + 1);
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -56,17 +584,42 @@ export function PdfViewer({ path }: { path: string }) {
   }, [pollExternal, target?.kind]);
 
   return (
-    <section aria-label={`PDF viewer: ${baseName(path)}`} className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={`PDF viewer: ${baseName(path)}`} data-thumbnails-open={thumbnailsOpen ? "" : undefined} data-thumbnails-closing={thumbnailsClosing ? "" : undefined} className="pdf-viewer relative flex min-h-0 flex-1 flex-col">
       {error ? (
         <div role="alert" className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
           <p className="text-sm font-medium">Couldn’t open {baseName(path)}</p>
           <p className="break-words text-xs text-muted-foreground">{error}</p>
-          <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+          <Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Try again</Button>
         </div>
-      ) : file ? (
-        <PDFViewer {...viewerConfig} src={file} theme={mode} style={{ flex: 1, minHeight: 0 }} />
       ) : (
-        <p role="status" className="m-auto text-sm text-muted-foreground">Loading PDF…</p>
+        <>
+          {/* Mounted before the bytes arrive, so the viewer starts up while the
+              file is read; it opens the document when `src` comes. */}
+          <PDFViewer
+            {...viewerConfig}
+            engine={pdfEngine()}
+            onReady={watchOpening}
+            appState={findAppState}
+            // The engine's open input under our own id (see OpenBytes): the
+            // element opens it as it is, though the local door's type names
+            // only URLs, files and bytes.
+            src={src as unknown as ViewerConfig["src"]}
+            theme={mode}
+            style={{ flex: 1, minHeight: 0 }}
+          >
+            <Region name="header">
+              <RememberPlace placeKey={placeKey} onPlaced={markPlaced} />
+              <FindBar open={findOpen} onClose={() => setFindOpen(false)} />
+              <OutlineRail />
+            </Region>
+            <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
+            <ToolbarItem id="glade-breadcrumbs"><ViewerBreadcrumbs path={path} /></ToolbarItem>
+            <ToolbarItem id="glade-controls">
+              <ViewerControls onOpenChange={setThumbnailsOpen} onClosing={() => setThumbnailsClosing(true)} />
+            </ToolbarItem>
+          </PDFViewer>
+          {(openStatus === "loading" || (openStatus === "ready" && !placed)) && <PdfLoading className="absolute inset-0 z-40" />}
+        </>
       )}
     </section>
   );

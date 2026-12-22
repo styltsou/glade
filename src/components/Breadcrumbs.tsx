@@ -12,7 +12,7 @@ import { HoverCard } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, dirName, pathSegments } from "@/lib/paths";
+import { baseName, dirName, isPdfPath, pathSegments } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -130,7 +130,7 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
           <Pencil /> Rename file
           <DropdownMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        {!loose && (
+        {!loose && !isPdfPath(file) && (
           <DropdownMenuItem onSelect={() => duplicateNote(file)}>
             <Copy /> Duplicate
           </DropdownMenuItem>
