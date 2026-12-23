@@ -34,6 +34,32 @@
   --epdf-page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.6);
 }
 
+/* Selected text and its grips. In light mode the tint is the notes' own
+   (primary at 25%). The page stays white in dark mode, where a theme's primary
+   is light (near-white in the default theme) and its tint would vanish on the
+   page, so there the primary is darkened first: the theme's hue, in a shade
+   that shows on white. */
+.pdf-viewer {
+  --epdf-text-selection: hsl(var(--primary) / 25%);
+  --epdf-text-selection-handle: hsl(var(--primary));
+}
+
+[data-mode="dark"] .pdf-viewer {
+  --pdf-on-page-accent: color-mix(in oklab, hsl(var(--primary)) 55%, black);
+  --epdf-text-selection: color-mix(in srgb, var(--pdf-on-page-accent) 35%, transparent);
+  --epdf-text-selection-handle: var(--pdf-on-page-accent);
+}
+
+/* Glade's selection bubble fades in where it settles (it is placed with a
+   transform, so only opacity moves). */
+.pdf-selection-bubble {
+  animation: pdf-bubble-in 120ms var(--ease-ui);
+}
+
+@keyframes pdf-bubble-in {
+  from { opacity: 0; }
+}
+
 /* The toolbar has the note view header's shape and side padding, with no
    divider under it: 28px controls, 6px above and below. It narrows while the
    drawer is open, as the note header does, sliding with the drawer. */

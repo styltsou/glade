@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { localEngine, type LocalEngine } from "@embedpdf/engine";
 import { PageView } from "@embedpdf/react/page-view";
 import { useOutline, useOutlineState } from "@embedpdf/react/outline";
 import { RenderLayer } from "@embedpdf/react/render";
 import { usePageList } from "@embedpdf/react/runtime";
 import { useSearch, useSearchEvent, useSearchState } from "@embedpdf/react/search";
+import { HANDLE_HEAD, useSelection, useSelectionEvent, useSelectionState } from "@embedpdf/react/selection";
 import { useStage, useStageEvent, useStageState } from "@embedpdf/react/stage";
 import { PDFViewer, Panel, Region, ToolbarItem, useCommand, type ViewerConfig } from "@embedpdf/viewer-react";
-import { ChevronLeft, ChevronRight, GalleryVerticalEnd, Search, CaseSensitive, ChevronDown, ChevronUp, SquarePaddingHorizontal, WholeWord, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, GalleryVerticalEnd, Search, CaseSensitive, ChevronDown, ChevronUp, SquarePaddingHorizontal, TextSearch, WholeWord, X } from "lucide-react";
 import { useStore } from "@/store";
 import { baseName, dirName } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
@@ -50,6 +52,12 @@ const THUMB_WIDTH = 176;
 /** What the viewer's Mod+F command gets: this viewer instance's find bar opener. */
 type FindAppState = { openFind: () => void };
 
+/** Px between the selected text and its bubble: the note bubble's 8, past the
+ *  knob a selection grip has beyond the first and last lines. */
+const BUBBLE_GAP = HANDLE_HEAD + 8;
+/** The least room kept between the bubble and the view's edges. */
+const BUBBLE_EDGE = 8;
+
 const viewerConfig: ViewerConfig = {
   readOnly: true,
   features: { "documents.open": false, "documents.tabs": false, comments: false },
@@ -81,7 +89,9 @@ const viewerConfig: ViewerConfig = {
       // Our own thumbnails panel: a drawer beside the pages at every size, on
       // the right like the notes view's contents and links panels.
       .addPanel(THUMBNAILS_PANEL, { side: "end", present: "dock", width: 224, title: "Thumbnails" })
-      .removeBar("pager"),
+      .removeBar("pager")
+      // Our own selection bubble (SelectionBubble) replaces the library's.
+      .removeBar("selection"),
 };
 
 /** A toolbar button in the app's action style, with our own icons. */
@@ -378,6 +388,99 @@ function ArrowScroll({ viewer }: { viewer: RefObject<HTMLElement | null> }) {
   return null;
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Where the selection bubble goes, in the stage viewport's coordinates: above
+ * the selected text, centered on it, like the note bubble; below when there's
+ * no room above; kept inside the view. Null when the text is out of view.
+ */
+export function bubblePlace(text: Box, bubble: { width: number; height: number }, view: { width: number; height: number }) {
+  if (text.y + text.height < 0 || text.y > view.height || text.x + text.width < 0 || text.x > view.width) return null;
+  const clamp = (value: number, max: number) => Math.max(BUBBLE_EDGE, Math.min(value, max - BUBBLE_EDGE));
+  let top = text.y - BUBBLE_GAP - bubble.height;
+  if (top < BUBBLE_EDGE) top = text.y + text.height + BUBBLE_GAP;
+  return {
+    left: clamp(text.x + text.width / 2 - bubble.width / 2, view.width - bubble.width),
+    top: clamp(top, view.height - bubble.height),
+  };
+}
+
+/** Selected text as a find query: one line, as a browser's find bar takes it. */
+export const findQueryOf = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** A labelled action in the selection bubble, in the note bubble's style. */
+function BubbleAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-sm font-medium outline-none transition-colors select-none hover:bg-foreground/[0.06] active:bg-foreground/[0.09] focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+    >
+      {children}
+      {label}
+    </button>
+  );
+}
+
+/**
+ * Glade's bubble over selected text, in place of the library's: the note
+ * bubble's glass card with labelled actions, Copy and Find. It shows once the
+ * selection settles (not mid-drag) and follows the text as the view scrolls
+ * and zooms, hiding while the text is out of view.
+ */
+function SelectionBubble({ viewer, onFind }: { viewer: RefObject<HTMLElement | null>; onFind: () => void }) {
+  const selection = useSelection();
+  const stage = useStage();
+  const settled = useSelectionState((s) => s.hasSelection && !s.isSelecting);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useStageEvent((s) => s.onCameraChanged, redraw);
+  useStageEvent((s) => s.onViewportChanged, redraw);
+  useSelectionEvent((s) => s.onChanged, redraw);
+  const card = useRef<HTMLDivElement>(null);
+
+  // Placed after each render, once the card has a size: the stage viewport
+  // starts below the viewer's toolbar, and the card is positioned in the pane.
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const anchor = selection.getAnchor();
+    const text = anchor && stage.pageRectToViewport(anchor.page, anchor.bounds);
+    const place = text && bubblePlace(text, { width: element.offsetWidth, height: element.offsetHeight }, stage.getViewportSize());
+    const toolbar = viewer.current?.shadowRoot?.querySelector<HTMLElement>('[part~="toolbar-main"]');
+    element.style.visibility = place ? "visible" : "hidden";
+    if (!place) return;
+    element.style.transform = `translate(${place.left}px, ${place.top + (toolbar?.offsetHeight ?? 0)}px)`;
+  });
+
+  if (!settled) return null;
+
+  const copy = async () => {
+    const range = selection.getRange();
+    const text = await selection.readText().catch(() => "");
+    if (!text) return;
+    await writeText(text).catch(() => navigator.clipboard?.writeText(text));
+    // As the library's copy does: done with this selection, unless it changed meanwhile.
+    const now = selection.getRange();
+    const same = (x: typeof now, y: typeof now) => !!x && !!y && x.start.page === y.start.page && x.start.index === y.start.index && x.end.page === y.end.page && x.end.index === y.end.index;
+    if (same(now, range)) selection.clear();
+  };
+
+  return (
+    <div
+      ref={card}
+      role="toolbar"
+      aria-label="Selected text"
+      // Hidden until placed, so it never flashes at the corner.
+      style={{ visibility: "hidden" }}
+      className="pdf-selection-bubble glass-bubble absolute top-0 left-0 z-50 flex items-center gap-0.5 rounded-md p-0.5 shadow-[var(--elev-pop)]"
+    >
+      <BubbleAction label="Copy" onClick={() => void copy()}><Copy /></BubbleAction>
+      <BubbleAction label="Find" onClick={onFind}><TextSearch /></BubbleAction>
+    </div>
+  );
+}
+
 /**
  * Keeps this tab's place in the document across tab switches, which unmount
  * the viewer: the view state (page, the spot on it, zoom) is saved as the
@@ -437,8 +540,11 @@ export function RememberPlace({ placeKey, onPlaced }: { placeKey: string; onPlac
  * A classic find bar over the pages, opened with Mod+F: search as you type,
  * match count, previous/next, match case and whole word, Escape to close.
  */
-function FindBar({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** `request` counts the times find was asked for, so asking again while it's
+ *  open takes the new selection. */
+function FindBar({ open, request, onClose }: { open: boolean; request: number; onClose: () => void }) {
   const search = useSearch();
+  const selection = useSelection();
   const status = useSearchState((s) => s.status);
   const hits = useSearchState((s) => s.hitCount);
   const active = useSearchState((s) => s.activeHitIndex);
@@ -447,9 +553,22 @@ function FindBar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
 
+  // Like a browser's find bar, it opens on the selected text, if any, which
+  // it then replaces (the matches show instead).
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
+    if (!open) return;
+    input.current?.focus();
+    if (!selection.hasSelection()) return;
+    let current = true;
+    selection.readText().then((text) => {
+      const query = findQueryOf(text);
+      if (!current || !query) return;
+      setQuery(query);
+      selection.clear();
+      requestAnimationFrame(() => input.current?.select());
+    }, () => {});
+    return () => { current = false; };
+  }, [open, request, selection]);
 
   useEffect(() => {
     if (!open) return;
@@ -559,13 +678,18 @@ export function PdfViewer({ path, tabId = "", focused = true }: { path: string; 
   const markPlaced = useCallback(() => setPlaced(true), []);
   const stopWatching = useRef<(() => void) | null>(null);
   const [findOpen, setFindOpen] = useState(false);
+  const [findRequest, setFindRequest] = useState(0);
   const [thumbnailsOpen, setThumbnailsOpen] = useState(false);
   const [thumbnailsClosing, setThumbnailsClosing] = useState(false);
   useEffect(() => {
     if (!thumbnailsOpen) setThumbnailsClosing(false);
   }, [thumbnailsOpen]);
   // Per viewer instance, so Mod+F in one split pane doesn't open find in another.
-  const findAppState = useMemo<FindAppState>(() => ({ openFind: () => setFindOpen(true) }), []);
+  const openFind = useCallback(() => {
+    setFindOpen(true);
+    setFindRequest((n) => n + 1);
+  }, []);
+  const findAppState = useMemo<FindAppState>(() => ({ openFind }), [openFind]);
   const viewerElement = useRef<HTMLElement | null>(null);
   const keepViewerElement = useCallback((element: HTMLElement | null) => { viewerElement.current = element; }, []);
   const focusedRef = useRef(focused);
@@ -680,9 +804,10 @@ export function PdfViewer({ path, tabId = "", focused = true }: { path: string; 
           >
             <Region name="header">
               <RememberPlace placeKey={placeKey} onPlaced={markPlaced} />
-              <FindBar open={findOpen} onClose={() => setFindOpen(false)} />
+              <FindBar open={findOpen} request={findRequest} onClose={() => setFindOpen(false)} />
               <OutlineRail />
               <ArrowScroll viewer={viewerElement} />
+              <SelectionBubble viewer={viewerElement} onFind={openFind} />
             </Region>
             <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
             <ToolbarItem id="glade-breadcrumbs"><ViewerBreadcrumbs path={path} /></ToolbarItem>

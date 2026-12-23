@@ -52,7 +52,19 @@ high-contrast page (even in dark mode) showed too much through the glass. Search
 classic find bar
 (Mod+F, opened by overriding the viewer's `search:find` command): search as
 you type, match count, previous/next, match case and whole word, Escape to
-close. Keys: Left/Right move a page and Home/End go to the first or last (the
+close. Like a browser's, it opens on the selected text, if any (on one line),
+which it then clears so the matches show. Selected text gets Glade's own
+bubble in place of the library's (whose bar is removed from the layout): the
+note bubble's glass card and shadow with two labelled actions, Copy (through
+Glade's clipboard plugin, then clearing the selection, as the library's copy
+does) and Find (the find bar on that text). It shows once the selection
+settles, centered above the text and below it without room, 20px away so it
+clears the knob the selection grips have past the first and last lines, kept
+8px inside the view, and it follows the text as the view scrolls or zooms,
+hiding while the text is out of view. The grips stay. Selected text is tinted
+like a note's (primary at 25%); in dark mode, where a theme's primary is light
+and the page stays white, the tint and grips use the primary darkened (mixed
+55% with black) so they show on the page. Keys: Left/Right move a page and Home/End go to the first or last (the
 viewer's own commands); Up/Down scroll a 40px step, as in a browser, rather
 than jumping a page, since at fit-width a page is taller than the pane. The
 viewer's keys listen only while focus is inside it, so a PDF takes focus as
@@ -163,7 +175,12 @@ with a text PDF showing a highlighted match, its count and Escape closing).
 On 23 December a temporary harness opened a six-page PDF from a sidebar-style
 button: focus moved into the viewer once it opened, Right went to page 2 with
 no click on the PDF, and five Down presses scrolled a few lines (5 × 40px) without leaving page 2, which five Up
-presses undid.
+presses undid. The same day, in light and dark mode, selecting text showed the
+selection bubble above it, which followed the text on scroll; Find opened the
+find bar on the selected lines with the match found and the selection
+cleared; Copy sent the selected text to the clipboard plugin's `write_text`
+and cleared the selection; and in dark mode the selection tint and grips
+showed on the white page.
 
 A packaged Tauri/WebKit desktop check has not been run. Switching tabs still
 unmounts the viewer (`PaneArea` renders only the active tab), so the document

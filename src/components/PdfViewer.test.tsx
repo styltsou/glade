@@ -15,7 +15,7 @@ vi.mock("@embedpdf/viewer-react", () => ({
   Panel: () => null,
   useCommand: () => ({ visible: false }),
 }));
-import { PdfViewer, mayTakeFocus } from "./PdfViewer";
+import { PdfViewer, bubblePlace, findQueryOf, mayTakeFocus } from "./PdfViewer";
 import { useStore } from "@/store";
 import { clearPdfCache, rememberPdfPlace } from "@/lib/pdfCache";
 
@@ -78,6 +78,8 @@ it("opens at fit-width with only reading controls in the toolbar", async () => {
   expect(calls).toContainEqual(["add", { custom: "glade-controls" }, { to: "main", section: "end" }]);
   expect(calls).toContainEqual(["addPanel", "glade-thumbnails", { side: "end", present: "dock", width: 224, title: "Thumbnails" }]);
   expect(calls).toContainEqual(["removeBar", "pager"]);
+  // Glade draws its own selection bubble.
+  expect(calls).toContainEqual(["removeBar", "selection"]);
 });
 
 it("shows a read error and lets the user retry", async () => {
@@ -254,4 +256,24 @@ it("hands over focus from clicked controls but not from fields, dialogs or a key
   visible.mockReturnValue(false);
   expect(mayTakeFocus(tab)).toBe(true);
   box.remove();
+});
+
+it("puts the selection bubble above the text, below it without room, and keeps it in view", () => {
+  const view = { width: 800, height: 600 };
+  const bubble = { width: 140, height: 36 };
+  // Centered above, clear of the grip's knob (12px) plus the note bubble's 8px gap.
+  expect(bubblePlace({ x: 300, y: 300, width: 200, height: 20 }, bubble, view)).toEqual({ left: 330, top: 300 - 20 - 36 });
+  // No room above: below the text.
+  expect(bubblePlace({ x: 300, y: 30, width: 200, height: 20 }, bubble, view)).toEqual({ left: 330, top: 30 + 20 + 20 });
+  // Near an edge: held 8px inside the view.
+  expect(bubblePlace({ x: 0, y: 300, width: 40, height: 20 }, bubble, view)!.left).toBe(8);
+  expect(bubblePlace({ x: 780, y: 300, width: 40, height: 20 }, bubble, view)!.left).toBe(800 - 140 - 8);
+  // Text scrolled out of view: no bubble.
+  expect(bubblePlace({ x: 300, y: -60, width: 200, height: 20 }, bubble, view)).toBeNull();
+  expect(bubblePlace({ x: 300, y: 640, width: 200, height: 20 }, bubble, view)).toBeNull();
+});
+
+it("finds selected text as one line", () => {
+  expect(findQueryOf("  the quick\nbrown   fox\n")).toBe("the quick brown fox");
+  expect(findQueryOf(" \n ")).toBe("");
 });
