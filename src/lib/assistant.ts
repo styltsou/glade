@@ -21,6 +21,8 @@ export interface AssistantSnapshot {
   editable: boolean;
   raw: boolean;
   blocked: boolean;
+  /** Set for a PDF: it is sent as its path, with the page in view when its viewer is open. */
+  pdf?: { page?: number; pages?: number };
 }
 
 export interface AssistantEditor {
@@ -243,9 +245,11 @@ export function stopAssistant(id: string): Promise<void> {
 }
 
 /** Explicit content snapshots, never paths that the agent must open itself. */
-export function contextFor(snapshot: AssistantSnapshot): { note: string; path?: string; content: string; selectedPassage: string } {
+export function contextFor(snapshot: AssistantSnapshot): { note: string; path?: string; content?: string; selectedPassage: string; pdf?: true; page?: number; pageCount?: number } {
   // Paths let the agent name files and folders to rename; attached files have none in the notes folder.
   const path = snapshot.path.startsWith("attachment:") ? undefined : snapshot.path;
+  // A PDF carries no text: the agent reads it from its path with its own tools.
+  if (snapshot.pdf) return { note: snapshot.title, ...(path ? { path } : {}), pdf: true, ...(snapshot.pdf.page ? { page: snapshot.pdf.page, pageCount: snapshot.pdf.pages } : {}), selectedPassage: snapshot.selected };
   return { note: snapshot.title, ...(path ? { path } : {}), content: snapshot.content, selectedPassage: snapshot.selected };
 }
 

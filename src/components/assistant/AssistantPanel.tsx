@@ -4,7 +4,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { ComposerLimit, ComposerMention, composerQuery, composerReferences } from "./composerMentions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { ArrowUp, Check, ChevronDown, FileText, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileText, FileType, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth, type QueuedFollowup } from "@/store/assistant";
 import { useStore } from "@/store";
@@ -23,6 +23,9 @@ import { onNoteMove } from "@/lib/noteMoves";
 import { relocatePath } from "@/lib/fileChanges";
 import type { ChatReference } from "@/lib/assistantReferences";
 import { SingleFileNotice } from "@/components/assistant/SingleFileNotice";
+import { focusedPath } from "@/lib/tabs";
+import { isPdfPath } from "@/lib/paths";
+import { pdfSnapshot, pdfTitle } from "@/lib/pdfContext";
 
 const STARTERS = [
   { text: "Summarize this note", icon: TextAlignStart },
@@ -37,6 +40,11 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const chat = useAssistant((s) => s.chats[scope]);
   const run = useAssistant((s) => s.runs[scope]);
   const activeNote = useStore((s) => s.activeNote);
+  // A focused PDF is the current item, as a focused note is.
+  const activePdf = useStore((s) => { const path = focusedPath(s.tabsState); return !s.activeNote && path && isPdfPath(path) ? path : null; });
+  const current = activeNote
+    ? { path: activeNote.path, title: activeNote.title || activeNote.path, pdf: false }
+    : activePdf ? { path: activePdf, title: pdfTitle(activePdf), pdf: true } : null;
   const singleFile = useStore((s) => s.target?.kind === "file");
   const entries = useStore((s) => s.entries);
   const noteCache = useStore((s) => s.noteCache);
@@ -221,8 +229,9 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     setError("");
     try {
       const context: AssistantSnapshot[] = [];
-      const current = currentAssistantEditor()?.snapshot();
-      if (includeNote && current) context.push(current);
+      const currentNote = currentAssistantEditor()?.snapshot();
+      if (includeNote && currentNote) context.push(currentNote);
+      else if (includeNote && activePdf) context.push(await pdfSnapshot(scope, activePdf));
       const labels = context.map((n) => n.title);
       const references: ChatReference[] = context.map((n) => ({ path: n.path, title: n.title }));
       // Notes reached through a folder are titled by their path so the agent sees where they sit.
@@ -236,12 +245,13 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         seenReferences.add(path);
         references.push({ path, title: titleOf(path), folder: target?.isDir });
         if (!target?.isDir) { queued.set(path, undefined); labels.push(titleOf(path)); continue; }
-        const notes = notesInFolder(targets, path);
+        const notes = notesInFolder(targets, path).filter((note) => !isPdfPath(note.path));
         if (notes.length > MAX_FOLDER_NOTES) throw new Error(`“${target.name}” has ${notes.length} notes. Mention up to ${MAX_FOLDER_NOTES} at once: pick a subfolder or specific notes.`);
         for (const note of notes) if (!queued.has(note.path)) queued.set(note.path, note.path.replace(/\.md$/, ""));
         labels.push(`${target.name}/`);
       }
       const additional = await Promise.all([...queued].filter(([path]) => !context.some((n) => n.path === path)).map(async ([path, title]) => {
+        if (isPdfPath(path)) return pdfSnapshot(scope, path, title ?? titleOf(path));
         const mounted = assistantEditorFor(path)?.snapshot();
         if (mounted) return title ? { ...mounted, title } : mounted;
         const note = await invoke<NoteData>("read_note", { path });
@@ -298,7 +308,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 const label = reference && !reference.external ? titleOf(reference.path) : title.replace(/\/$/, "");
                 const gone = !!reference && !reference.external && !lookup(reference.path).exists;
                 return <span key={i} className="assistant-user-context-item">
-                  {folder ? <Folder className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}
+                  {folder ? <Folder className="size-3 shrink-0" /> : reference && !reference.external && isPdfPath(reference.path) ? <FileType className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}
                   {gone
                     ? <span className="assistant-ref-missing truncate" title={`${folder ? "This folder" : "This note"} is no longer in the folder`}>{reference.title || label}</span>
                     : reference && !reference.external
@@ -320,7 +330,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         </div>
       </div>
       {!messages?.length && <div className="assistant-starters" aria-label="Example prompts">
-        {STARTERS.map(({ text, icon: Icon }) => <button key={text} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>)}
+        {STARTERS.map(({ text: starter, icon: Icon }) => { const text = current?.pdf && includeNote ? starter.replace("this note", "this PDF") : starter; return <button key={starter} type="button" className="assistant-starter" onClick={() => void send(text)}><Icon className="assistant-starter-icon" aria-hidden />{text}</button>; })}
       </div>}
       <SingleFileNotice visible={singleFile} />
       {!!chat?.queue?.length && <QueuedMessages key={chat.id} scope={scope} items={chat.queue} paused={!!chat.queuePaused || !run} running={!!run} canResume={!settingOption && !restoreError && !!status?.available} />}
@@ -340,7 +350,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             <div className="assistant-mention-heading">{match?.query ? "Notes and folders" : "Recent"}</div>
             <div id="assistant-note-options" role="listbox" aria-label="Mention a note or folder" className="assistant-mention-list">
               {candidates.length ? candidates.map((target, index) => <button id={`assistant-note-${index}`} key={target.path} type="button" role="option" aria-selected={selectedMention === index} className="assistant-note-option" onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setSelectedMention(index)} onClick={() => attachMention(target)}>
-                {target.isDir ? <Folder className="assistant-note-option-icon" /> : <FileText className="assistant-note-option-icon" />}
+                {target.isDir ? <Folder className="assistant-note-option-icon" /> : isPdfPath(target.path) ? <FileType className="assistant-note-option-icon" /> : <FileText className="assistant-note-option-icon" />}
                 <span className="assistant-note-option-title">{target.isDir ? target.name : titleOf(target.path)}</span>
                 {target.parent && <span className="assistant-note-option-path">{target.parent}</span>}
               </button>) : <p className="assistant-mention-empty">No matching notes or folders</p>}
@@ -349,13 +359,13 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         </AnimatePresence>
         <div className="assistant-composer">
         <div className="flex flex-wrap gap-1 empty:hidden px-3 pt-3">
-          {activeNote && includeNote && <span className="assistant-context-pill max-w-full"><FileText className="size-3 shrink-0" /><span className="truncate">{activeNote.title || activeNote.path}</span><button type="button" aria-label={`Remove ${activeNote.title || activeNote.path} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
+          {current && includeNote && <span className="assistant-context-pill max-w-full">{current.pdf ? <FileType className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span className="truncate">{current.title}</span><button type="button" aria-label={`Remove ${current.title} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
           {files.map((file, index) => <span key={`${index}:${file.name}`} className="assistant-context-pill"><Paperclip className="size-3 shrink-0" /><span>{file.name}</span><button type="button" aria-label={`Remove ${file.name}`} className="assistant-pill-x" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button></span>)}
         </div>
           <EditorContent editor={composer} />
           <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
             <Tip label="Attach files"><button type="button" className="assistant-icon" aria-label="Attach files" onClick={() => void attachFiles()}><Paperclip className="size-4" /></button></Tip>
-            {activeNote && !includeNote && <Tip label="Add current note"><button type="button" className="assistant-icon" aria-label="Add current note" onClick={() => setIncludeNote(true)}><FileText className="size-4" /></button></Tip>}
+            {current && !includeNote && <Tip label={current.pdf ? "Add current PDF" : "Add current note"}><button type="button" className="assistant-icon" aria-label={current.pdf ? "Add current PDF" : "Add current note"} onClick={() => setIncludeNote(true)}>{current.pdf ? <FileType className="size-4" /> : <FileText className="size-4" />}</button></Tip>}
             {status && agentModes && agentModes.available.length > 1 && (() => {
               const current = chosenMode ?? agentModes.current;
               const modes = agentModes.available.map((mode) => describeMode(status.agent, mode));

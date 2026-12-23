@@ -12,6 +12,7 @@ import { changedAnything, checkpointPaths, undoneCheckpointPaths, type Checkpoin
 import type { ApprovalKind } from "@/lib/assistantEdits";
 import { relocateChat, type ChatReference } from "@/lib/assistantReferences";
 import { movedScope, onNoteMove, type NoteMove } from "@/lib/noteMoves";
+import { isPdfPath } from "@/lib/paths";
 
 export type { AppliedEdit } from "@/lib/assistantChanges";
 export type { CheckpointSummary, TurnCheckpoint } from "@/lib/checkpoints";
@@ -170,12 +171,12 @@ const ROLE = "You are Glade's writing assistant, working in the user's Markdown 
 export function instructionsFor(target: { kind: string; path: string } | null): string {
   const work = target?.kind === "folder"
     ? `Your working directory is the user's notes folder. Search, read, and work within this open notes folder by default; only access files outside it when the user explicitly asks. An explicit request to read or change a named outside file is such a request; carry it out where your permissions allow, and request permission if needed. For questions about what the user has written, use your own tools to search the folder and read relevant notes, even when no notes are attached. Follow relevant links when useful, and identify the source notes in your answer. Do not say you cannot find the notes just because none were attached. Use your own tools to find, read and search notes there, and to make the changes the user asks for: edit notes, and create, rename, move or delete notes and folders. Glade summarizes changes inside the open folder and saves open notes before every message. Changes outside the folder are not covered by turn-wide Undo; make that clear if you change an outside file. The agent asks the user when its permissions require it. Keep notes as Markdown files, and do not create other files unless asked. Prefer your file tools (read, search, edit, write) to shell commands, and use the shell only when no file tool can do the job: the user sees your steps in plain words, and file tools describe themselves best.`
-    : `A single file is open, not a folder: ${target?.path ?? "the attached note"}. Its current text is attached. Use your own tools to find and read related notes when the user asks, where your permissions allow. You may change other files when requested and permitted; change only what the user requests. There is no folder checkpoint or turn-wide Undo in this window; do not claim otherwise.`;
+    : `A single file is open, not a folder: ${target?.path ?? "the attached note"}. ${target && isPdfPath(target.path) ? "It is a PDF; read it with your own tools." : "Its current text is attached."} Use your own tools to find and read related notes when the user asks, where your permissions allow. You may change other files when requested and permitted; change only what the user requests. There is no folder checkpoint or turn-wide Undo in this window; do not claim otherwise.`;
   return `${ROLE}
 
 ${work}
 
-The attached notes are the ones the user pointed you to, with any selected passage. Before changing files, say in one short sentence what you will do; afterwards, say briefly what you changed. If the request is only a question, answer it without changing anything.
+The attached notes are the ones the user pointed you to, with any selected passage. An attached PDF (\`pdf: true\`) comes without its text: read it from its path with your own tools, and if you cannot read PDFs directly, extract its text with a tool available to you. Its \`page\` is the page the user is looking at, and \`selectedPassage\` is text they selected in it. Before changing files, say in one short sentence what you will do; afterwards, say briefly what you changed. If the request is only a question, answer it without changing anything.
 
 `;
 }

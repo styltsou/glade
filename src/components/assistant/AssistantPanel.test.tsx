@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import AssistantPanel from "./AssistantPanel";
 import { composerReferences } from "./composerMentions";
 import { notifyNoteMove } from "@/lib/noteMoves";
+import { registerPdfReader } from "@/lib/pdfContext";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 vi.mock("@/components/SettingsDialog", () => ({ openAISettings: vi.fn() }));
@@ -140,6 +141,60 @@ it("keeps a note mention in the sentence and sends its context", async () => {
     await act(async () => { composer.commands.deleteRange({ from: 1, to: 2 }); });
     expect(composerReferences(composer)).toEqual([]);
   } finally {
+    await act(async () => root.unmount()); host.remove();
+    useAssistant.setState({ chats: {}, runs: {} }); useStore.setState({ target: null, entries: [] }); vi.unstubAllGlobals();
+  }
+});
+
+it("attaches the focused PDF like the current note, and sends mentioned PDFs as paths", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
+  if (!Range.prototype.getBoundingClientRect) Range.prototype.getBoundingClientRect = () => new DOMRect();
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    switch (command) {
+      case "assistant_status": return { agent: "codex", available: true, supported: true };
+      case "assistant_agents": return [{ id: "codex", installed: true, supported: true, auth: "signed-in" }];
+      case "assistant_warm": return true;
+      case "assistant_session_options": case "assistant_chats_list": return [];
+      default: return null;
+    }
+  });
+  const scope = "folder:/pdf-test";
+  useStore.setState({
+    target: { kind: "folder", path: "/pdf-test" },
+    entries: [
+      { path: "papers/Paper.pdf", name: "Paper.pdf", is_dir: false, children: [], modified: null },
+      { path: "papers/Survey.pdf", name: "Survey.pdf", is_dir: false, children: [], modified: null },
+    ] as never,
+    activeNote: null,
+  });
+  await useStore.getState().openNote("papers/Paper.pdf");
+  const unregister = registerPdfReader({ path: "papers/Paper.pdf", place: () => ({ page: 3, pages: 12 }), selected: async () => "Key sentence" });
+  useAssistant.setState({ chats: { [scope]: { id: "chat", messages: [{ id: "answer", role: "assistant", text: "Working", state: "incomplete" }] } }, runs: { [scope]: { id: "answer", conversation: "chat", activity: "Working…" } }, optionDefaults: {} });
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<TooltipProvider><AssistantPanel scope={scope} /></TooltipProvider>));
+    expect(host.querySelector(".assistant-context-pill")?.textContent).toBe("Paper.pdf");
+    const composer = (host.querySelector('[aria-label="Message assistant"]') as HTMLElement & { editor: Editor }).editor;
+    await act(async () => { composer.commands.insertContent("Compare with @Sur"); });
+    const option = host.querySelector<HTMLButtonElement>('[role="option"]');
+    expect(option?.textContent).toContain("Survey.pdf");
+    await act(async () => option!.click());
+    vi.mocked(invoke).mockClear();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Queue message"]')!.click());
+    const queued = useAssistant.getState().chats[scope].queue![0];
+    expect(queued.context.map((item) => [item.path, item.content, item.selected, item.pdf])).toEqual([
+      ["papers/Paper.pdf", "", "Key sentence", { page: 3, pages: 12 }],
+      ["papers/Survey.pdf", "", "", {}],
+    ]);
+    expect(queued.labels).toEqual(["Paper.pdf", "Survey.pdf"]);
+    expect(invoke).not.toHaveBeenCalledWith("read_note", expect.anything());
+    // Removing it offers it back, named as a PDF.
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Remove Paper.pdf from context"]')!.click());
+    expect(host.querySelector('[aria-label="Add current PDF"]')).not.toBeNull();
+  } finally {
+    unregister();
     await act(async () => root.unmount()); host.remove();
     useAssistant.setState({ chats: {}, runs: {} }); useStore.setState({ target: null, entries: [] }); vi.unstubAllGlobals();
   }

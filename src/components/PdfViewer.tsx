@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { registerPdfReader } from "@/lib/pdfContext";
 import { localEngine, type LocalEngine } from "@embedpdf/engine";
 import { PageView } from "@embedpdf/react/page-view";
 import { useOutline, useOutlineState } from "@embedpdf/react/outline";
@@ -662,6 +663,24 @@ function FindBar({ open, request, onClose }: { open: boolean; request: number; o
 /** EmbedPDF owns rendering, navigation, zoom, search and text selection. */
 /** `tabId` names the tab showing the PDF, whose place in it is kept across switches.
  *  `focused` says its pane has the keyboard (always, without a split). */
+/** Lets the chat attach this PDF with the page in view and the selected text. */
+function ChatReader({ path }: { path: string }) {
+  const selection = useSelection();
+  const index = useStageState((s) => s.currentPageIndex);
+  const pages = useStageState((s) => s.pageCount);
+  // Read when a message is sent, not on every render.
+  const live = useRef({ selection, page: 0, pages: 0 });
+  live.current = { selection, page: index + 1, pages };
+
+  useEffect(() => registerPdfReader({
+    path,
+    place: () => (live.current.pages ? { page: live.current.page, pages: live.current.pages } : null),
+    selected: () => (live.current.selection.hasSelection() ? live.current.selection.readText() : Promise.resolve("")),
+  }), [path]);
+
+  return null;
+}
+
 export function PdfViewer({ path, tabId = "", focused = true }: { path: string; tabId?: string; focused?: boolean }) {
   const mode = useStore((s) => s.resolvedMode);
   const target = useStore((s) => s.target);
@@ -813,6 +832,7 @@ export function PdfViewer({ path, tabId = "", focused = true }: { path: string; 
               <FindBar open={findOpen} request={findRequest} onClose={() => setFindOpen(false)} />
               <OutlineRail />
               <ArrowScroll viewer={viewerElement} />
+              <ChatReader path={path} />
               <SelectionBubble viewer={viewerElement} onFind={openFind} />
             </Region>
             <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
