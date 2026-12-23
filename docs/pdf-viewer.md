@@ -65,7 +65,8 @@ hiding while the text is out of view. The grips stay. Selected text is tinted
 like a note's (primary at 25%); in dark mode, where a theme's primary is light
 and the page stays white, the tint and grips use the primary darkened (mixed
 55% with black) so they show on the page. Keys: Left/Right move a page and Home/End go to the first or last (the
-viewer's own commands); Up/Down scroll a 40px step, as in a browser, rather
+viewer's own commands); page moves, from keys, toolbar buttons or thumbnails,
+jump instantly rather than glide (the stage's `scrollBehavior`); Up/Down scroll a 40px step, as in a browser, rather
 than jumping a page, since at fit-width a page is taller than the pane. The
 viewer's keys listen only while focus is inside it, so a PDF takes focus as
 its document opens, in the focused pane, unless focus is in a text field, a

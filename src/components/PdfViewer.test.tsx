@@ -58,6 +58,8 @@ it("opens at fit-width with only reading controls in the toolbar", async () => {
   await render();
   const props = viewer.mock.lastCall![0];
   expect(props.plugins.stage.zoom).toEqual({ mode: "fit-width" });
+  // Page moves jump, they don't glide.
+  expect(props.plugins.stage.scrollBehavior).toBe("instant");
 
   const calls: unknown[][] = [];
   const layout = new Proxy({} as Record<string, (...args: unknown[]) => unknown>, {

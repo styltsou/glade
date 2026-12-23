@@ -65,8 +65,11 @@ const viewerConfig: ViewerConfig = {
   commands: [{ id: "search:find", run: ({ appState }) => (appState as FindAppState | undefined)?.openFind() }],
   plugins: {
     // Open at fit-width, with a quiet gutter around the page; matches land
-    // where a browser's find bar puts them.
-    stage: { zoom: { mode: "fit-width" }, padding: 16, gap: 12 },
+    // where a browser's find bar puts them. Page moves (keys, buttons,
+    // thumbnails) jump rather than glide, as in a browser's PDF viewer: a
+    // glide on every key press lags the hand and a long jump scrolls through
+    // half-drawn pages.
+    stage: { zoom: { mode: "fit-width" }, padding: 16, gap: 12, scrollBehavior: "instant" },
     search: { reveal: { align: { y: 0.35 } } },
     // Raw bitmaps: the local engine's fast path, with no PNG encode and no
     // round trip through its encoder worker for every page and tile.
