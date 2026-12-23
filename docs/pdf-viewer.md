@@ -24,9 +24,10 @@ page numbers). The controls are page navigation with fit-width, and the pages
 toggle; the zoom widget is gone (wheel or fit-width zooms). The pages drawer is
 a Glade panel (`glade-thumbnails`) on the right, a card with a gutter, running
 the full height of the pane beside the toolbar, which narrows to make room
-exactly as the note view's contents and links panels do. Its header is a plain
-title: the toolbar toggle opens and closes it (with an active state), and it
-closes only after its slide-out (240ms in, 160ms out). Page previews mount only
+exactly as the note view's contents and links panels do. It has no title
+header (numbered page previews explain themselves): the toolbar toggle, a stack
+of pages icon, opens and closes it (with an active state), and it closes only
+after its slide-out (240ms in, 160ms out). Page previews mount only
 as they scroll near view. The outline is not a drawer: it reuses the note
 view's preview rail (the shared `SectionRail`), one dash per outline entry
 (shorter with depth), the current entry highlighted, with the same hover

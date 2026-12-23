@@ -8,7 +8,7 @@ import { usePageList } from "@embedpdf/react/runtime";
 import { useSearch, useSearchEvent, useSearchState } from "@embedpdf/react/search";
 import { useStage, useStageEvent, useStageState } from "@embedpdf/react/stage";
 import { PDFViewer, Panel, Region, ToolbarItem, useCommand, type ViewerConfig } from "@embedpdf/viewer-react";
-import { ChevronLeft, ChevronRight, LayoutGrid, MoveHorizontal, Search, CaseSensitive, ChevronDown, ChevronUp, WholeWord, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GalleryVerticalEnd, Search, CaseSensitive, ChevronDown, ChevronUp, SquarePaddingHorizontal, WholeWord, X } from "lucide-react";
 import { useStore } from "@/store";
 import { baseName, dirName } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
@@ -174,10 +174,10 @@ function ViewerControls({ onOpenChange, onClosing }: {
         </>
       )}
       <ToolButton label="Fit width" onClick={() => fitWidth.run()} disabled={!fitWidth.enabled}>
-        <MoveHorizontal />
+        <SquarePaddingHorizontal />
       </ToolButton>
       <ToolButton label="Pages" active={sidebar.active} onClick={toggleSidebar}>
-        <LayoutGrid />
+        <GalleryVerticalEnd />
       </ToolButton>
     </div>
   );
@@ -240,14 +240,12 @@ function PageThumb({ page, index, current, onPick }: {
   );
 }
 
-/** Our pages drawer: a card in the app's panel style with a plain title
- *  header (the toolbar toggle opens and closes it). */
+/** Our pages drawer: a card in the app's panel style holding only the page
+ *  previews. Numbered thumbnails explain themselves, and the toolbar toggle
+ *  opens and closes it, so it has no title header. */
 function Sidebar() {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-sidebar shadow-sm">
-      <header className="flex h-9 shrink-0 items-center px-4">
-        <span className="text-[13px] font-medium tracking-[-0.005em] text-muted-foreground">Pages</span>
-      </header>
       <PageList />
     </div>
   );
