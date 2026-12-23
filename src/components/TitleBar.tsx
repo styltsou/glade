@@ -103,7 +103,7 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
 
   return (
     <div
-      className="relative z-[1] flex h-10 shrink-0 items-center select-none"
+      className="app-titlebar relative z-[1] flex h-(--titlebar-height) shrink-0 items-center select-none"
       onMouseDown={handleDragStart}
     >
       {/* Stops 1px short, so the pages' top edge shows in the last row. */}
@@ -155,8 +155,6 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
       {target && !homeOpen ? <TabStrip trailingInset={assistantOpen ? 0 : 148 - FRAME_GAP} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
       <div className="absolute right-1 top-0 flex h-full items-center">
 
-
-      {/* Window controls */}
       <div className="flex shrink-0 items-center gap-1">
         {folderOpen && chatLeft && <Tip label={<span className="flex items-center gap-2">Toggle sidebar<span className="opacity-60">{formatShortcut(bindingFor("toggle-sidebar")!)}</span></span>}><button
           onClick={() => { sidebarPreview.dismiss(); toggleSidebarCollapsed(); }}
@@ -164,23 +162,26 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
           aria-label="Toggle sidebar" aria-expanded={!sidebarCollapsed} className={iconButton}
         ><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={!sidebarCollapsed} /></span></button></Tip>}
         {AI_ENABLED && navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
-        <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
-          <Minus className="h-4 w-4" />
-        </button></Tip>
-        <Tip label={isMaximized ? "Restore" : "Maximize"}><button
-          onClick={handleMaximize}
-          aria-label={isMaximized ? "Restore" : "Maximize"}
-          className={iconButton}
-        >
-          {isMaximized ? <Square className="h-3 w-3" /> : <Maximize2 className="h-3.5 w-3.5" />}
-        </button></Tip>
-        <Tip label="Close" align="end"><button
-          onClick={handleClose}
-          aria-label="Close"
-          className="press flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button></Tip>
+        {/* Window controls: these keep working while a modal is open. */}
+        <div data-window-controls className="flex shrink-0 items-center gap-1">
+          <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
+            <Minus className="h-4 w-4" />
+          </button></Tip>
+          <Tip label={isMaximized ? "Restore" : "Maximize"}><button
+            onClick={handleMaximize}
+            aria-label={isMaximized ? "Restore" : "Maximize"}
+            className={iconButton}
+          >
+            {isMaximized ? <Square className="h-3 w-3" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button></Tip>
+          <Tip label="Close" align="end"><button
+            onClick={handleClose}
+            aria-label="Close"
+            className="press flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button></Tip>
+        </div>
       </div>
       </div>
     </div>

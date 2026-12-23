@@ -64,7 +64,7 @@ export function SettingsDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="w-[min(32rem,calc(100%-2rem))] max-w-none gap-0 p-0">
+      <DialogContent overlay="clear" className="w-[min(32rem,calc(100%-2rem))] max-w-none gap-0 p-0">
         <Tabs value={section} onValueChange={setSection} className="min-h-0 gap-0">
           <div className="border-b border-border/50 px-5 pt-4">
             <DialogTitle className="text-[15px] font-medium">Settings</DialogTitle>

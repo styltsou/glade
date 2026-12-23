@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Minus, Plus, X } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { constrainImagePan } from "@/lib/lightboxPan";
+import { useMarkModalOpen } from "@/lib/modalTitleBar";
 
 /** Tiny external store so the editor extension can open the lightbox without React context. */
 type Shown = { src: string; alt: string } | null;
@@ -34,6 +35,7 @@ export function Lightbox() {
 }
 
 function LightboxView({ src, alt }: { src: string; alt: string }) {
+  useMarkModalOpen();
   const isPresent = useIsPresent();
   const reduceMotion = useReducedMotion();
   const [scale, setScale] = useState(1);
@@ -121,7 +123,7 @@ function LightboxView({ src, alt }: { src: string; alt: string }) {
       aria-modal="true"
       aria-label={alt || "Image preview"}
       tabIndex={-1}
-      className="fixed inset-0 z-[100] outline-none"
+      className="fixed inset-x-0 top-(--titlebar-height) bottom-0 z-[100] outline-none"
       initial="hidden"
       animate="visible"
       exit="closed"
@@ -188,7 +190,7 @@ function LightboxView({ src, alt }: { src: string; alt: string }) {
             src={src}
             alt={alt}
             draggable={false}
-            className="block max-h-[calc(100vh-8rem)] max-w-[calc(100vw-3rem)] object-contain"
+            className="block max-h-[calc(100vh-var(--titlebar-height)-8rem)] max-w-[calc(100vw-3rem)] object-contain"
             onLoad={() => positionImage(pos.current, currentScale.current)}
           />
         </motion.div>

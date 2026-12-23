@@ -3,6 +3,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { keepOpenOnWindowFrame, useMarkModalOpen } from "@/lib/modalTitleBar"
 import { Button } from "@/components/ui/button"
 
 function Dialog({
@@ -32,16 +33,20 @@ function DialogClose({
 // Forwards its ref: the portal finds each of its children by ref to wait for its
 // exit animation. A plain function component (React 18) dropped it, so the
 // overlay was removed at once while the box faded out.
+// Starts below the title bar, which no modal covers.
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentProps<typeof DialogPrimitive.Overlay>
->(function DialogOverlay({ className, ...props }, ref) {
+  React.ComponentProps<typeof DialogPrimitive.Overlay> & { clear?: boolean }
+>(function DialogOverlay({ className, clear = false, ...props }, ref) {
+  useMarkModalOpen()
   return (
     <DialogPrimitive.Overlay
       ref={ref}
       data-slot="dialog-overlay"
+      data-clear={clear ? "" : undefined}
       className={cn(
-        "fixed inset-0 z-50 bg-black/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-150 ease-out",
+        "fixed inset-x-0 top-(--titlebar-height) bottom-0 z-50",
+        !clear && "bg-black/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-150 ease-out",
         className
       )}
       {...props}
@@ -53,17 +58,31 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  overlay = "scrim",
+  onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /**
+   * `scrim` dims and blurs the app. `clear` is invisible: it only blocks clicks on the app, and
+   * the dialog opens at once, like a plain window on top of it.
+   */
+  overlay?: "scrim" | "clear"
 }) {
+  const clear = overlay === "clear"
   return (
     <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
+      <DialogOverlay clear={clear} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          keepOpenOnWindowFrame(event)
+        }}
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border/60 bg-background p-5 outline-none max-w-sm duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
+          // Centred in the area below the title bar.
+          "fixed top-[calc(50%+var(--titlebar-height)/2)] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border/60 bg-background p-5 outline-none max-w-sm",
+          !clear && "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
           className
         )}
         {...props}
