@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 let host: HTMLDivElement;
 let root: Root;
 
-function Harness({ overlay, alert = false }: { overlay?: "scrim" | "clear"; alert?: boolean }) {
+function Harness({ overlay, alert = false }: { overlay?: "scrim" | "dim"; alert?: boolean }) {
 	const [open, setOpen] = useState(true);
 	return (
 		<>
@@ -76,11 +76,12 @@ describe("modals and the title bar", () => {
 		}
 	});
 
-	it("has no scrim or motion with a clear overlay", async () => {
-		await show(<Harness overlay="clear" />);
+	it("dims without blur or motion with a dim overlay", async () => {
+		await show(<Harness overlay="dim" />);
 		const overlay = document.querySelector('[data-slot="dialog-overlay"]')!;
-		expect(overlay.hasAttribute("data-clear")).toBe(true);
-		expect(overlay.className).not.toMatch(/backdrop-blur|bg-black|animate-in/);
+		expect(overlay.hasAttribute("data-dim")).toBe(true);
+		expect(overlay.className).toContain("bg-black/10");
+		expect(overlay.className).not.toMatch(/backdrop-blur|animate-in/);
 		expect(dialog()!.className).not.toMatch(/animate-in/);
 	});
 });

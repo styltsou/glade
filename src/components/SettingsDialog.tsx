@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { FileText, Monitor, Moon, Palette, Sparkles, Sun, X } from "lucide-react";
+import { Tabs } from "radix-ui";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SEGMENT_SLIDE_MS, Segmented } from "@/components/ui/segmented";
-import { ThemeSwatch } from "@/components/ThemeSwatch";
+import { ThemePicker } from "@/components/ThemePicker";
 import { useStore } from "@/store";
-import { themes, type ThemeId, type ThemeMode } from "@/themes";
+import type { ThemeMode } from "@/themes";
 import type { NoteLabel } from "@/store/slices/settingsSlice";
 import { AssistantSettings } from "@/components/assistant/AssistantSettings";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
 
@@ -19,6 +19,13 @@ export const openAISettings = () => {
   window.dispatchEvent(new Event("glade:settings-ai"));
   openSettings();
 };
+
+type SectionId = "appearance" | "notes" | "ai";
+const SECTIONS: { id: SectionId; label: string; icon: typeof Sun }[] = [
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "notes", label: "Notes", icon: FileText },
+  { id: "ai", label: "AI", icon: Sparkles },
+];
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: "light", label: "Light", icon: Sun },
@@ -31,8 +38,14 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
   { id: "filename", label: "File name" },
 ];
 
+/** The saved layout is named after the chat's side. */
+const SIDEBAR_SIDES: { id: "chat-right" | "chat-left"; label: string }[] = [
+  { id: "chat-right", label: "Left" },
+  { id: "chat-left", label: "Right" },
+];
+
 export function SettingsDialog() {
-  const [section, setSection] = useState("general");
+  const [section, setSection] = useState<SectionId>("appearance");
   useEffect(() => {
     const ai = () => { if (AI_ENABLED) setSection("ai"); };
     window.addEventListener("glade:settings-ai", ai);
@@ -40,11 +53,8 @@ export function SettingsDialog() {
   }, []);
   const open = useStore((s) => s.settingsOpen);
   const setOpen = useStore((s) => s.setSettingsOpen);
-  const theme = useStore((s) => s.theme);
-  const setTheme = useStore((s) => s.setTheme);
   const mode = useStore((s) => s.mode);
   const setMode = useStore((s) => s.setMode);
-  const resolvedMode = useStore((s) => s.resolvedMode);
   const layout = useAssistant((s) => s.layout);
   const setLayout = useAssistant((s) => s.setLayout);
   const noteLabel = useStore((s) => s.noteLabel);
@@ -62,59 +72,75 @@ export function SettingsDialog() {
     modeTimer.current = window.setTimeout(() => setMode(next), SEGMENT_SLIDE_MS);
   };
 
+  const sections = SECTIONS.filter((s) => s.id !== "ai" || AI_ENABLED);
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent overlay="clear" className="w-[min(32rem,calc(100%-2rem))] max-w-none gap-0 p-0">
-        <Tabs value={section} onValueChange={setSection} className="min-h-0 gap-0">
-          <div className="border-b border-border/50 px-5 pt-4">
-            <DialogTitle className="text-[15px] font-medium">Settings</DialogTitle>
-            <DialogDescription className="sr-only">{AI_ENABLED ? "Appearance, note preferences and AI agents." : "Appearance and note preferences."}</DialogDescription>
-            {/* One section needs no tabs. */}
-            {AI_ENABLED ? (
-              <TabsList variant="line" aria-label="Settings section" className="settings-tabs">
-                <TabsTrigger value="general">General</TabsTrigger>
-                <TabsTrigger value="ai">AI</TabsTrigger>
-              </TabsList>
-            ) : <div className="h-3" />}
-          </div>
-          <div className="h-[min(33rem,70vh)] overflow-y-auto px-5 pb-5">
-            <TabsContent value="general">
-              <Section heading="Appearance">
-                <Row label="Theme">
-                  <Select value={theme} onValueChange={(v) => setTheme(v as ThemeId)}>
-                    <SelectTrigger size="sm" className="w-44" aria-label="Theme">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {themes.map((t) => (
-                        <SelectItem key={t.id} value={t.id}>
-                          <ThemeSwatch theme={t.id} mode={resolvedMode} className="size-3.5" />
-                          {t.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Row>
-                <Row label="Mode">
-                  <Segmented
-                    label="Mode"
-                    value={shownMode}
-                    onChange={pickMode}
-                    options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
-                  />
-                </Row>
-                <AppIconSetting />
-              </Section>
-              {AI_ENABLED && <Section heading="Layout"><Row label="Panel positions"><Select value={layout} onValueChange={(value) => setLayout(value as "chat-right" | "chat-left")}><SelectTrigger size="sm" className="w-56" aria-label="Panel positions"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="chat-right">Sidebar left, chat right</SelectItem><SelectItem value="chat-left">Chat left, sidebar right</SelectItem></SelectContent></Select></Row></Section>}
-              <Section heading="Notes">
+      <DialogContent
+        overlay="dim"
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          // The sections take the keys first, not the close button above them.
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus();
+        }}
+        className="flex h-[min(40rem,calc(100vh-var(--titlebar-height)-2rem))] w-[min(54rem,calc(100%-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0"
+      >
+        <DialogDescription className="sr-only">{AI_ENABLED ? "Appearance, note preferences and AI agents." : "Appearance and note preferences."}</DialogDescription>
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-border/60 pr-2.5 pl-5">
+          <DialogTitle className="text-[14px]">Settings</DialogTitle>
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" className="text-muted-foreground hover:text-foreground"><X /></Button>
+          </DialogClose>
+        </header>
+        <Tabs.Root orientation="vertical" value={section} onValueChange={(next) => setSection(next as SectionId)} className="flex min-h-0 flex-1">
+            <Tabs.List aria-label="Settings sections" className="flex w-48 shrink-0 flex-col gap-0.5 border-r border-border/60 bg-sidebar p-2.5 text-sidebar-foreground">
+              {sections.map(({ id, label, icon: Icon }) => (
+                <Tabs.Trigger
+                  key={id}
+                  value={id}
+                  className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground"
+                >
+                  <Icon aria-hidden className="size-4 shrink-0" />
+                  {label}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+          {sections.map(({ id }) => (
+            // The scrollbar's 10px are always kept free, so every section has the same right edge.
+            <Tabs.Content
+              key={id}
+              value={id}
+              className="flex min-w-0 flex-1 flex-col gap-8 overflow-y-auto overscroll-contain py-4 pr-3.5 pl-6 outline-none [scrollbar-gutter:stable] data-[state=inactive]:hidden"
+            >
+              {id === "appearance" && <>
+                <Section heading="Colors">
+                  <Row label="Mode">
+                    <Segmented
+                      label="Mode"
+                      value={shownMode}
+                      onChange={pickMode}
+                      options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
+                    />
+                  </Row>
+                  <Row label="Theme"><ThemePicker /></Row>
+                </Section>
+                <Section heading="Window">
+                  <AppIconSetting />
+                  {AI_ENABLED && <Row label="Sidebar position" hint="The chat takes the other side.">
+                    <Segmented label="Sidebar position" value={layout} onChange={setLayout} options={SIDEBAR_SIDES} />
+                  </Row>}
+                </Section>
+              </>}
+              {id === "notes" && <Section heading="Names">
                 <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
                   <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
                 </Row>
-              </Section>
-            </TabsContent>
-            {AI_ENABLED && <TabsContent value="ai"><AssistantSettings /></TabsContent>}
-          </div>
-        </Tabs>
+              </Section>}
+              {id === "ai" && <AssistantSettings />}
+            </Tabs.Content>
+          ))}
+        </Tabs.Root>
       </DialogContent>
     </Dialog>
   );

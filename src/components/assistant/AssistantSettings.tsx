@@ -92,10 +92,13 @@ export function AssistantSettings() {
   const platformNotice = currentReady && status && !status.available ? status.reason : null;
   const blurOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => { if (event.key === "Enter") event.currentTarget.blur(); };
 
-  return <div aria-label="AI settings">
-    {platformNotice && <p className="mt-4 rounded-lg bg-muted px-3 py-2.5 text-[12px] leading-relaxed text-muted-foreground">{platformNotice}</p>}
+  return <div aria-label="AI settings" className="flex flex-col gap-8">
+    {platformNotice && <p className="rounded-lg bg-muted px-4 py-2.5 text-[12px] leading-relaxed text-muted-foreground">{platformNotice}</p>}
 
-    <Section heading="Agent">
+    <Section heading="Agent" description={<>
+      The agent works in your open notes folder with its own tools and permissions. What it reads is sent through the agent's own model service and account.
+      {config.agent !== "antigravity" && " It runs with a private home that holds only its sign-in, not your agent settings."}
+    </>}>
       <AgentList selected={saved.agent} onSelect={(id) => void persist({ agent: id, executable: "", model: "" })} onRefresh={setAgents} />
     </Section>
 
@@ -112,10 +115,7 @@ export function AssistantSettings() {
           {check.state === "checking" && <LoaderCircle className="size-3.5 animate-spin" />}Check
         </Button>
       </Row>
-    </Section>
-
-    <Section heading="Changes to files and folders">
-      <Row label="Agent permissions" hint="The agent's selected mode controls when it asks. Some modes allow commands, moves and deletions inside your notes folder without asking. Glade shows permission requests the agent sends." />
+      <Row label="Permissions" hint="The agent's selected mode controls when it asks. Some modes allow commands, moves and deletions inside your notes folder without asking. Glade shows permission requests the agent sends." />
     </Section>
 
     {alwaysAllowed.length > 0 && <Section heading="Permissions for older chats">
@@ -132,12 +132,12 @@ export function AssistantSettings() {
       </Row>
     </Section>
 
-    <Collapsible className="pt-3">
+    <Collapsible>
       <CollapsibleTrigger className="group flex items-center gap-1 py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
         <ChevronRight className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-90" />Advanced
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="pt-2 pb-1">
+        <div className="mt-1.5">
           <label htmlFor="ai-executable" className="text-[14px]">ACP runtime</label>
           <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">Glade finds {name}'s on its own. Choose a file only to override it.</p>
           <div className="mt-2 flex gap-2">
@@ -151,7 +151,6 @@ export function AssistantSettings() {
       </CollapsibleContent>
     </Collapsible>
 
-    {error && <p role="alert" className="mt-3 text-[12px] text-destructive whitespace-pre-wrap">{error}</p>}
-    <p className="mt-5 text-[12px] leading-relaxed text-muted-foreground">The agent works in your open notes folder with its own tools and permissions. What it reads is sent through the agent's own model service and account. It runs with a private home that holds only its sign-in, not your agent settings. Chats are saved on this device only.</p>
+    {error && <p role="alert" className="text-[12px] text-destructive whitespace-pre-wrap">{error}</p>}
   </div>;
 }

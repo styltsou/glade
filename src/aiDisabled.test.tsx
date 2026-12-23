@@ -37,7 +37,7 @@ it("leaves AI out of slash commands, settings and the shortcuts list", async () 
   await act(async () => openAISettings());
   const settings = document.body.textContent!;
   expect(settings).toContain("Theme");
-  expect(document.querySelector('[role="tablist"][aria-label="Settings section"]')).toBeNull();
+  expect([...document.querySelectorAll('[role="tablist"][aria-label="Settings sections"] [role="tab"]')].map((tab) => tab.textContent)).toEqual(["Appearance", "Notes"]);
   expect(settings).not.toContain("Agents");
   await act(async () => useStore.getState().setSettingsOpen(false));
   await act(async () => openShortcuts());

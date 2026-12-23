@@ -20,7 +20,7 @@
 
 - Glade has a new icon: a handwritten hash. It is light by default; pick the dark one in Settings → Appearance → App icon.
 - Expand the floating sidebar into the docked sidebar without a jump in height. Empty folders show a clear empty state.
-- Settings opens like a plain window on top of your note, with no blur or dimming behind it.
+- Settings opens like a plain window on top of your note, with only a light dimming behind it and no blur. It is wider, with a header bar and its sections in a sidebar, and its theme list can be searched and shows each theme on the app as you move through it.
 - Dialogs, the command palette, and the image preview no longer cover the title bar. You can still move, minimize, maximize, or close the window while one is open.
 - The floating sidebar stays open while the pointer travels from the toggle to it, instead of closing in the gap.
 - Nested bullet markers vary with indentation depth. Tag lists show how many tags are hidden when space runs out.

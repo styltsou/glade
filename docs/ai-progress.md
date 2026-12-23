@@ -21,7 +21,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 - [x] File watcher ignores read-only access events (2026-12-01), so reading a note while an inline draft is open does not produce a false external-change conflict. Write events still reach conflict handling.
 - [x] Slash-command callbacks are scoped to their editor, so split panes cannot overwrite or unregister each other's handlers. The menu exposes a labelled listbox, options and selection to accessibility APIs. Regressions cover routing, cleanup and semantics.
 
-- [x] Panel layout and width (2026-12-01): General settings offers sidebar left/chat right or chat left/sidebar right, persisted per window storage. Chat can resize to half the width outside an open sidebar, with 480px reserved for the editor when space permits. The effort label has stronger contrast.
+- [x] Panel layout and width (2026-12-01): Settings → Appearance → Sidebar position puts the sidebar left or right with the chat on the other side, persisted per window storage. Chat can resize to half the width outside an open sidebar, with 480px reserved for the editor when space permits. The effort label has stronger contrast.
 
 - [x] Active-run clarity (2026-12-01): model/effort picker opens for browsing during a run with choices locked until it finishes; browsing sends no cancellation or option change. Streamed HTTP(S) citations and bare web URLs open in the browser with underlined accent styling and an external-link marker. Progress stays visible through streamed text, tool gaps and checkpoint finalization; parallel tool completion keeps the remaining tool's status. Tool input paths and Codex addition metadata are preserved, so reads name their notes and additions say "Creating …" while active. Simple read-only shell commands name notes too; unknown commands say "Running a command" / "Ran a command", rather than suggesting the whole turn finished.
 - [x] Release gate: AI is on in development builds and builds made with `VITE_GLADE_AI=1`, and left out of other production builds, including the GitHub release workflow (`src/lib/features.ts`).
@@ -184,6 +184,13 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-23 — Settings → AI in the wider Settings window
+
+- **Implemented:** Settings has a sidebar (Appearance, Notes, AI) instead of tabs, and AI follows its layout. The note on what the agent can reach and where its data goes moved from the foot of the page to under **Agent**; its private-home sentence is left out for Antigravity, which uses its own profile. The permissions explanation is now a row in the selected agent's group. "Panel positions" became **Sidebar position** (Left or Right, in Appearance); the chat takes the other side, and the saved values are unchanged.
+- **Automated verification:** TypeScript passed; full frontend suite 1013 passed, including new Settings tests.
+- **Live verification:** browser preview with a mocked backend only; not run in the desktop app or with a real agent.
+- **Remaining:** a desktop look. The development page `src/test-assistant.html` crashes on load because the composer reads its editor view before it mounts; the app itself does not.
 
 ### 2026-12-23 — Reference PDFs in chat
 
