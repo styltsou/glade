@@ -177,10 +177,12 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
   }, [editing]);
 
   const field = edit && (
-    <span className={cn(CRUMB, NOTE_CRUMB, "cursor-text bg-foreground/[0.07]")}>
-      <span className="relative min-w-0">
+    // The border stands in for a pixel of padding, so the text stays where the name was.
+    // The chevron goes: while it is a field there is no menu to open.
+    <span className={cn(CRUMB, NOTE_CRUMB, "cursor-text border border-primary bg-muted/60 px-[7px]")}>
+      <span className="relative min-w-6">
         {/* Sizes the box to what is typed, as the name sized the button. */}
-        <span aria-hidden="true" className="invisible block truncate whitespace-pre">
+        <span aria-hidden="true" className="invisible block truncate whitespace-pre pr-px">
           {edit.value || " "}
         </span>
         <input
@@ -195,7 +197,6 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
           className="absolute inset-0 size-full min-w-0 select-text border-0 bg-transparent p-0 text-foreground outline-none"
         />
       </span>
-      <ChevronDown className="size-3.5 shrink-0 text-foreground" />
     </span>
   );
 
@@ -232,15 +233,37 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
   const chose = useRef(false);
   const [open, setOpen] = useState(false);
   const name = useNameEdit(file, label, renamesFile);
-  // The press that opened the menu. The menu is modal, so the second press of a
-  // double-click never reaches the button: it lands outside the menu, on the same spot.
-  const opened = useRef<{ at: number; x: number; y: number } | null>(null);
-
   const rename = () => {
     chose.current = true;
     setOpen(false);
     name.start();
   };
+
+  // The menu opens on the first press and is modal, so the second press of a
+  // double-click never reaches the button: it is caught here, on its way down.
+  const stopWatching = useRef<(() => void) | null>(null);
+  const watchForSecondPress = (first: React.PointerEvent) => {
+    stopWatching.current?.();
+    const { timeStamp: at, clientX: x, clientY: y } = first;
+    const onPress = (press: PointerEvent) => {
+      stop();
+      if (press.button !== 0 || press.timeStamp - at > DOUBLE_CLICK_MS) return;
+      if (Math.abs(press.clientX - x) > DOUBLE_CLICK_SLOP || Math.abs(press.clientY - y) > DOUBLE_CLICK_SLOP) return;
+      // Neither the menu nor the page gets it: the page would take focus from the field.
+      press.preventDefault();
+      press.stopPropagation();
+      rename();
+    };
+    const timer = setTimeout(() => stop(), DOUBLE_CLICK_MS);
+    const stop = () => {
+      clearTimeout(timer);
+      document.removeEventListener("pointerdown", onPress, true);
+      stopWatching.current = null;
+    };
+    document.addEventListener("pointerdown", onPress, true);
+    stopWatching.current = stop;
+  };
+  useEffect(() => () => stopWatching.current?.(), []);
 
   if (name.field) return name.field;
 
@@ -253,7 +276,7 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
             type="button"
             aria-current={loose ? undefined : "page"}
             onPointerDown={(event) => {
-              if (event.button === 0 && !event.ctrlKey && !open) opened.current = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+              if (event.button === 0 && !event.ctrlKey && !open) watchForSecondPress(event);
             }}
             // Should the first press not have opened the menu.
             onDoubleClick={rename}
@@ -270,17 +293,6 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
         sideOffset={6}
         className="min-w-52"
         onClick={() => (chose.current = true)}
-        onPointerDownOutside={(event) => {
-          const press = event.detail.originalEvent;
-          const first = opened.current;
-          opened.current = null;
-          if (!first || press.button !== 0 || press.timeStamp - first.at > DOUBLE_CLICK_MS) return;
-          if (Math.abs(press.clientX - first.x) > DOUBLE_CLICK_SLOP || Math.abs(press.clientY - first.y) > DOUBLE_CLICK_SLOP) return;
-          // Or the press would take focus from the field to the page.
-          press.preventDefault();
-          event.preventDefault();
-          rename();
-        }}
         onCloseAutoFocus={(event) => {
           if (!chose.current) return;
           chose.current = false;

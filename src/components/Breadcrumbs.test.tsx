@@ -63,8 +63,8 @@ function pointerDown(target: Element, at: number) {
 
 /** A real double-click: the first press opens the (modal) menu, the second lands outside it, on the same spot. */
 async function doubleClickName(gap = 120) {
+  // No pause between them: a fast double-click comes before the menu listens for presses outside it.
   await act(async () => void pointerDown(name()!, 1000));
-  await tick();
   let second!: PointerEvent;
   await act(async () => void (second = pointerDown(document.body, 1000 + gap)));
   await tick();
@@ -105,10 +105,24 @@ describe("Breadcrumbs: the note's segment", () => {
     expect(document.activeElement).toBe(input());
   });
 
-  it("only closes the menu on a second press that is too late or elsewhere", async () => {
+  it("only closes the menu on a second press that is too late", async () => {
     await show("ideas/plan.md");
     await doubleClickName(900);
     expect(input()).toBeNull();
+  });
+
+  it("reopens the menu, not the field, on a press while the menu is still closing", async () => {
+    await show("ideas/plan.md");
+    await act(async () => void pointerDown(name()!, 1000));
+    await tick();
+    // Closed from outside, then the name pressed again at once.
+    const away = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 300, clientY: 300, pointerType: "mouse" });
+    Object.defineProperty(away, "timeStamp", { value: 2000 });
+    await act(async () => void document.body.dispatchEvent(away));
+    await act(async () => void pointerDown(name()!, 2050));
+    await tick();
+    expect(input()).toBeNull();
+    expect(name()!.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("renames the title in place and commits it on Enter", async () => {
