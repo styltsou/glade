@@ -52,7 +52,15 @@ high-contrast page (even in dark mode) showed too much through the glass. Search
 classic find bar
 (Mod+F, opened by overriding the viewer's `search:find` command): search as
 you type, match count, previous/next, match case and whole word, Escape to
-close. Files can still be renamed, moved, pinned or trashed through Glade;
+close. Keys: Left/Right move a page and Home/End go to the first or last (the
+viewer's own commands); Up/Down scroll a 40px step, as in a browser, rather
+than jumping a page, since at fit-width a page is taller than the pane. The
+viewer's keys listen only while focus is inside it, so a PDF takes focus as
+its document opens, in the focused pane, unless focus is in a text field, a
+dialog or menu, or a tab strip being walked with the keyboard (a tab or file
+clicked with the mouse hands over). Up/Down count only on the pages or the
+viewer's own chrome, not in Glade's slotted find bar, thumbnails, outline rail
+or toolbar. Files can still be renamed, moved, pinned or trashed through Glade;
 Markdown-only editing, properties, export and duplication actions are
 unavailable for PDFs.
 
@@ -152,6 +160,10 @@ toolbar with Lucide icons: thumbnails toggle, page navigation and zoom; the
 thumbnails panel docked beside the pages; borderless chrome sharing the page
 background; fit-width opening; and the classic find bar opened with Mod+F,
 with a text PDF showing a highlighted match, its count and Escape closing).
+On 23 December a temporary harness opened a six-page PDF from a sidebar-style
+button: focus moved into the viewer once it opened, Right went to page 2 with
+no click on the PDF, and five Down presses scrolled a few lines (5 × 40px) without leaving page 2, which five Up
+presses undid.
 
 A packaged Tauri/WebKit desktop check has not been run. Switching tabs still
 unmounts the viewer (`PaneArea` renders only the active tab), so the document

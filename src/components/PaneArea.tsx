@@ -108,7 +108,7 @@ export function PaneArea() {
             ) : pane.path && isPdfPath(pane.path) ? (
               // The same loading state the viewer shows until its document opens.
               <Suspense fallback={<PdfLoading />}>
-                <PdfViewer key={`${rootPath}:${pane.path}`} path={pane.path} tabId={pane.id} />
+                <PdfViewer key={`${rootPath}:${pane.path}`} path={pane.path} tabId={pane.id} focused={state.focused === index} />
               </Suspense>
             ) : pane.path ? (
               <Suspense fallback={<EditorSkeleton path={pane.path} />}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { localEngine, type LocalEngine } from "@embedpdf/engine";
 import { PageView } from "@embedpdf/react/page-view";
@@ -325,6 +325,59 @@ function OutlineRail() {
 
 type ViewState = ReturnType<ReturnType<typeof useStage>["getViewState"]>;
 
+/** How far Up and Down scroll the pages: a browser's arrow-key step. */
+const ARROW_STEP = 40;
+
+const isTyping = (element: Element) =>
+  element instanceof HTMLElement &&
+  (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA" || element.tagName === "SELECT");
+
+/** The viewer's own focus root, inside its shadow root: the element its page
+ *  keys (Left/Right, Home/End, Mod+F) listen on. */
+export function viewerFocusRoot(viewer: HTMLElement | null): HTMLElement | null {
+  return viewer?.shadowRoot?.querySelector<HTMLElement>("[data-epdf-focus-root]") ?? null;
+}
+
+/**
+ * Whether a PDF that just opened may take the keyboard from `active`, so its
+ * page keys work at once. Not from a field being typed in, a dialog or menu,
+ * or a tab strip being walked with the keyboard (its arrows move between
+ * tabs); a tab or file clicked with the mouse hands over.
+ */
+export function mayTakeFocus(active: Element | null): boolean {
+  if (!active || active === document.body || active === document.documentElement) return true;
+  if (isTyping(active)) return false;
+  if (active.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return false;
+  if (active.closest('[role="tablist"]') && active.matches(":focus-visible")) return false;
+  return true;
+}
+
+/**
+ * Up and Down scroll the pages a step, as in a browser. Left and Right are the
+ * viewer's own page keys. At fit-width a page is taller than the pane, so
+ * jumping a whole page on Down would skip the rest of the one being read.
+ * Only keys pressed on the pages or the viewer's own chrome count, not ones
+ * in our slotted parts (the find bar, thumbnails, outline rail, toolbar).
+ */
+function ArrowScroll({ viewer }: { viewer: RefObject<HTMLElement | null> }) {
+  const stage = useStage();
+  useEffect(() => {
+    const host = viewer.current;
+    if (!host) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const origin = event.composedPath()[0];
+      if (!(origin instanceof Element) || origin.getRootNode() !== host.shadowRoot || isTyping(origin)) return;
+      event.preventDefault();
+      stage.scrollBy({ top: event.key === "ArrowDown" ? ARROW_STEP : -ARROW_STEP });
+    };
+    host.addEventListener("keydown", onKeyDown);
+    return () => host.removeEventListener("keydown", onKeyDown);
+  }, [stage, viewer]);
+  return null;
+}
+
 /**
  * Keeps this tab's place in the document across tab switches, which unmount
  * the viewer: the view state (page, the spot on it, zoom) is saved as the
@@ -482,8 +535,9 @@ function FindBar({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 /** EmbedPDF owns rendering, navigation, zoom, search and text selection. */
-/** `tabId` names the tab showing the PDF, whose place in it is kept across switches. */
-export function PdfViewer({ path, tabId = "" }: { path: string; tabId?: string }) {
+/** `tabId` names the tab showing the PDF, whose place in it is kept across switches.
+ *  `focused` says its pane has the keyboard (always, without a split). */
+export function PdfViewer({ path, tabId = "", focused = true }: { path: string; tabId?: string; focused?: boolean }) {
   const mode = useStore((s) => s.resolvedMode);
   const target = useStore((s) => s.target);
   const entries = useStore((s) => s.entries);
@@ -512,6 +566,17 @@ export function PdfViewer({ path, tabId = "" }: { path: string; tabId?: string }
   }, [thumbnailsOpen]);
   // Per viewer instance, so Mod+F in one split pane doesn't open find in another.
   const findAppState = useMemo<FindAppState>(() => ({ openFind: () => setFindOpen(true) }), []);
+  const viewerElement = useRef<HTMLElement | null>(null);
+  const keepViewerElement = useCallback((element: HTMLElement | null) => { viewerElement.current = element; }, []);
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+
+  // The page keys listen inside the viewer, so it takes the keyboard as its
+  // document opens (in the pane that has it), and they work without a click.
+  useEffect(() => {
+    if (openStatus !== "ready" || !focusedRef.current || !mayTakeFocus(document.activeElement)) return;
+    viewerFocusRoot(viewerElement.current)?.focus({ preventScroll: true });
+  }, [openStatus]);
 
   useEffect(() => pdfEngine().warmup(), []);
 
@@ -604,6 +669,7 @@ export function PdfViewer({ path, tabId = "" }: { path: string; tabId?: string }
             {...viewerConfig}
             engine={pdfEngine()}
             onReady={watchOpening}
+            elementRef={keepViewerElement}
             appState={findAppState}
             // The engine's open input under our own id (see OpenBytes): the
             // element opens it as it is, though the local door's type names
@@ -616,6 +682,7 @@ export function PdfViewer({ path, tabId = "" }: { path: string; tabId?: string }
               <RememberPlace placeKey={placeKey} onPlaced={markPlaced} />
               <FindBar open={findOpen} onClose={() => setFindOpen(false)} />
               <OutlineRail />
+              <ArrowScroll viewer={viewerElement} />
             </Region>
             <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
             <ToolbarItem id="glade-breadcrumbs"><ViewerBreadcrumbs path={path} /></ToolbarItem>

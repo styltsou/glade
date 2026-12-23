@@ -6,13 +6,16 @@ const { invoke, viewer, engine } = vi.hoisted(() => ({ invoke: vi.fn(), viewer: 
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@embedpdf/engine", () => ({ localEngine: () => engine }));
 vi.mock("@embedpdf/viewer-react", () => ({
-  PDFViewer: (props: unknown) => { viewer(props); return <div data-pdf-viewer />; },
+  PDFViewer: (props: { elementRef?: (element: HTMLElement | null) => void }) => {
+    viewer(props);
+    return <div data-pdf-viewer ref={props.elementRef} />;
+  },
   ToolbarItem: () => null,
   Region: () => null,
   Panel: () => null,
   useCommand: () => ({ visible: false }),
 }));
-import { PdfViewer } from "./PdfViewer";
+import { PdfViewer, mayTakeFocus } from "./PdfViewer";
 import { useStore } from "@/store";
 import { clearPdfCache, rememberPdfPlace } from "@/lib/pdfCache";
 
@@ -187,4 +190,68 @@ it("keeps the loading cover up until a saved place is applied", async () => {
   }));
   // The document is ready, but RememberPlace (in the mocked header region) hasn't placed it.
   expect(host.querySelector('[role="status"]')).not.toBeNull();
+});
+
+/** The mocked viewer element, given the shadow root and focus root the real one has. */
+function viewerWithFocusRoot() {
+  const element = host.querySelector<HTMLElement>("[data-pdf-viewer]")!;
+  const focusRoot = document.createElement("div");
+  focusRoot.tabIndex = -1;
+  focusRoot.setAttribute("data-epdf-focus-root", "");
+  element.attachShadow({ mode: "open" }).append(focusRoot);
+  return { element, focusRoot };
+}
+
+const openDocument = (props: { onReady: (viewer: unknown) => void }) => act(async () => props.onReady({
+  documents: { getActive: () => ({ status: "ready" }) },
+  watch: (read: () => string, onChange: (value: string) => void) => { onChange(read()); return () => {}; },
+}));
+
+it("takes the keyboard when its document opens, so the page keys work at once", async () => {
+  await render();
+  const { element, focusRoot } = viewerWithFocusRoot();
+  await openDocument(viewer.mock.lastCall![0]);
+  expect(element.shadowRoot!.activeElement).toBe(focusRoot);
+});
+
+it("leaves the keyboard alone in an unfocused split pane or a field being typed in", async () => {
+  await act(async () => root.render(<PdfViewer path="Report.PDF" focused={false} />));
+  const first = viewerWithFocusRoot();
+  await openDocument(viewer.mock.lastCall![0]);
+  expect(first.element.shadowRoot!.activeElement).toBeNull();
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  const field = document.createElement("input");
+  document.body.append(field);
+  field.focus();
+  await render();
+  const second = viewerWithFocusRoot();
+  await openDocument(viewer.mock.lastCall![0]);
+  expect(document.activeElement).toBe(field);
+  expect(second.element.shadowRoot!.activeElement).toBeNull();
+  field.remove();
+});
+
+it("hands over focus from clicked controls but not from fields, dialogs or a keyboard-walked tab strip", () => {
+  expect(mayTakeFocus(null)).toBe(true);
+  expect(mayTakeFocus(document.body)).toBe(true);
+  const box = document.createElement("div");
+  box.innerHTML = `
+    <button id="tree-row">Report.pdf</button>
+    <input id="field" />
+    <div contenteditable="true" id="note"></div>
+    <div role="dialog"><button id="in-dialog">OK</button></div>
+    <div role="tablist"><button role="tab" id="tab">Report.pdf</button></div>`;
+  document.body.append(box);
+  const byId = (id: string) => box.querySelector(`#${id}`)!;
+  expect(mayTakeFocus(byId("tree-row"))).toBe(true);
+  expect(mayTakeFocus(byId("field"))).toBe(false);
+  expect(mayTakeFocus(byId("in-dialog"))).toBe(false);
+  const tab = byId("tab") as HTMLButtonElement;
+  const visible = vi.spyOn(tab, "matches").mockImplementation((selector) => selector === ":focus-visible");
+  expect(mayTakeFocus(tab)).toBe(false);
+  visible.mockReturnValue(false);
+  expect(mayTakeFocus(tab)).toBe(true);
+  box.remove();
 });
