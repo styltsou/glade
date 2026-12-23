@@ -10,7 +10,6 @@
 #
 # Run it again to update to the latest release. Options (environment):
 #   PREFIX=/some/dir          install somewhere other than ~/.local
-#   ICON_VARIANT=black|white  icon tile (default: white on dark desktops, black on light)
 set -eu
 
 REPO="styltsou/glade"
@@ -49,25 +48,15 @@ cp "$TMP/Glade.AppImage" "$APP.new"
 mv -f "$APP.new" "$APP"
 ln -sf "$APP" "$PREFIX/bin/glade"
 
-# Icon: black tile for light desktops, white tile for dark ones.
-VARIANT="${ICON_VARIANT:-auto}"
-if [ "$VARIANT" = "auto" ]; then
-  if gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | grep -q dark; then
-    VARIANT=white
-  else
-    VARIANT=black
-  fi
-fi
-case "$VARIANT" in black | white) ;; *) die "ICON_VARIANT must be black or white" ;; esac
-
+# The light icon. Glade puts the dark one back at its next start if that is picked in Settings.
 ICONS="$PREFIX/share/icons/hicolor"
-for size in 32 128 256; do
+for size in 16 24 32 48 64 128 256; do
   mkdir -p "$ICONS/${size}x${size}/apps"
-  curl -fsSL "$RAW/assets/icon/$VARIANT/$size.png" -o "$ICONS/${size}x${size}/apps/glade.png" \
+  curl -fsSL "$RAW/assets/icon/white/$size.png" -o "$ICONS/${size}x${size}/apps/glade.png" \
     || echo "warning: could not download the ${size}px icon" >&2
 done
 mkdir -p "$ICONS/scalable/apps"
-curl -fsSL "$RAW/assets/icon/glade-$VARIANT.svg" -o "$ICONS/scalable/apps/glade.svg" \
+curl -fsSL "$RAW/assets/icon/glade-white.svg" -o "$ICONS/scalable/apps/glade.svg" \
   || echo "warning: could not download the scalable icon" >&2
 
 mkdir -p "$PREFIX/share/applications"

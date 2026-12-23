@@ -36,7 +36,7 @@ fn reusable_window(ws: &Workspaces, labels: Vec<String>, prefer: Option<&str>) -
 }
 
 fn create_window(app: &AppHandle, label: &str) -> Result<(), AppError> {
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Glade")
         .visible(false) // shown by the frontend once its first screen is ready
         .inner_size(1400.0, 900.0)
@@ -47,6 +47,7 @@ fn create_window(app: &AppHandle, label: &str) -> Result<(), AppError> {
         .shadow(false)
         .build()
         .map_err(|e| AppError::Internal(e.to_string()))?;
+    crate::app_icon::dress(&window);
     Ok(())
 }
 

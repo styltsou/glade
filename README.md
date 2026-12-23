@@ -130,7 +130,7 @@ Glade leverages the power of **Tauri v2** to combine a performant Rust backend w
 curl -fsSL https://raw.githubusercontent.com/styltsou/glade/main/scripts/install.sh | sh
 ```
 
-This installs Glade for your user only (no sudo): the AppImage in `~/.local/lib/glade`, a `glade` command in `~/.local/bin`, and a launcher entry and icons under `~/.local/share`. The icon follows your system theme (white tile on dark desktops, black on light); force one with `ICON_VARIANT=black` or `ICON_VARIANT=white` before `sh`.
+This installs Glade for your user only (no sudo): the AppImage in `~/.local/lib/glade`, a `glade` command in `~/.local/bin`, and a launcher entry and icons under `~/.local/share`. The icon is light by default; switch to the dark one in Settings → Appearance → App icon.
 
 **Updates:** Glade updates itself the same way as on Windows. Running the command again also installs the latest release.
 
@@ -188,7 +188,7 @@ bun install
 bun run install:local
 ```
 
-This builds the release binary and installs `glade`, a launcher entry and icons under `~/.local`. The icon follows your system theme (white tile on dark desktops, black on light); force one with `ICON_VARIANT=black` or `ICON_VARIANT=white`. Run it again after changing the app to update the installed version. Use `bun run install:local -- --skip-build` to reinstall the last build. AI assistance is left out of production builds; add `VITE_GLADE_AI=1` before the command to include it. A local build doesn't update itself; running the `curl … | sh` installer above replaces it with the release AppImage.
+This builds the release binary and installs `glade`, a launcher entry and icons under `~/.local`. The icon is light by default; switch to the dark one in Settings → Appearance → App icon. Run it again after changing the app to update the installed version. Use `bun run install:local -- --skip-build` to reinstall the last build. AI assistance is left out of production builds; add `VITE_GLADE_AI=1` before the command to include it. A local build doesn't update itself; running the `curl … | sh` installer above replaces it with the release AppImage.
 
 ### Development
 

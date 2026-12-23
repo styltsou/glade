@@ -12,6 +12,7 @@ import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Row, Section } from "@/components/SettingsParts";
+import { AppIconSetting } from "@/components/AppIconSetting";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
 export const openAISettings = () => {
@@ -102,6 +103,7 @@ export function SettingsDialog() {
                     options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
                   />
                 </Row>
+                <AppIconSetting />
               </Section>
               {AI_ENABLED && <Section heading="Layout"><Row label="Panel positions"><Select value={layout} onValueChange={(value) => setLayout(value as "chat-right" | "chat-left")}><SelectTrigger size="sm" className="w-56" aria-label="Panel positions"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="chat-right">Sidebar left, chat right</SelectItem><SelectItem value="chat-left">Chat left, sidebar right</SelectItem></SelectContent></Select></Row></Section>}
               <Section heading="Notes">

@@ -1,3 +1,4 @@
+mod app_icon;
 mod commands;
 mod assistant;
 #[cfg(test)]
@@ -89,6 +90,7 @@ pub fn run() {
         })
         .setup(|app| {
             launch::startup(app.handle());
+            app_icon::start(app.handle());
             assistant_agents::warm_up();
             Ok(())
         })
@@ -207,6 +209,8 @@ pub fn run() {
             remove_from_glade,
             locate_folder,
             updates::claim_update_check,
+            app_icon::app_icon_status,
+            app_icon::set_app_icon,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

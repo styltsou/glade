@@ -18,6 +18,7 @@
 
 ### Polish and fixes
 
+- Glade has a new icon: a handwritten hash. It is light by default; pick the dark one in Settings → Appearance → App icon.
 - Expand the floating sidebar into the docked sidebar without a jump in height. Empty folders show a clear empty state.
 - The floating sidebar stays open while the pointer travels from the toggle to it, instead of closing in the gap.
 - Nested bullet markers vary with indentation depth. Tag lists show how many tags are hidden when space runs out.

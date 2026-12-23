@@ -23,20 +23,11 @@ BIN=src-tauri/target/release/glade
 PREFIX="${PREFIX:-$HOME/.local}"
 install -Dm755 "$BIN" "$PREFIX/bin/glade"
 
-# Icon: black tile for light desktops, white tile for dark ones.
-#   ICON_VARIANT=black|white overrides the automatic choice.
-VARIANT="${ICON_VARIANT:-auto}"
-if [ "$VARIANT" = "auto" ]; then
-  if gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | grep -q dark; then
-    VARIANT=white
-  else
-    VARIANT=black
-  fi
-fi
-for size in 32 128 256; do
-  install -Dm644 "assets/icon/$VARIANT/${size}.png" "$PREFIX/share/icons/hicolor/${size}x${size}/apps/glade.png"
+# The light icon. Glade puts the dark one back at its next start if that is picked in Settings.
+for size in 16 24 32 48 64 128 256; do
+  install -Dm644 "assets/icon/white/${size}.png" "$PREFIX/share/icons/hicolor/${size}x${size}/apps/glade.png"
 done
-install -Dm644 "assets/icon/glade-$VARIANT.svg" "$PREFIX/share/icons/hicolor/scalable/apps/glade.svg"
+install -Dm644 "assets/icon/glade-white.svg" "$PREFIX/share/icons/hicolor/scalable/apps/glade.svg"
 
 mkdir -p "$PREFIX/share/applications"
 cat > "$PREFIX/share/applications/glade.desktop" <<DESKTOP
@@ -55,4 +46,4 @@ DESKTOP
 command -v update-desktop-database >/dev/null && update-desktop-database "$PREFIX/share/applications" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$PREFIX/share/icons/hicolor" 2>/dev/null || true
 
-echo "Installed Glade to $PREFIX (launcher: Glade, command: glade, icon: $VARIANT)."
+echo "Installed Glade to $PREFIX (launcher: Glade, command: glade)."

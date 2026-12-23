@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["data-url"] }
+tauri = { version = "2", features = ["data-url", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
@@ -46,6 +46,10 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 flate2 = "1"
 tar = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Redraws the windows after an icon change; the version Tauri already uses.
+gtk = "0.18"
 
 [dev-dependencies]
 tempfile = "3"
