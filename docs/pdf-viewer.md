@@ -15,7 +15,10 @@ password/error UI. Glade supplies local bytes, the one loading state, and a
 read-error and retry state. Editing and the viewer's independent file opening
 and tabs are disabled. Glade dresses the viewer's chrome with its own theme
 tokens, shares the page background with its tab strip (no divider under the
-toolbar), and opens documents at fit-width; the editing bars and floating pager
+toolbar), and opens documents fitted to the width but never past 100% (the
+stage's `automatic` zoom, Adobe's "Automatic"): a narrow pane fits the page,
+a wide or full-screen one shows it at its own size, centered, rather than
+blown up (a US Letter page is 816px wide at 100%); the editing bars and floating pager
 are removed. The toolbar is Glade's own, laid out like the note header: the
 document's breadcrumb trail on the left, and all controls on the right
 (`ToolbarItem` slots render Glade-styled buttons with Lucide icons and Glade
@@ -171,7 +174,7 @@ pages, zoom controls, page navigation, a Markdown note beside the PDF), and on
 22 December in light and dark mode through a temporary harness (Glade's own
 toolbar with Lucide icons: thumbnails toggle, page navigation and zoom; the
 thumbnails panel docked beside the pages; borderless chrome sharing the page
-background; fit-width opening; and the classic find bar opened with Mod+F,
+background; fit-width opening (since replaced by the capped fit); and the classic find bar opened with Mod+F,
 with a text PDF showing a highlighted match, its count and Escape closing).
 On 23 December a temporary harness opened a six-page PDF from a sidebar-style
 button: focus moved into the viewer once it opened, Right went to page 2 with
@@ -181,7 +184,12 @@ selection bubble above it, which followed the text on scroll; Find opened the
 find bar on the selected lines with the match found and the selection
 cleared; Copy sent the selected text to the clipboard plugin's `write_text`
 and cleared the selection; and in dark mode the selection tint and grips
-showed on the white page.
+showed on the white page. With the capped fit, a 1280px pane opened a Letter
+page at 816px, centered; narrowing the pane to 600px fitted it (592px) and
+widening it again stopped at 816px; the Fit width button still filled the
+pane (948px of 980). A zoom that smoothly shrank after opening, seen in the
+desktop app, did not happen in the harness: the page held its fitted size
+from the moment the loading cover lifted. Its cause is not yet known.
 
 A packaged Tauri/WebKit desktop check has not been run. Switching tabs still
 unmounts the viewer (`PaneArea` renders only the active tab), so the document

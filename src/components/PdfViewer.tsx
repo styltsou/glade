@@ -64,12 +64,15 @@ const viewerConfig: ViewerConfig = {
   // Mod+F opens our find bar instead of the library's search drawer.
   commands: [{ id: "search:find", run: ({ appState }) => (appState as FindAppState | undefined)?.openFind() }],
   plugins: {
-    // Open at fit-width, with a quiet gutter around the page; matches land
-    // where a browser's find bar puts them. Page moves (keys, buttons,
+    // Open fitted to the width but never past 100% (the "automatic" mode, as
+    // in Adobe's reader): a narrow pane fits the page, a wide or full-screen
+    // one shows it at its own size, centered, rather than blown up. The Fit
+    // width button still fills the pane. A quiet gutter around the page;
+    // matches land where a browser's find bar puts them. Page moves (keys, buttons,
     // thumbnails) jump rather than glide, as in a browser's PDF viewer: a
     // glide on every key press lags the hand and a long jump scrolls through
     // half-drawn pages.
-    stage: { zoom: { mode: "fit-width" }, padding: 16, gap: 12, scrollBehavior: "instant" },
+    stage: { zoom: { mode: "automatic" }, padding: 16, gap: 12, scrollBehavior: "instant" },
     search: { reveal: { align: { y: 0.35 } } },
     // Raw bitmaps: the local engine's fast path, with no PNG encode and no
     // round trip through its encoder worker for every page and tile.

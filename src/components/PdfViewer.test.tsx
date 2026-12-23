@@ -54,10 +54,10 @@ it("hands local binary bytes to a read-only viewer without a second tab system",
   expect(props.features).toEqual({ "documents.open": false, "documents.tabs": false, comments: false });
 });
 
-it("opens at fit-width with only reading controls in the toolbar", async () => {
+it("opens fitted to the width up to 100%, with only reading controls in the toolbar", async () => {
   await render();
   const props = viewer.mock.lastCall![0];
-  expect(props.plugins.stage.zoom).toEqual({ mode: "fit-width" });
+  expect(props.plugins.stage.zoom).toEqual({ mode: "automatic" });
   // Page moves jump, they don't glide.
   expect(props.plugins.stage.scrollBehavior).toBe("instant");
 
