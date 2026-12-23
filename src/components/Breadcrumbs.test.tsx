@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StrictMode, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
+
+import { useStore } from "@/store";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Breadcrumbs } from "./Breadcrumbs";
+
+const initial = useStore.getState();
+const commitTitle = vi.fn(async () => true);
+const renameFile = vi.fn(async () => null as string | null);
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  useStore.setState({
+    ...initial,
+    commitTitle,
+    renameFile,
+    noteLabel: "title",
+    target: { kind: "folder", path: "/home/me/Notes" } as any,
+    noteCache: { "ideas/plan.md": { title: "The Plan" } } as any,
+  });
+  commitTitle.mockClear();
+  renameFile.mockClear();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  useStore.setState(initial, true);
+});
+
+async function show(file: string, path: string | null = "ideas") {
+  await act(async () => {
+    root.render(
+      <StrictMode>
+        <TooltipProvider>
+          <Breadcrumbs path={path} file={file} />
+        </TooltipProvider>
+      </StrictMode>,
+    );
+  });
+}
+
+const input = () => host.querySelector("input");
+const name = () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+const menu = () => document.querySelector('[role="menu"]');
+const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+
+function pointerDown(target: Element, at: number) {
+  const event = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 12, pointerType: "mouse" });
+  Object.defineProperty(event, "timeStamp", { value: at });
+  target.dispatchEvent(event);
+  return event;
+}
+
+/** A real double-click: the first press opens the (modal) menu, the second lands outside it, on the same spot. */
+async function doubleClickName(gap = 120) {
+  await act(async () => void pointerDown(name()!, 1000));
+  await tick();
+  let second!: PointerEvent;
+  await act(async () => void (second = pointerDown(document.body, 1000 + gap)));
+  await tick();
+  return second;
+}
+
+const clickName = () => act(async () => void name()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+
+async function type(value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
+    input()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function press(target: Element, key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  await act(async () => void target.dispatchEvent(event));
+  return event;
+}
+
+describe("Breadcrumbs: the note's segment", () => {
+  it("is one button that opens the note's menu on a press", async () => {
+    await show("ideas/plan.md");
+    expect(name()!.textContent).toBe("The Plan");
+    expect(name()!.getAttribute("aria-current")).toBe("page");
+    await act(async () => void pointerDown(name()!, 1000));
+    expect(menu()?.textContent).toContain("Rename file");
+    expect(input()).toBeNull();
+  });
+
+  it("turns into a field on a double-click, closing the menu the first press opened", async () => {
+    await show("ideas/plan.md");
+    const second = await doubleClickName();
+    expect(menu()).toBeNull();
+    expect(input()!.value).toBe("The Plan");
+    expect(second.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input());
+  });
+
+  it("only closes the menu on a second press that is too late or elsewhere", async () => {
+    await show("ideas/plan.md");
+    await doubleClickName(900);
+    expect(input()).toBeNull();
+  });
+
+  it("renames the title in place and commits it on Enter", async () => {
+    await show("ideas/plan.md");
+    await clickName();
+    expect(name()).toBeNull();
+    expect(input()!.value).toBe("The Plan");
+    expect(input()!.getAttribute("aria-label")).toBe("Title");
+    expect(document.activeElement).toBe(input());
+    expect([input()!.selectionStart, input()!.selectionEnd]).toEqual([0, "The Plan".length]);
+
+    await type("Better Plan");
+    const event = await press(input()!, "Enter");
+    expect(event.defaultPrevented).toBe(true);
+    expect(commitTitle).toHaveBeenCalledExactlyOnceWith("ideas/plan.md", "Better Plan");
+    expect(renameFile).not.toHaveBeenCalled();
+    expect(input()).toBeNull();
+    // The keyboard goes back to the name, which shows what was typed while it is written.
+    expect(document.activeElement).toBe(name());
+  });
+
+  it("drops the change on Escape", async () => {
+    await show("ideas/plan.md");
+    await clickName();
+    await type("Something else");
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    await press(input()!, "Escape");
+    document.removeEventListener("keydown", outside);
+    expect(outside).not.toHaveBeenCalled();
+    expect(input()).toBeNull();
+    expect(name()!.textContent).toBe("The Plan");
+    expect(document.activeElement).toBe(name());
+    expect(commitTitle).not.toHaveBeenCalled();
+    expect(renameFile).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the name is left unchanged or emptied", async () => {
+    await show("ideas/plan.md");
+    await clickName();
+    await press(input()!, "Enter");
+    await clickName();
+    await type("   ");
+    await press(input()!, "Enter");
+    expect(commitTitle).not.toHaveBeenCalled();
+  });
+
+  it("keeps typed keys from what is around the field", async () => {
+    await show("ideas/plan.md");
+    await clickName();
+    const outside = vi.fn();
+    host.addEventListener("keydown", outside);
+    await press(input()!, "ArrowLeft");
+    await press(input()!, "w", { ctrlKey: true });
+    host.removeEventListener("keydown", outside);
+    // Shortcuts with a modifier still reach the app.
+    expect(outside).toHaveBeenCalledOnce();
+  });
+
+  it("renames the file on blur when the trail shows file names", async () => {
+    useStore.setState({ noteLabel: "filename" });
+    await show("ideas/plan.md");
+    expect(name()!.textContent).toBe("plan.md");
+    await clickName();
+    expect(input()!.getAttribute("aria-label")).toBe("File name");
+    expect(input()!.value).toBe("plan.md");
+    // The extension stays out of the selection.
+    expect([input()!.selectionStart, input()!.selectionEnd]).toEqual([0, 4]);
+    await type("roadmap.md");
+    await act(async () => input()!.blur());
+    expect(renameFile).toHaveBeenCalledExactlyOnceWith("ideas/plan.md", "roadmap.md");
+    expect(commitTitle).not.toHaveBeenCalled();
+    expect(input()).toBeNull();
+  });
+
+  it("renames a PDF's file, whatever the trail shows notes by", async () => {
+    await show("papers/paper.pdf", "papers");
+    expect(name()!.textContent).toBe("paper.pdf");
+    await clickName();
+    await type("survey.pdf");
+    await press(input()!, "Enter");
+    expect(renameFile).toHaveBeenCalledExactlyOnceWith("papers/paper.pdf", "survey.pdf");
+    expect(commitTitle).not.toHaveBeenCalled();
+  });
+
+  it("opens the note's menu from the keyboard", async () => {
+    await show("ideas/plan.md");
+    await act(async () => name()!.focus());
+    await press(name()!, "Enter");
+    expect(name()!.getAttribute("aria-expanded")).toBe("true");
+    expect(menu()?.textContent).toContain("Rename file");
+  });
+});

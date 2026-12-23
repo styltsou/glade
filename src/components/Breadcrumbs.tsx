@@ -12,7 +12,8 @@ import { HoverCard } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { baseName, dirName, isPdfPath, pathSegments } from "@/lib/paths";
+import { toast } from "sonner";
+import { baseName, dirName, isPdfPath, pathSegments, splitExtension } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -33,6 +34,11 @@ interface BreadcrumbsProps {
 const CRUMB =
   "flex h-7 cursor-pointer items-center rounded-lg px-2 outline-none transition-colors";
 const FOLDER_CRUMB = "text-muted-foreground hover:text-foreground focus-visible:text-foreground";
+/** The note's segment, shared by its button and the field that takes its place, so editing moves nothing. */
+const NOTE_CRUMB = "max-w-[480px] gap-1 font-semibold text-foreground";
+/** Two presses this close in time and place are a double-click. */
+const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_SLOP = 6;
 /** A path segment that only shows where the file lives: nothing to press. */
 const PATH_CRUMB = "flex h-7 max-w-[160px] items-center px-2 text-muted-foreground";
 
@@ -60,8 +66,145 @@ function TruncatedTip({ label, always, children }: { label: ReactNode; always?: 
   );
 }
 
+interface NameEdit {
+  /** The file being renamed, which may no longer be the one the trail shows. */
+  file: string;
+  /** What the field held at first: the name as the trail showed it. */
+  initial: string;
+  value: string;
+  /** What it renames: the file, or the note's title. */
+  renamesFile: boolean;
+}
+
+/**
+ * Renaming a note from its name in the trail, in place: the file when the trail
+ * shows file names (and for PDFs and loose files), the note's title otherwise.
+ * Enter or leaving the field keeps the change; Escape drops it.
+ */
+function useNameEdit(file: string, label: string, renamesFile: boolean) {
+  const commitTitle = useStore((state) => state.commitTitle);
+  const renameFile = useStore((state) => state.renameFile);
+  const [edit, setEdit] = useState<NameEdit | null>(null);
+  // Read by blur and unmount, which must not see an edit that already ended.
+  const editRef = useRef<NameEdit | null>(null);
+  // Shown while it is being written, so the old name doesn't flash back.
+  const [saving, setSaving] = useState<{ file: string; value: string } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Left from the keyboard: focus goes back to the name, not to the page.
+  const refocus = useRef(false);
+
+  const update = (next: NameEdit | null) => {
+    editRef.current = next;
+    setEdit(next);
+  };
+
+  const shown = saving?.file === file ? saving.value : label;
+  const start = () => update({ file, initial: shown, value: shown, renamesFile });
+
+  const commit = () => {
+    const current = editRef.current;
+    if (!current) return;
+    update(null);
+    const value = current.value.trim();
+    if (!value || value === current.initial) return;
+    const written = { file: current.file, value };
+    setSaving(written);
+    const done = current.renamesFile
+      ? renameFile(current.file, value).then((failed) => {
+          if (failed) toast.error("Couldn't rename the file", { description: failed });
+        })
+      : commitTitle(current.file, value);
+    void done.finally(() => setSaving((s) => (s === written ? null : s)));
+  };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+
+  // The pane went on to another note with the field still open.
+  useEffect(() => {
+    if (editRef.current && editRef.current.file !== file) commitRef.current();
+  }, [file]);
+
+  // Removing a focused input fires no blur. StrictMode also runs this cleanup
+  // on mount, so only commit if it really went away.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      queueMicrotask(() => {
+        if (!mounted.current) commitRef.current();
+      });
+    };
+  }, []);
+
+  const editing = edit !== null;
+  useLayoutEffect(() => {
+    if (editing) {
+      const input = inputRef.current;
+      if (!input) return;
+      input.focus();
+      // The name, ready to be typed over; a file's extension stays out of it.
+      const end = editRef.current?.renamesFile ? splitExtension(input.value).stem.length : input.value.length;
+      input.setSelectionRange(0, end);
+    } else if (refocus.current) {
+      refocus.current = false;
+      buttonRef.current?.focus();
+    }
+  }, [editing]);
+
+  // Keys typed into the field are the field's. This listens on the input itself,
+  // before anything around it (such as the PDF viewer's page keys) can act on them.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!editing || !input) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Enter also confirms what an input method is composing.
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Enter" || event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        refocus.current = true;
+        if (event.key === "Enter") commitRef.current();
+        else update(null);
+        return;
+      }
+      // Shortcuts with a modifier still reach the app.
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+    };
+    input.addEventListener("keydown", onKeyDown);
+    return () => input.removeEventListener("keydown", onKeyDown);
+  }, [editing]);
+
+  const field = edit && (
+    <span className={cn(CRUMB, NOTE_CRUMB, "cursor-text bg-foreground/[0.07]")}>
+      <span className="relative min-w-0">
+        {/* Sizes the box to what is typed, as the name sized the button. */}
+        <span aria-hidden="true" className="invisible block truncate whitespace-pre">
+          {edit.value || " "}
+        </span>
+        <input
+          ref={inputRef}
+          type="text"
+          aria-label={edit.renamesFile ? "File name" : "Title"}
+          value={edit.value}
+          onChange={(e) => update({ ...edit, value: e.target.value })}
+          onBlur={commit}
+          spellCheck={false}
+          autoComplete="off"
+          className="absolute inset-0 size-full min-w-0 select-text border-0 bg-transparent p-0 text-foreground outline-none"
+        />
+      </span>
+      <ChevronDown className="size-3.5 shrink-0 text-foreground" />
+    </span>
+  );
+
+  return { field, shown, start, buttonRef };
+}
+
 /**
  * The note's actions, from its name in the trail, as in a chat's title menu.
+ * A double-click on the name renames it in place instead.
  * A single opened file has no folder around it to pin, copy or delete it in,
  * so its menu also carries the ways to open the folders around it.
  */
@@ -73,6 +216,8 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
   const unpinNote = useStore((state) => state.unpinNote);
   const openPath = useStore((state) => state.openPath);
   const pinned = useStore((state) => state.pinnedNotePaths.includes(file));
+  // What the name in the trail is: the file's name, or the note's title.
+  const renamesFile = useStore((state) => !!loose || state.noteLabel === "filename" || isPdfPath(file));
   const dir = dirName(file);
   // For a loose file, the repository around it (if any) is another place to open.
   const [repoRoot, setRepoRoot] = useState<string | null>(null);
@@ -85,18 +230,37 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
   // Set when an item is chosen: focus then goes where the action takes it (the rename
   // dialog, the note), not back to the crumb, which made the two fight over it.
   const chose = useRef(false);
+  const [open, setOpen] = useState(false);
+  const name = useNameEdit(file, label, renamesFile);
+  // The press that opened the menu. The menu is modal, so the second press of a
+  // double-click never reaches the button: it lands outside the menu, on the same spot.
+  const opened = useRef<{ at: number; x: number; y: number } | null>(null);
+
+  const rename = () => {
+    chose.current = true;
+    setOpen(false);
+    name.start();
+  };
+
+  if (name.field) return name.field;
 
   return (
-    <DropdownMenu>
-      <TruncatedTip label={label}>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <TruncatedTip label={name.shown}>
         <DropdownMenuTrigger asChild>
           <button
+            ref={name.buttonRef}
             type="button"
             aria-current={loose ? undefined : "page"}
+            onPointerDown={(event) => {
+              if (event.button === 0 && !event.ctrlKey && !open) opened.current = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+            }}
+            // Should the first press not have opened the menu.
+            onDoubleClick={rename}
             // Open from aria-expanded: the tooltip shares this element and writes its own data-state over the menu's.
-            className={cn(CRUMB, "group/crumb max-w-[480px] gap-1 font-semibold text-foreground hover:bg-foreground/[0.07] focus-visible:bg-foreground/[0.07] aria-expanded:bg-foreground/[0.11]")}
+            className={cn(CRUMB, NOTE_CRUMB, "group/crumb hover:bg-foreground/[0.07] focus-visible:bg-foreground/[0.07] aria-expanded:bg-foreground/[0.11]")}
           >
-            <span data-truncate className="min-w-0 truncate">{label}</span>
+            <span data-truncate className="min-w-0 truncate">{name.shown}</span>
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-[color,rotate] duration-100 ease-[var(--ease-ui)] group-hover/crumb:text-foreground group-aria-expanded/crumb:rotate-180 group-aria-expanded/crumb:text-foreground" />
           </button>
         </DropdownMenuTrigger>
@@ -106,6 +270,17 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
         sideOffset={6}
         className="min-w-52"
         onClick={() => (chose.current = true)}
+        onPointerDownOutside={(event) => {
+          const press = event.detail.originalEvent;
+          const first = opened.current;
+          opened.current = null;
+          if (!first || press.button !== 0 || press.timeStamp - first.at > DOUBLE_CLICK_MS) return;
+          if (Math.abs(press.clientX - first.x) > DOUBLE_CLICK_SLOP || Math.abs(press.clientY - first.y) > DOUBLE_CLICK_SLOP) return;
+          // Or the press would take focus from the field to the page.
+          press.preventDefault();
+          event.preventDefault();
+          rename();
+        }}
         onCloseAutoFocus={(event) => {
           if (!chose.current) return;
           chose.current = false;
