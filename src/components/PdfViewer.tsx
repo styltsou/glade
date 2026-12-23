@@ -278,8 +278,8 @@ function PageList() {
 
 /**
  * The outline as a rail at the page edge, reusing the note view's preview rail
- * (same marks, hover scale, outline card and keyboard behavior), floated on a
- * glass pill because it draws over the page.
+ * (same place, marks, hover scale, outline card and keyboard behavior), on a
+ * glass tab at the pane's edge because a page can pass under it.
  */
 function OutlineRail() {
   const outline = useOutline();
@@ -295,7 +295,9 @@ function OutlineRail() {
   const sections = rows.map((row) => ({
     id: `${row.item.ref.objectNumber}`,
     label: row.item.title,
-    level: Math.min(row.depth + 1, 3),
+    // A note's title is its H1, so its sections are H2 and H3 marks: top-level
+    // entries take the H2 length and nested ones the H3, as in the notes rail.
+    level: Math.min(row.depth + 2, 3),
   }));
   const activeId = current ? `${current.objectNumber}` : "";
 
@@ -311,7 +313,12 @@ function OutlineRail() {
       }}
       ariaLabel="Document outline"
       outlineLabel="Document outline"
-      className="absolute top-[calc(50%+20px)] left-2 z-20 -translate-y-1/2"
+      // Where the notes rail sits: at the pane's edge (the tab's padding puts
+      // the marks 6px in), centered in the pages area below the toolbar. Its
+      // own compositing layer and the notes rail's z-index keep it above a
+      // page fitted to width, whose rendered tiles are layers of their own
+      // (WebKit can paint those over a positioned element that has none).
+      className="absolute top-[calc(50%+20px)] left-0 z-[60] -translate-y-1/2 will-change-transform"
     />
   );
 }

@@ -32,7 +32,23 @@ as they scroll near view. The outline is not a drawer: it reuses the note
 view's preview rail (the shared `SectionRail`), one dash per outline entry
 (shorter with depth), the current entry highlighted, with the same hover
 scaling, keyboard behavior and outline card on hover or focus, clickable to
-jump; because it draws over the page, it floats on a glass pill. Search is a
+jump. It sits exactly where the notes rail does (marks 6px in from the pane
+edge, centered in the pages area below the toolbar), on a glass tab flush with
+the pane edge: background-colored at 90% with a blur, rounded right corners, no
+border or shadow. Its padding is 6px on both sides of the marks: the tab is
+clipped (`clip-path`, so nothing else moves and the card stays put) to the
+longest mark drawn, 20px at rest and growing to 28px as a hovered mark
+lengthens, with the marks' own 100ms ease. At fit-width (16px page margin,
+kept on purpose) the resting tab covers the page's left 4px. Over the viewer's canvas it is invisible, so the rail looks
+identical to the notes one; it only shows, subtly, where a page passes under
+it (barely in light mode, as a dark tab over a white page in dark mode). It
+sits on its own compositing layer at the notes rail's z-index, so a page
+fitted to width stays under it. Top-level outline entries take the notes
+rail's H2 mark length and nested ones the H3 (a note's title is its H1). The
+outline card opens where the notes card does; its rows, in notes and PDFs
+alike, hover with a translucent foreground tint (6%) rather than the opaque
+accent. Over a PDF the card is 94% opaque instead of the notes' 65%: a white,
+high-contrast page (even in dark mode) showed too much through the glass. Search is a
 classic find bar
 (Mod+F, opened by overriding the viewer's `search:find` command): search as
 you type, match count, previous/next, match case and whole word, Escape to
