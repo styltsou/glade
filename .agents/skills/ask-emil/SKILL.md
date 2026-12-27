@@ -12,7 +12,7 @@ A **flow** is a path through the skills. Most UI work travels one **main flow**,
 
 ## The main flow: idea → ship
 
-1. **Not sure what it should look or feel like?** Detour through **`/prototype`**. It builds several genuinely different versions behind a live picker, then promotes the one you pick into the real code. Reach for it whenever a design question is hard to settle in words.
+1. **Not sure what it should look or feel like?** If you don't know how good products solve it, start with **`/ui-research`**: it opens the best references, measures what they do, and ends in one recommendation, or a handoff prompt for another agent if you ask for one. If you know the options but can't choose, detour through **`/prototype`**. It builds several genuinely different versions behind a live picker, then promotes the one you pick into the real code. Reach for it whenever a design question is hard to settle in words.
 
 2. **Build it.** Pick the builder by what's moving:
    - **`/pick-ui-library`** first if the task needs a dependency (dropdown, dialog, toast, drawer, command menu, drag and drop, charts). Don't let the agent hand-roll a toast.
@@ -27,6 +27,8 @@ A **flow** is a path through the skills. Most UI work travels one **main flow**,
    - **`/review-animations`** reviews the motion in the diff against a strict bar. Default to flagging; approval is earned.
    - **`/mobile-native`** if it runs on a phone as a web app: sticky hover, the 100vh bug, inputs that zoom, safe areas.
    - **`/animation-performance`** if anything drops frames.
+   - **`/fix-layout-shift`** if anything jumps while the page loads or after a click: late fonts, images, data, banners, buttons that move right before you tap them. It records a before and after video of every fix.
+   - **`/interrupt-ui`** if anything opens and closes: it interrupts every animation halfway and fixes the ones that jump, restart, or ignore clicks.
 
 4. **Learn from the session.** **`/learn-taste`** closes the loop. Run it at the end, in the same session, before you clear: it collects every design correction you made (including edits you made yourself) and turns each into a rule with its why, so the next agent doesn't repeat the mistake.
 
@@ -64,9 +66,16 @@ Model-invoked skills the others lean on. Reach for them directly when the **know
 | "Make the app feel better" | `/improve-animations` |
 | "What could animate here?" | `/find-animation-opportunities` |
 | "Too much is moving" | `/remove-animations` |
+| "How do the best apps do this?" | `/ui-research` |
 | "Give me a few options" | `/prototype` |
 | "Which library should I use?" | `/pick-ui-library` |
 | "Works in Chrome, feels wrong on my phone" | `/mobile-native` |
 | "Try the worst case" | `/break-ui` |
+| "The page jumps while it loads" / "the button moved as I clicked" | `/fix-layout-shift` |
+| "It jumps when I click quickly" | `/interrupt-ui` |
 | "What's that bouncy thing called?" | `/animation-vocabulary` |
 | "Stop making that mistake" | `/learn-taste` |
+
+---
+
+Before/after examples and docs for this skill: https://aiforui.dev/skills/ask-emil
