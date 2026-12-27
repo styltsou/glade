@@ -35,7 +35,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 
 ### 🔍 Navigation & Discovery
 
-- **File Tree** — Collapsible, hierarchical sidebar with drag-and-drop reorganization.
+- **File Tree** — Collapsible, hierarchical sidebar with drag-and-drop reorganization. Click a folder to expand or collapse it; double-click it to open its overview.
 - **Table of Contents** — Auto-generated from headings (H1–H4), clickable with scroll tracking.
 - **Full-Text Search** — Blazing fast search across all notes, powered by the Rust backend.
 - **Find & Replace** — `Cmd/Ctrl+F` with support for case-sensitive, whole-word, and regex matching.

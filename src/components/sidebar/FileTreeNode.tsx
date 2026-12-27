@@ -143,6 +143,9 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
 
   const handleClick = (e?: React.MouseEvent) => {
     if (entry.is_dir) {
+      // The later clicks of a double-click open the folder (onDoubleClick), so only
+      // the first one folds or unfolds it. From the keyboard, detail is 0.
+      if (e && e.detail > 1) return;
       toggleFolderExpanded(entry.path);
     } else {
       // Ctrl/Cmd-click: new tab. Alt-click: beside the current note.
@@ -182,6 +185,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               <Tip label={entry.name} side="right">
                 <button
                   onClick={handleClick}
+                  onDoubleClick={() => navigateToFolder(entry.path)}
                   onMouseDown={handleMouseDown}
                   className={cn(
                     "flex items-center gap-1.5 w-full rounded-lg px-2.5 py-[7px] text-sm font-medium tracking-[-0.005em] transition-colors cursor-pointer text-sidebar-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"

@@ -7,6 +7,7 @@
 - Open the Links drawer to see both the notes that link to the current note and the notes it links to. Resize the drawer or the table of contents as you work.
 - Choose whether Glade shows note titles or full file names in the sidebar, tabs, breadcrumbs, and Home.
 - Open the note’s actions from the last breadcrumb. Rename, duplicate, pin, reveal the note in your file manager, or copy its path from the menu.
+- Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it.
 - Open a different folder or file in the current window. Open Recent now uses the same layout as the command palette.
 
 ### Save web pages

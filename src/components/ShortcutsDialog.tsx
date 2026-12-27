@@ -67,6 +67,8 @@ const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
       { label: "Open in the current tab", shortcuts: [], keys: [["Click"]] },
       { label: "Open in a new tab", shortcuts: [], keys: [[isMac() ? "⌘" : "Ctrl", "Click"], ["Middle-click"]] },
       { label: "Open to the side", shortcuts: [], keys: [[isMac() ? "⌥" : "Alt", "Click"]] },
+      { label: "Expand or collapse a folder", shortcuts: [], keys: [["Click"]] },
+      { label: "Open a folder", shortcuts: [], keys: [["Double-click"]] },
     ],
   },
   {
