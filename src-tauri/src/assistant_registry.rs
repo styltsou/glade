@@ -80,13 +80,17 @@ pub fn entry(provider: Provider) -> Option<Entry> {
         .or_else(|| find_entry(SNAPSHOT, id))
 }
 
-fn client() -> Result<reqwest::Client, String> {
+/// A client with the app's TLS set up, for whatever else is left to choose.
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    reqwest::Client::builder()
+    reqwest::Client::builder().connect_timeout(Duration::from_secs(20))
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    client_builder()
         .user_agent(concat!("Glade/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(20))
         .build()
         .map_err(|_| "Could not prepare a network connection".to_owned())
 }

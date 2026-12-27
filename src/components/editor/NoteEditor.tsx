@@ -48,6 +48,7 @@ import { EditableTitle } from "./EditableTitle";
 import { TagInput } from "@/components/TagInput";
 import { RawEditor, type RawEditorHandle } from "./RawEditor";
 import { PropertiesPanel } from "./PropertiesPanel";
+import { WebPageCard } from "./WebPageCard";
 import { LinkInteractionPopover } from "./LinkPopover";
 import { CaretLinkPopover, LinkUrlForm } from "./LinkUrlForm";
 import { TableControls } from "./tables/TableControls";
@@ -674,6 +675,8 @@ export function NoteEditor({
 					<PropertiesPanel />
 				</div>
 
+				<WebPageCard path={activeNote.path} place="above" />
+
 				{isRawMode ? (
 					<RawEditor
 						ref={rawEditorRef}
@@ -688,6 +691,8 @@ export function NoteEditor({
 				) : (
 					<EditorContent editor={editor} className="tiptap-editor-host" />
 				)}
+
+				<WebPageCard path={activeNote.path} place="below" />
 
 				{editor && isEditMode && !isRawMode && <TableControls editor={editor} />}
 

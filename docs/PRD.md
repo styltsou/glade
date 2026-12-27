@@ -54,6 +54,7 @@ Developers, technical writers and people who keep markdown in folders (repos, Ob
 ### Navigation
 - File tree with drag-and-drop, pinned notes, tags (from frontmatter), full-text search, command palette (`Cmd/Ctrl+P`).
 - Standard relative markdown links (`[API](../reference/api.md)`), inserted with `@`. Links outside the open folder are marked and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it. Backlinks panel.
+- Links to a section (`#heading`, `note.md#heading`, `[[Note#Heading]]`) scroll to it.
 - Collapsing breadcrumbs with a hover card for hidden segments.
 
 ### Tabs and split views
@@ -62,6 +63,7 @@ Developers, technical writers and people who keep markdown in folders (repos, Ob
 
 ### Appearance and extras
 - Themes: Claude, Everforest, Rose Pine, Monochrome, each light and dark, or follow the system.
+- Save a web page as a note, with its images and, if wanted, other pages of the site it links to.
 - Safe deletes (system trash), export to PDF / Markdown / PNG for diagrams.
 
 ## 5. Out of scope

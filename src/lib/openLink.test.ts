@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { invoke, openUrl, store } = vi.hoisted(() => ({
 	invoke: vi.fn(),
 	openUrl: vi.fn(),
-	store: { linkNavigate: vi.fn(), setMissingLink: vi.fn(), openNote: vi.fn() },
+	store: { linkNavigate: vi.fn(), setMissingLink: vi.fn(), openNote: vi.fn(), openPath: vi.fn(), showSection: vi.fn() },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
@@ -19,8 +19,10 @@ beforeEach(() => {
 	invoke.mockImplementation(async (_cmd: string, { hrefs }: { hrefs: string[] }) =>
 		hrefs.map((href) => {
 			if (/^[a-z][a-z0-9+.-]+:/i.test(href)) return { href, kind: "web", abs: null, rel: null };
-			const kind = !onDisk.has(href) ? "missing" : /\.md$/.test(href) ? "inside" : "file";
-			return { href, kind, abs: `/root/${href}`, rel: href };
+			if (href.startsWith("#")) return { href, kind: "anchor", abs: null, rel: null };
+			const [path] = href.split("#");
+			const kind = !onDisk.has(path) ? "missing" : /\.md$/.test(path) ? "inside" : "file";
+			return { href, kind, abs: `/root/${path}`, rel: path };
 		}),
 	);
 });
@@ -68,6 +70,18 @@ describe("openLink", () => {
 		await openLink(href, false, "a.md");
 		expect(store.linkNavigate).toHaveBeenCalled();
 		expect(openUrl).not.toHaveBeenCalled();
+	});
+
+	it("shows the section a link names, here or in another note", async () => {
+		await openLink("#set%20up", false, "a.md");
+		expect(store.showSection).toHaveBeenLastCalledWith("a.md", "set up");
+		expect(store.linkNavigate).not.toHaveBeenCalled();
+		await openLink("notes.md#usage", false, "a.md");
+		expect(store.showSection).toHaveBeenLastCalledWith("notes.md", "usage");
+		expect(store.linkNavigate).toHaveBeenCalledWith("notes.md");
+		// A link without one drops a section still waiting for another note.
+		await openLink("notes.md", false, "a.md");
+		expect(store.showSection).toHaveBeenLastCalledWith("notes.md", null);
 	});
 
 	it("offers to create a missing note instead of browsing to it", async () => {

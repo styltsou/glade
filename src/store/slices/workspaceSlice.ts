@@ -253,7 +253,9 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
 
     // Start from a clean slate so nothing from the previous root leaks in.
     resetNoteSession();
+    for (const run of Object.values(before.webPages)) run.stop.abort();
     set({
+      webPages: {},
       target,
       homeOpen: false,
       workspaceError: null,

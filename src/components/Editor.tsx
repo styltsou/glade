@@ -12,7 +12,7 @@ import {
 import { NoteEditor } from "@/components/editor/NoteEditor";
 import { NoteLinkPreview } from "@/components/editor/NoteLinkPreview";
 import { NoteHeader } from "@/components/editor/NoteHeader";
-import { TableOfContents } from "@/components/editor/TableOfContents";
+import { TableOfContents, glideToHeading } from "@/components/editor/TableOfContents";
 import { ReferencesPanel, useNoteLinks } from "@/components/editor/ReferencesPanel";
 import { SearchHighlight } from "@/components/editor/SearchHighlight";
 import type { RawEditorHandle } from "@/components/editor/RawEditor";
@@ -24,6 +24,8 @@ import { isDocumentEdit } from "@/lib/editorUpdates";
 import { extensions } from "./editor/extensions";
 import { useSaveNote } from "@/hooks/useSaveNote";
 import { splitNoteTitle, restoreNoteTitle, type NoteTitle } from "@/lib/noteTitle";
+import { findSection } from "@/lib/headingAnchors";
+import { pastedWebPage, WEB_PAGE_EVENT, WEB_PAGE_TITLE_EVENT, type WebPageDetail, type WebPageTitleDetail } from "@/lib/pasteWebPage";
 import { hasNoteTitle, headingText, PASTE_NOTE_EVENT, type PasteNoteDetail } from "@/lib/pastedNote";
 import { isUntitled } from "@/lib/paths";
 import { useMarkdownFidelity } from "@/hooks/useMarkdownFidelity";
@@ -576,9 +578,57 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   /** Nothing in the note yet, not even a title. */
   const isEmptyNote = () => !latestContentRef.current.trim();
 
+  /** The link goes in the note, so it is kept whatever happens, and below it is the offer to save the page. */
+  const takeWebPage = (url: string) => {
+    if (!editor || !activeNote) return;
+    editor.chain().focus().setContent({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: url, marks: [{ type: "link", attrs: { href: url } }] }] }] }, { emitUpdate: true }).focus("end").run();
+    void useStore.getState().readWebPage(activeNote.path, url, latestContentRef.current);
+  };
+  const takeWebPageRef = useRef(takeWebPage);
+  takeWebPageRef.current = takeWebPage;
+
+  useEffect(() => {
+    const onWebPage = (e: Event) => {
+      const detail = (e as CustomEvent<WebPageDetail>).detail;
+      if (detail.handled || !editor || isRawMode || detail.path !== activeNote?.path) return;
+      // The card's own address may be a second try, with the first link still here.
+      const link = useStore.getState().webPages[detail.path]?.link;
+      if (!isEmptyNote() && latestContentRef.current !== link) return;
+      detail.handled = true;
+      takeWebPageRef.current(detail.url);
+    };
+    const onTitle = (e: Event) => {
+      const detail = (e as CustomEvent<WebPageTitleDetail>).detail;
+      if (detail.changed || !editor || isRawMode || conflictRef.current || detail.path !== activeNote?.path) return;
+      const from = latestContentRef.current;
+      const { tr, doc, schema } = editor.state;
+      doc.descendants((node, pos) => {
+        if (tr.docChanged || node.text !== detail.url || !node.marks.some((mark) => mark.type.name === "link")) return;
+        tr.replaceWith(pos, pos + node.nodeSize, schema.text(detail.title, node.marks));
+      });
+      if (!tr.docChanged) return;
+      // Undo takes the pasted link away, not just its title. And text that isn't an address
+      // would otherwise stop being a link.
+      editor.view.dispatch(tr.setMeta("addToHistory", false).setMeta("preventAutolink", true));
+      detail.changed = { from, to: latestContentRef.current };
+    };
+    window.addEventListener(WEB_PAGE_EVENT, onWebPage);
+    window.addEventListener(WEB_PAGE_TITLE_EVENT, onTitle);
+    return () => {
+      window.removeEventListener(WEB_PAGE_EVENT, onWebPage);
+      window.removeEventListener(WEB_PAGE_TITLE_EVENT, onTitle);
+    };
+  }, [editor, isRawMode, activeNote?.path]);
+
   pasteNoteRef.current = (event: ClipboardEvent) => {
     if (isRawMode || !isEmptyNote()) return false;
     const text = event.clipboardData?.getData("text/plain") ?? "";
+    const url = activeNote && pastedWebPage(text, activeNote.path);
+    if (url) {
+      event.preventDefault();
+      takeWebPageRef.current(url);
+      return true;
+    }
     if (!hasNoteTitle(text)) return false;
     event.preventDefault();
     void adoptNoteRef.current(text.replace(/^(?:[ \t]*\r?\n)+/, ""));
@@ -667,6 +717,31 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       editor.off("update", updateHeadings);
     };
   }, [editor]);
+
+  // A followed link named a section of this note. Declared after the effect that loads
+  // the note, so its headings are there and its last scroll position is already restored.
+  const pendingSection = useStore((state) => state.pendingSection);
+  useEffect(() => {
+    if (!pendingSection || !focused || !editor || !hasCachedNote || pendingSection.path !== activeNote?.path) return;
+    useStore.getState().showSection(pendingSection.path, null);
+    if (isRawMode) return;
+    const headings: { text: string; pos: number }[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "heading") headings.push({ text: node.textContent, pos });
+    });
+    // The title is a heading of the file too, though not of the editor.
+    const at = findSection([activeNote.title, ...headings.map((h) => h.text)], pendingSection.section);
+    if (at < 0) {
+      toast("Section not found", { description: `This note has no heading for “${pendingSection.section}”.` });
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (editor.isDestroyed) return;
+      const node = at === 0 ? null : editor.view.nodeDOM(headings[at - 1].pos);
+      if (node instanceof HTMLElement) glideToHeading(node);
+      else if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    });
+  }, [pendingSection, focused, editor, hasCachedNote, activeNote?.path, activeNote?.title, isRawMode]);
 
   const noteLinks = useNoteLinks(activeNote?.path, activeNote?.updated);
   const hasLinks = noteLinks.referencedIn.length + noteLinks.linksTo.length > 0;

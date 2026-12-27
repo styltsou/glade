@@ -7,6 +7,7 @@ import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } fr
 import * as T from "@/lib/tabs";
 import { isAbsolutePath } from "@/lib/links";
 import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
+import type { PageNote } from "@/lib/webPage";
 import { splitNoteTitle } from "@/lib/noteTitle";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
@@ -36,7 +37,15 @@ export interface NoteSlice {
   savedVersion: number;
   /** Re-read a note from disk and replace what is shown (body included). */
   reloadNote: (path: string) => Promise<void>;
-  createNote: (folder?: string) => Promise<void>;
+  /** Resolves to where the note is, or null when it couldn't be made. */
+  createNote: (folder?: string) => Promise<string | null>;
+  /** A note's text without its properties, with what is typed but not saved yet; null when it can't be read. */
+  noteText: (path: string) => Promise<string | null>;
+  /**
+   * Put a whole new text in a note, if it still says `expected`. Properties are added, and
+   * ones it has already are kept. Resolves to whether it did.
+   */
+  replaceNote: (path: string, expected: string, note: PageNote) => Promise<boolean>;
   /** A just created note whose title field should take the keyboard. */
   focusTitlePath: string | null;
   clearFocusTitle: () => void;
@@ -97,6 +106,9 @@ export interface NoteSlice {
   /** Follow a link to a note, in the active tab (Back returns from it). */
   linkNavigate: (path: string) => Promise<void>;
   missingLink: MissingLink | null;
+  /** The section a followed link named, until the editor showing that note has scrolled to it. */
+  pendingSection: { path: string; section: string } | null;
+  showSection: (path: string, section: string | null) => void;
   setMissingLink: (link: MissingLink | null) => void;
   refreshNoteMeta: (path: string) => Promise<void>;
   applyNoteMeta: (note: NoteData) => void;
@@ -143,6 +155,7 @@ function movedState(s: StoreState, from: string, to: string): Partial<StoreState
     tocInitialized: moveKeys(s.tocInitialized),
     referencesOpen: moveKeys(s.referencesOpen),
     propertiesCollapsed: moveKeys(s.propertiesCollapsed),
+    webPages: moveKeys(s.webPages),
   };
 }
 
@@ -380,10 +393,42 @@ const noteActions = (
         isRawMode: { ...state.isRawMode, [note.path]: false },
       }));
       await get().openNote(note.path, "active", note);
+      return note.path;
     } catch (e) {
       set({ vaultError: String(e) });
       toast.error("Couldn't create the note", { description: errorText(e) });
+      return null;
     }
+  },
+
+  noteText: async (path: string) => {
+    let text: string | null = null;
+    try {
+      // Not a change, but it saves what is waiting first.
+      await changeOpenFiles(path, async () => {
+        text = (await invoke<NoteData>("read_note", { path })).body;
+        return path;
+      });
+    } catch {
+      return null;
+    }
+    return text;
+  },
+
+  replaceNote: async (path: string, expected: string, { body, properties }: PageNote) => {
+    let replaced = false;
+    await changeOpenFiles(path, async () => {
+      // Checked again when it is run again: what was typed meanwhile has been saved over it.
+      const { body: now } = await invoke<NoteData>("read_note", { path });
+      replaced = now.trim() === expected.trim();
+      if (!replaced) return path;
+      await invoke("write_note", { path, content: body, force: false });
+      for (const [key, value] of properties) {
+        await invoke("set_property", { path, key, value: { kind: "scalar", value }, mode: "create" }).catch(() => {});
+      }
+      return path;
+    });
+    return replaced;
   },
 
   focusTitlePath: null,
@@ -720,6 +765,8 @@ const noteActions = (
     await get().selectNote(path);
   },
   missingLink: null,
+  pendingSection: null,
+  showSection: (path: string, section: string | null) => set({ pendingSection: section === null ? null : { path, section } }),
   setMissingLink: (link: MissingLink | null) => set({ missingLink: link }),
 
   propertiesCollapsed: {},

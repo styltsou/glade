@@ -52,6 +52,8 @@ export default defineConfig(async () => ({
           if (!id.includes("node_modules")) return undefined;
           // Preserve the viewer's lazy engine, language and asset chunks.
           if (/\/(@embedpdf|@jitl|@peculiar)\/|\/(quickjs-emscripten-core|asn1js|pkijs|bytestreamjs|bidi-js)\//.test(id)) return undefined;
+          // Only loads when a web page is saved.
+          if (/\/(defuddle|temml|mathml-to-latex)\//.test(id)) return "web-page";
           if (/\/(sigma|graphology[^/]*)\//.test(id)) return "graph";
           if (/lowlight|highlight\.js/.test(id)) return "syntax";
           if (/codemirror|@lezer|@uiw\//.test(id)) return "codemirror";

@@ -4,6 +4,7 @@ import { formatTooltipDate } from "@/lib/dates";
 import { isUntitled, splitExtension } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { PASTE_NOTE_EVENT, splitPastedNote, type PasteNoteDetail } from "@/lib/pastedNote";
+import { pastedWebPage, sendWebPage } from "@/lib/pasteWebPage";
 import { Tip } from "@/components/ui/tooltip";
 
 interface EditableTitleProps {
@@ -116,7 +117,14 @@ export function EditableTitle({ title, path, created, onDone }: EditableTitlePro
    */
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const current = editRef.current;
-    const note = current && splitPastedNote(e.clipboardData.getData("text/plain"));
+    const text = e.clipboardData.getData("text/plain");
+    // A lone web address: the note becomes that page, title and all.
+    const url = current && !current.value ? pastedWebPage(text, current.path) : null;
+    if (url && sendWebPage(current!.path, url)) {
+      e.preventDefault();
+      return;
+    }
+    const note = current && splitPastedNote(text);
     if (!current || !note) return;
     const detail: PasteNoteDetail = { path: current.path, note, handled: null, done: Promise.resolve() };
     window.dispatchEvent(new CustomEvent(PASTE_NOTE_EVENT, { detail }));

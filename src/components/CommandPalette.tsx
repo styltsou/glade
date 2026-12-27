@@ -22,6 +22,7 @@ import {
   Network as NetworkIcon,
   Delete as DeleteKeyIcon,
   Eye as EyeIcon,
+  Globe as GlobeIcon,
   FilePlus as FilePlusIcon,
   FileText as FileTextIcon,
   FolderOpen as FolderOpenIcon,
@@ -75,6 +76,7 @@ const isPicker = (m: PaletteMode) => m === "themes" || m === "modes";
 type CommandId =
   | Exclude<GlobalCommand, "toggle-command-palette">
   | "duplicate-note"
+  | "save-web-page"
   | "add-property"
   | "export-note"
   | "close-folder"
@@ -116,6 +118,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
     items: [
       { id: "new-note", label: "New note", icon: FilePlusIcon },
       { id: "new-folder", label: "New folder", icon: FolderPlusIcon },
+      { id: "save-web-page", label: "Save web page as a note", icon: GlobeIcon },
       { id: "rename-file", label: "Rename file", icon: PencilLineIcon },
     ],
   },
@@ -176,6 +179,7 @@ function isAvailable(id: CommandId): boolean {
   switch (id) {
     case "new-note":
     case "new-folder":
+    case "save-web-page":
       return inFolder;
     case "duplicate-note":
     case "add-property":
@@ -265,6 +269,9 @@ function runCommand(id: CommandId): boolean {
       break;
     case "new-folder":
       s.openCreateFolder(s.currentFolder || undefined);
+      break;
+    case "save-web-page":
+      void s.askWebPage(s.currentFolder || undefined);
       break;
     case "duplicate-note":
       if (note) void s.duplicateNote(note.path);

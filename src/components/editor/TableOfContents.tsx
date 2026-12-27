@@ -27,7 +27,7 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 4);
 let stopScroll: (() => void) | null = null;
 
 /** Scroll `heading` to just below the top of its scroller, then flash it. Any user scroll cancels the glide. */
-function glideToHeading(heading: HTMLElement) {
+export function glideToHeading(heading: HTMLElement) {
   stopScroll?.();
   const flash = () => {
     if (prefersReducedMotion()) return;

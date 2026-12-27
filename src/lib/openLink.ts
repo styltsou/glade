@@ -5,6 +5,7 @@ import { useStore } from "@/store";
 import { dirName, isPdfPath } from "@/lib/paths";
 import { encodePath, isOpenableWebHref, wikiTarget } from "@/lib/links";
 import { stripLineNumber, webAddress } from "@/lib/autolink";
+import { linkSection } from "@/lib/headingAnchors";
 
 export interface LinkInfo {
   href: string;
@@ -69,14 +70,22 @@ export async function openLink(href: string, modifier: boolean, fromPath?: strin
       if (isOpenableWebHref(url)) await openUrl(url);
       break;
     }
+    case "anchor":
+      store.showSection(from, linkSection(href));
+      break;
     case "inside":
+      store.showSection(info.rel!, linkSection(href));
       if (mode === "active") store.linkNavigate(info.rel!);
       else void store.openNote(info.rel!, mode);
       break;
     case "outside":
       // Plain click: view it here as a loose file. Modifier: open its folder.
+      if (mode === "active" && modifier) {
+        store.openPath(dirName(info.abs!));
+        break;
+      }
+      store.showSection(info.abs!, linkSection(href));
       if (mode !== "active") void store.openNote(info.abs!, mode);
-      else if (modifier) store.openPath(dirName(info.abs!));
       else store.linkNavigate(info.abs!);
       break;
     case "missing":

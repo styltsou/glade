@@ -12,6 +12,8 @@
 - [x] Block handles, table controls, preview rail, collapsing breadcrumbs
 - [x] Pinned notes and folders, tags, full-text search, command palette
 - [x] Export to PDF / Markdown / PNG
+- [x] Save web pages as notes, with linked pages of the same site — [details](./web-pages.md)
+- [x] Links to sections (`#heading`, `note.md#heading`)
 - [x] Light/dark themes, local Linux install with launcher icon
 
 ## Next

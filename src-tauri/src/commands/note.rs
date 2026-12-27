@@ -213,7 +213,7 @@ pub async fn remove_property(window: tauri::Window, path: String, key: String) -
 
 /// `base`, or the first `base-2`, `base-3`... for which no `stem.ext` is in
 /// `dir` (case-insensitive). `ignore` is the file being named.
-fn unique_stem(dir: &Path, base: &str, ext: &str, ignore: Option<&Path>) -> String {
+pub(super) fn unique_stem(dir: &Path, base: &str, ext: &str, ignore: Option<&Path>) -> String {
     let mut taken = std::collections::HashSet::new();
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {

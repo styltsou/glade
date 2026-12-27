@@ -51,7 +51,7 @@ describe("note files", () => {
 	});
 
 	it("starts a note beside a loose file from a new tab", () => {
-		const createNote = vi.fn(async () => {});
+		const createNote = vi.fn(async () => null);
 		useStore.setState({
 			target: { kind: "file", path: "/notes/sub/brigada.md" },
 			tabsState: T.initialTabs("/notes/sub/brigada.md"),

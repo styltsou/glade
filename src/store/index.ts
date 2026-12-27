@@ -8,6 +8,7 @@ import { createDialogSlice, type DialogSlice } from "./slices/dialogSlice";
 import { createHomeSlice, type HomeSlice } from "./slices/homeSlice";
 import { createSidebarSlice, type SidebarSlice } from "./slices/sidebarSlice";
 import { createTabsSlice, type TabsSlice } from "./slices/tabsSlice";
+import { createWebPageSlice, type WebPageSlice } from "./slices/webPageSlice";
 import { createSettingsSlice, type SettingsSlice } from "./slices/settingsSlice";
 
 export type StoreState = ThemeSlice &
@@ -18,6 +19,7 @@ export type StoreState = ThemeSlice &
   HomeSlice &
   SidebarSlice &
   TabsSlice &
+  WebPageSlice &
   SettingsSlice;
 
 
@@ -32,6 +34,7 @@ export const useStore = create<StoreState>()(
       ...createHomeSlice(...a),
       ...createSidebarSlice(...a),
       ...createTabsSlice(...a),
+      ...createWebPageSlice(...a),
       ...createSettingsSlice(...a),
     }),
     {

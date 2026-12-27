@@ -40,7 +40,7 @@ pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         .expect("unbounded range")
 }
 
-fn note_context(window: &tauri::Window, note: &str) -> Result<(PathBuf, String), AppError> {
+pub(super) fn note_context(window: &tauri::Window, note: &str) -> Result<(PathBuf, String), AppError> {
     let root = root_for(window)?;
     let note_abs = resolve_markdown(&root, note)?;
     let dir = note_abs.parent().unwrap_or(&root).to_path_buf();
@@ -51,7 +51,7 @@ fn note_context(window: &tauri::Window, note: &str) -> Result<(PathBuf, String),
     Ok((dir, stem))
 }
 
-fn destination(note_dir: &Path) -> Result<PathBuf, AppError> {
+pub(super) fn destination(note_dir: &Path) -> Result<PathBuf, AppError> {
     let folder = config::load_config().map(|c| c.image_folder).unwrap_or_default();
     let dir = attachment_dir(note_dir, &folder);
     fs::create_dir_all(&dir)?;

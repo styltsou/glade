@@ -41,8 +41,9 @@ libc = "0.2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-window-state = "2"
-# Agent installs from the ACP Registry; the same crates and features the updater already uses.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# Agent installs from the ACP Registry, and web pages saved as notes.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip"] }
+encoding_rs = "0.8"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 flate2 = "1"
 tar = "0.4"

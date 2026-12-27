@@ -7,6 +7,7 @@ pub mod export;
 pub mod folders;
 pub mod links;
 pub mod images;
+pub mod web;
 
 pub use vault::*;
 pub use note::*;
@@ -17,3 +18,4 @@ pub use export::*;
 pub use folders::*;
 pub use links::*;
 pub use images::*;
+pub use web::*;
