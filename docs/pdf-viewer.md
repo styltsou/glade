@@ -111,7 +111,8 @@ when that is on screen, else in a new tab. The PDF is only read.
   area holds text the table lacks (exponents are the usual loss), or its cells
   were cut wrongly, it becomes a picture too. Larger images without a caption are
   added where they stand, unless they repeat from page to page or lie behind text.
-  Those on the first page of a paper are left out: logos and covers.
+  Those on the first page of a paper are left out: logos and covers. Images level
+  with each other go on consecutive lines, which a note shows as a grid.
 - `lib/pdfNote.ts` has the viewer's engine draw the areas (`lib/pdfEngine.ts`,
   twice the page's size, without link frames) and saves them like pasted images,
   so the image folder setting applies. A table that can't be found or drawn stays

@@ -371,6 +371,19 @@
   vertical-align: middle;
 }
 
+/* Several pictures on their own: rows of one height (sizes from lib/imageGrid.ts).
+   The spaces between them take no room. */
+.tiptap-editor p.image-grid {
+  font-size: 0;
+  line-height: 0;
+  caret-color: transparent;
+}
+
+.tiptap-editor p.image-grid img:not(.ProseMirror-separator) {
+  border-radius: var(--radius-md);
+  vertical-align: middle;
+}
+
 .tiptap-editor img.ProseMirror-selectednode {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
@@ -777,6 +790,18 @@
   z-index: 60;
   pointer-events: none;
   opacity: 0.5;
+}
+
+.note-image-drag-ghost {
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}
+
+/* Beside an image: a line down its side. */
+.note-block-drop-line.beside {
+  width: 3px;
+  margin: 0 0 0 -1.5px;
+  border-radius: 1.5px;
 }
 
 .note-block-drop-line {

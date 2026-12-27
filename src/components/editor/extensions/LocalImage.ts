@@ -7,7 +7,9 @@ import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { openLightbox } from "@/components/Lightbox";
-import { addPastedImage } from "@/lib/insertImage";
+import { addPastedImages } from "@/lib/insertImage";
+import { gridStyles, imageCount, isPictureParagraph, type ImageSize } from "@/lib/imageGrid";
+import { startImageDrag } from "../blocks/imagePointerDrag";
 import { paneNotePath } from "./PaneNote";
 
 /** Resolve a markdown image source to something the webview can load. */
@@ -59,6 +61,10 @@ export function restoreImageSrc(src: string | null): string | null {
   return relativeLink(noteAbs, abs);
 }
 
+/** Sizes of the images loaded so far, by address: a grid is laid out from them. */
+const sizes = new Map<string, ImageSize>();
+const sizeKey = (src: string) => src.replace(/\?glade_version=\d+$/, "");
+
 const FROM_MARKDOWN = "data-from-markdown";
 
 function escapeAttribute(value: string, inTable: boolean): string {
@@ -87,6 +93,31 @@ function imageParagraphClass(node: PMNode): string | null {
   return (images === 1 && !linked ? "image-paragraph image-single" : "image-paragraph") + lone;
 }
 
+/** How the images of a grid are sized, once all of them have loaded. */
+function gridStylesOf(paragraph: PMNode, notePath: string | null | undefined): string[] | null {
+  const own: ImageSize[] = [];
+  let missing = false;
+  paragraph.forEach((child) => {
+    if (child.type.name !== "image") return;
+    const size = sizes.get(sizeKey(displayImageSrc(child.attrs.src, notePath) ?? ""));
+    if (size) own.push(size);
+    else missing = true;
+  });
+  return missing ? null : gridStyles(own);
+}
+
+/** The image that Backspace or Delete at a caret in a paragraph of images removes, with the space around it. */
+function imageAtCaret(paragraph: PMNode, offset: number, back: boolean): { from: number; to: number; image: number } | null {
+  let found: { from: number; to: number; image: number } | null = null;
+  paragraph.forEach((child, at) => {
+    if (child.type.name !== "image") return;
+    const end = at + child.nodeSize;
+    if (back && end <= offset) found = { from: at, to: offset, image: at };
+    else if (!back && at >= offset && !found) found = { from: offset, to: end, image: at };
+  });
+  return found;
+}
+
 /**
  * Image whose stored `src` stays exactly as written in the markdown; only the
  * rendered element points at the local-image protocol.
@@ -97,6 +128,8 @@ export const LocalImage = Image.extend({
       markdown: {
         serialize(state: any, node: any, parent: any, index: number) {
           const { src, alt, title, width, height } = node.attrs;
+          // Each image of a grid on a line of its own; in a table a line is a row.
+          if (index > 0 && !state.inTable && isPictureParagraph(parent)) state.out = `${state.out.replace(/ +$/, "")}\n`;
           if (width || height) {
             // Markdown has no way to give an image a size.
             const attrs = Object.entries({ src, alt, title, width, height })
@@ -130,6 +163,26 @@ export const LocalImage = Image.extend({
     };
   },
 
+  addKeyboardShortcuts() {
+    // Between two images is a space that can't be seen: take the image with it.
+    const remove = (back: boolean) => () => {
+      const { selection, tr } = this.editor.state;
+      const { $from } = selection;
+      if (!selection.empty || !isPictureParagraph($from.parent) || imageCount($from.parent) < 2) return false;
+      const found = imageAtCaret($from.parent, $from.parentOffset, back);
+      if (!found) return false;
+      const start = $from.start();
+      tr.delete(start + found.from, start + found.to);
+      // No space left behind at the end of the line, which would show up in the file.
+      const last = tr.doc.nodeAt($from.before())?.lastChild;
+      const end = tr.mapping.map($from.end());
+      if (last?.isText) tr.delete(end - last.nodeSize, end);
+      this.editor.view.dispatch(tr.scrollIntoView());
+      return true;
+    };
+    return { ...this.parent?.(), Backspace: remove(true), Delete: remove(false) };
+  },
+
   addProseMirrorPlugins() {
     const editor = this.editor;
     return [
@@ -141,7 +194,33 @@ export const LocalImage = Image.extend({
             // Decorations change the rendered URL without editing the image's Markdown attributes.
             if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta("localImagesChanged", true));
           });
-          return { destroy: unsubscribe };
+          // A grid needs the sizes of its images. "load" doesn't bubble, so it is caught on the way down.
+          let frame = 0;
+          const measured = (event: Event) => {
+            const img = event.target;
+            if (!(img instanceof HTMLImageElement) || img.classList.contains("ProseMirror-separator")) return;
+            const src = sizeKey(img.getAttribute("src") ?? "");
+            // One that can't be shown still has a place.
+            const size = event.type === "load" ? { width: img.naturalWidth, height: img.naturalHeight } : { width: 240, height: 160 };
+            const known = sizes.get(src);
+            if (known?.width === size.width && known.height === size.height) return;
+            sizes.set(src, size);
+            if (!img.closest("p.image-paragraph:not(.image-lone)")) return;
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+              if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta("localImagesChanged", true));
+            });
+          };
+          view.dom.addEventListener("load", measured, true);
+          view.dom.addEventListener("error", measured, true);
+          return {
+            destroy: () => {
+              unsubscribe();
+              cancelAnimationFrame(frame);
+              view.dom.removeEventListener("load", measured, true);
+              view.dom.removeEventListener("error", measured, true);
+            },
+          };
         },
         props: {
           // Images on their own get room around them; those in a sentence sit in the line.
@@ -160,15 +239,23 @@ export const LocalImage = Image.extend({
               if (!node.isTextblock) return true;
               const name = imageParagraphClass(node);
               if (name) {
-                found.push(Decoration.node(pos, pos + node.nodeSize, { class: name }));
-                // The caret is hidden beside a lone image (it would be as tall as the image),
-                // so the image shows that it is where the caret is: Backspace or Delete removes it.
-                if (name.includes("image-lone") && selection.empty && selection.from > pos && selection.from < pos + node.nodeSize) {
+                const inCell = state.doc.resolve(pos).parent.type.name.startsWith("table");
+                const styles = !inCell && isPictureParagraph(node) ? gridStylesOf(node, paneNotePath(editor)) : null;
+                found.push(Decoration.node(pos, pos + node.nodeSize, { class: styles ? `${name} image-grid` : name }));
+                if (styles) {
+                  let index = 0;
                   node.forEach((child, offset) => {
                     if (child.type.name !== "image") return;
                     const from = pos + 1 + offset;
-                    found.push(Decoration.node(from, from + child.nodeSize, { class: "image-caret" }));
+                    found.push(Decoration.node(from, from + child.nodeSize, { style: styles[index++] }));
                   });
+                }
+                // The caret is hidden beside a lone image or in a grid (it would be as tall as the image),
+                // so an image shows that it is where the caret is: Backspace or Delete removes it.
+                if ((styles || name.includes("image-lone")) && selection.empty && selection.from > pos && selection.from < pos + node.nodeSize) {
+                  const offset = selection.from - pos - 1;
+                  const at = (imageAtCaret(node, offset, true) ?? imageAtCaret(node, offset, false))?.image;
+                  if (at !== undefined) found.push(Decoration.node(pos + 1 + at, pos + 2 + at, { class: "image-caret" }));
                 }
               }
               return true;
@@ -179,14 +266,25 @@ export const LocalImage = Image.extend({
           // content (HTML) is left to the normal paste.
           handlePaste: (_view, event) => {
             const data = event.clipboardData;
-            const image = data && Array.from(data.files).find((f) => f.type.startsWith("image/"));
+            const images = data ? Array.from(data.files).filter((f) => f.type.startsWith("image/")) : [];
             const notePath = (editor.storage as any)?.paneNote?.path as string | null | undefined;
-            if (!image || !notePath || data.types.includes("text/html")) return false;
+            if (!data || images.length === 0 || !notePath || data.types.includes("text/html")) return false;
             event.preventDefault();
-            void addPastedImage(editor, notePath, image);
+            void addPastedImages(editor, notePath, images);
             return true;
           },
           handleDOMEvents: {
+            // Images are moved with the pointer, like blocks: the webview has no drags of its own.
+            dragstart: (_view, event) => {
+              if (!(event.target instanceof HTMLImageElement)) return false;
+              event.preventDefault();
+              return true;
+            },
+            pointerdown: (view, event) => {
+              const el = event.target;
+              if (el instanceof HTMLImageElement && !el.classList.contains("ProseMirror-separator") && !el.closest("a")) startImageDrag(event, view, el);
+              return false;
+            },
             // Plain click on an image opens it in the lightbox; modified clicks keep selecting.
             // A linked image is a link: left to LinkBehavior, which also stops the webview navigating.
             click: (_view, event) => {

@@ -115,3 +115,10 @@ it("writes page numbers as ranges", () => {
 it("only replaces a line that is a picture's own", () => {
   expect(placePictures("see glade-pdf-picture-1 here\nglade-pdf-picture-1", [table(1, 1)], ["a.png"])).toBe("see glade-pdf-picture-1 here\n![Table 1 \\[a\\]](a.png)");
 });
+
+it("keeps images that stood side by side together, apart from the note for one that is missing", () => {
+  const pictures = [table(1, 1), table(2, 1)].map((picture) => ({ ...picture, alt: "", markdown: "" }));
+  const row = "glade-pdf-picture-1\nglade-pdf-picture-2";
+  expect(placePictures(row, pictures, ["a.png", "b.png"])).toBe("![](a.png)\n![](b.png)");
+  expect(placePictures(row, pictures, [null, "b.png"])).toBe("> A figure is missing here: see page 1 of the PDF.\n\n![](b.png)");
+});

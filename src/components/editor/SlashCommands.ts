@@ -15,6 +15,8 @@ export interface SlashCommandItem {
   command: string;
   /** How the block is written in markdown, shown muted beside the name. */
   markdown?: string;
+  /** Other words that find it. */
+  keywords?: string;
 }
 
 export const slashCommandsList: SlashCommandItem[] = [
@@ -33,7 +35,7 @@ export const slashCommandsList: SlashCommandItem[] = [
   { id: "hr", label: "Separator", icon: "Minus", command: "horizontalRule", markdown: "---" },
   { id: "diagram", label: "Diagram", icon: "GitBranch", command: "mermaidBlock", markdown: "```mermaid" },
   { id: "link", label: "Add link", icon: "Link2", command: "link", markdown: "[]()" },
-  { id: "image", label: "Image", icon: "Image", command: "image", markdown: "![]()" },
+  { id: "image", label: "Image", icon: "Image", command: "image", markdown: "![]()", keywords: "image grid gallery" },
 ];
 
 export function getSlashCommands(query: string): SlashCommandItem[] {
@@ -49,7 +51,7 @@ export function getSlashCommands(query: string): SlashCommandItem[] {
   }
 
   return slashCommandsList.filter((item) =>
-    expandedQueries.some((term) => item.label.toLowerCase().includes(term))
+    expandedQueries.some((term) => item.label.toLowerCase().includes(term) || item.keywords?.includes(term))
   );
 }
 

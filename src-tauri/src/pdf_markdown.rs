@@ -506,12 +506,26 @@ fn place_images(mut blocks: Vec<Block>, mut pictures: Vec<Picture>, sheets: &[Pa
         .collect();
     // From the bottom up, so those after the same block end up in order.
     new.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.top.total_cmp(&b.1.top)));
+    // Images level with each other were set side by side: on consecutive lines they are a grid.
+    let mut rows: Vec<(u32, Vec<Area>)> = Vec::new();
     for (page, area) in new {
+        let level = |a: &Area| (a.top - area.top).abs() < 6.0 && (a.bottom - area.bottom).abs() < 6.0;
+        match rows.iter_mut().find(|(other, row)| *other == page && level(&row[0])) {
+            Some((_, row)) => row.push(area),
+            None => rows.push((page, vec![area])),
+        }
+    }
+    for (page, mut row) in rows {
         let Some(sheet) = sheets.iter().find(|s| s.number == page) else { continue };
-        let at = place_by_height(&blocks, page, &area, &pdf_captions::lines(sheet));
-        let picture = Picture::new(pictures.len() + 1, page, &area, format!("From page {page}"), String::new());
-        blocks.insert(at, Block { page, text: picture.token.clone() });
-        pictures.push(picture);
+        row.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let at = place_by_height(&blocks, page, &row[0], &pdf_captions::lines(sheet));
+        let mut tokens = Vec::new();
+        for area in &row {
+            let picture = Picture::new(pictures.len() + 1, page, area, format!("From page {page}"), String::new());
+            tokens.push(picture.token.clone());
+            pictures.push(picture);
+        }
+        blocks.insert(at, Block { page, text: tokens.join("\n") });
     }
     (blocks, pictures)
 }
@@ -1451,6 +1465,18 @@ mod tests {
         let Region { name, above, area, .. } = &regions[0];
         assert!(*name == (false, "1".to_string()) && !above);
         assert!(area.left < 145.0 && area.right > 415.0 && area.top > 585.0 && area.top < 600.0 && area.bottom < 537.0 && area.bottom > 512.0, "{area:?}");
+    }
+
+    #[test]
+    fn images_side_by_side_go_on_consecutive_lines() {
+        let image = |left: f32, bottom: f32| pdf_ink::Mark { area: Area { left, bottom, right: left + 200.0, top: bottom + 100.0 }, image: true };
+        let ink = PageInk { width: 612.0, height: 792.0, marks: vec![image(330.0, 500.0), image(90.0, 502.0), image(90.0, 200.0)] };
+        let sheets = [Page { number: 2, items: &[], ink: &ink }];
+        let (blocks, pictures) = place_images(vec![], vec![], &sheets, false);
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        let row = blocks.iter().find(|b| b.text.contains('\n')).unwrap();
+        let lefts: Vec<f32> = row.text.lines().map(|token| pictures.iter().find(|p| p.token == token).unwrap().left).collect();
+        assert!(lefts.len() == 2 && lefts[0] < lefts[1], "{lefts:?}");
     }
 
     /// Where the figures and tables of these pages are.

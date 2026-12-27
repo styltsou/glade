@@ -5,6 +5,8 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { toast } from "sonner";
 import { useStore } from "@/store";
 import { isAbsolutePath, relativeLink } from "@/lib/links";
+import { imageCount, isPictureParagraph } from "@/lib/imageGrid";
+import type { ImageSpot } from "@/components/editor/blocks/imagePointerDrag";
 
 export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"];
 
@@ -52,42 +54,65 @@ async function hrefsFor(notePath: string, files: string[]): Promise<{ src: strin
   return out;
 }
 
-function insertImages(editor: Editor, images: { src: string; alt: string }[], pos?: number) {
-  // Each on its own line; markdown can also hold them inside a sentence.
-  const nodes = images.map((i) => ({ type: "paragraph", content: [{ type: "image", attrs: i }] }));
+type NewImage = { src: string; alt: string };
+
+/**
+ * Several images make a grid: one paragraph, as images on consecutive lines are
+ * in markdown. Dropped beside an image, or added with the caret in a grid, they join it.
+ */
+export function insertImages(editor: Editor, images: NewImage[], pos?: number, beside?: ImageSpot | null) {
+  const nodes = images.flatMap((attrs, i) => [...(i > 0 ? [{ type: "text", text: " " }] : []), { type: "image", attrs }]);
   const chain = editor.chain().focus();
-  if (pos === undefined) chain.insertContent(nodes).run();
-  else chain.insertContentAt(pos, nodes).run();
+  const { selection } = editor.state;
+  const inGrid = pos === undefined && selection.empty && isPictureParagraph(selection.$from.parent) && imageCount(selection.$from.parent) > 1;
+  // The note may have changed since the drop, while a question was on screen.
+  const spot = beside && beside.at <= editor.state.doc.content.size && isPictureParagraph(editor.state.doc.resolve(beside.at).parent) ? beside.at : undefined;
+  const at = spot ?? (inGrid ? selection.from : undefined);
+  if (at !== undefined) {
+    const $at = editor.state.doc.resolve(at);
+    const space = { type: "text", text: " " };
+    const lead = $at.nodeBefore && !$at.nodeBefore.isText ? [space] : [];
+    const trail = $at.nodeAfter && !$at.nodeAfter.isText ? [space] : [];
+    chain.insertContentAt(at, [...lead, ...nodes, ...trail]).run();
+    return;
+  }
+  const paragraph = { type: "paragraph", content: nodes };
+  if (pos === undefined) chain.insertContent(paragraph).run();
+  else chain.insertContentAt(pos, paragraph).run();
 }
 
-/** The slash-menu command: pick an image file. */
+/** The slash-menu command: pick image files. */
 export async function pickImage(editor: Editor, notePath: string | null | undefined): Promise<void> {
   if (!notePath) return;
-  const selected = await open({ multiple: false, filters: [{ name: "Images", extensions: IMAGE_EXTENSIONS }] });
-  if (typeof selected !== "string") return;
-  await addImageFiles(editor, notePath, [selected]);
+  const selected = await open({ multiple: true, filters: [{ name: "Images", extensions: IMAGE_EXTENSIONS }] });
+  const files = typeof selected === "string" ? [selected] : (selected ?? []);
+  if (files.length > 0) await addImageFiles(editor, notePath, files);
 }
 
 /** Files dropped from the file manager (paths from the native drop event). */
-export async function addImageFiles(editor: Editor, notePath: string, files: string[], pos?: number): Promise<void> {
+export async function addImageFiles(editor: Editor, notePath: string, files: string[], pos?: number, beside?: ImageSpot | null): Promise<void> {
   try {
     const images = await hrefsFor(notePath, files);
-    if (images?.length) insertImages(editor, images, pos);
+    if (images?.length) insertImages(editor, images, pos, beside);
   } catch {
-    toast.error("Couldn't add the image");
+    toast.error(files.length === 1 ? "Couldn't add the image" : "Couldn't add the images");
   }
 }
 
 /** Image data from the clipboard: saved next to the note, then linked. */
-export async function addPastedImage(editor: Editor, notePath: string, file: Blob, pos?: number): Promise<void> {
+export async function addPastedImages(editor: Editor, notePath: string, files: Blob[]): Promise<void> {
   try {
-    const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const src = await invoke<string>("save_pasted_image", bytes, {
-      headers: { "x-note": encodeURIComponent(notePath), "x-ext": ext },
-    });
-    insertImages(editor, [{ src, alt: "" }], pos);
+    const images: NewImage[] = [];
+    for (const file of files) {
+      const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const src = await invoke<string>("save_pasted_image", bytes, {
+        headers: { "x-note": encodeURIComponent(notePath), "x-ext": ext },
+      });
+      images.push({ src, alt: "" });
+    }
+    insertImages(editor, images);
   } catch {
-    toast.error("Couldn't save the image");
+    toast.error(files.length === 1 ? "Couldn't save the image" : "Couldn't save the images");
   }
 }

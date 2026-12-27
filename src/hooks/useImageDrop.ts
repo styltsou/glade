@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Editor } from "@tiptap/react";
+import { imageSpot } from "@/components/editor/blocks/imagePointerDrag";
 import { addImageFiles, isImagePath } from "@/lib/insertImage";
 
 /**
@@ -23,7 +24,7 @@ export function useImageDrop(enabled: boolean) {
       const notePath = (editor?.storage as any)?.paneNote?.path as string | undefined;
       if (!editor || !notePath || !editor.isEditable) return;
       const pos = editor.view.posAtCoords({ left: x, top: y })?.pos;
-      void addImageFiles(editor, notePath, files, pos);
+      void addImageFiles(editor, notePath, files, pos, imageSpot(editor.view, x, y));
     });
     return () => {
       unlisten.then((fn) => fn());

@@ -47,7 +47,16 @@ export function placePictures(markdown: string, pictures: PdfPicture[], hrefs: (
       return [picture.token, href ? `![${picture.alt.replace(/[[\]\\]/g, "\\$&")}](${href})` : withoutPicture(picture)];
     }),
   );
-  return markdown.split("\n").map((line) => blocks.get(line) ?? line).join("\n");
+  const lines = markdown.split("\n");
+  const missing = new Set(pictures.filter((_, index) => !hrefs[index]).map((picture) => picture.token));
+  return lines
+    .map((line, i) => {
+      const block = blocks.get(line);
+      if (block === undefined) return line;
+      // In a grid, what stands for a missing picture needs a block of its own, apart from the next one.
+      return missing.has(line) && blocks.has(lines[i + 1]) ? `${block}\n` : block;
+    })
+    .join("\n");
 }
 
 /** Draws the figures and tables and saves them where pasted images go. Null for each that didn't work out. */
