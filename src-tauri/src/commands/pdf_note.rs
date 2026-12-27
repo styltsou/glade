@@ -1,5 +1,5 @@
-//! A Markdown note made from a PDF. The app asks for the text, draws the tables that didn't
-//! survive as text, and then saves the note; the PDF itself is only ever read.
+//! A Markdown note made from a PDF. The app asks for the text, draws the figures and
+//! the tables that didn't survive as text, and then saves the note; the PDF itself is only ever read.
 
 use std::fs;
 use std::path::{Path, PathBuf};

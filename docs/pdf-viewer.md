@@ -94,19 +94,35 @@ when that is on screen, else in a new tab. The PDF is only read.
   section numbers; margin stamps and repeated page headers and footers
   dropped; raised and lowered text as Unicode (`10⁻⁴`), since the editor has
   no such marks.
-- Tables: each one is looked up on its page by its own words. When that area
-  holds text the table lacks (exponents are the usual loss), or its cells were
-  cut wrongly, or it is a figure's labels, it comes back as an area of the page
-  with a `glade-pdf-table-N` line in its place. `lib/pdfNote.ts` has the
-  viewer's engine draw those areas (`lib/pdfEngine.ts`, twice the page's size,
-  without link frames) and saves them like pasted images, so the image folder
-  setting applies. A table that can't be found or drawn stays as text with a
-  line saying which page to check it against.
+- Figures and tables with a caption: `pdf_ink.rs` reads where each page has
+  images, lines and shapes, and `pdf_captions.rs` finds the area each "Figure 3"
+  or "Table II" belongs to, above, below or beside it. A figure comes back as an
+  area of the page with a `glade-pdf-picture-N` line next to its caption, and its
+  labels (axis numbers, box names) leave the text. Numbered headings and full
+  sentences always stay. A captioned table becomes a picture only when its text
+  came out loose, in pieces or incomplete. A figure of several parts, "(a)" and
+  "(b)", is one picture with the captions of its parts.
+- Before looking, what repeats at the top or bottom of the pages is set aside, so
+  a header never ends up in a figure. An edge that cuts through a label or a line
+  moves out around it, and one that takes in running text moves back.
+- A paragraph or a list of authors that `pdf-inspector` took for a table, for the
+  wide spaces in its lines, is turned back into text.
+- A table without a caption is looked up on its page by its own words. When that
+  area holds text the table lacks (exponents are the usual loss), or its cells
+  were cut wrongly, it becomes a picture too. Larger images without a caption are
+  added where they stand, unless they repeat from page to page or lie behind text.
+  Those on the first page of a paper are left out: logos and covers.
+- `lib/pdfNote.ts` has the viewer's engine draw the areas (`lib/pdfEngine.ts`,
+  twice the page's size, without link frames) and saves them like pasted images,
+  so the image folder setting applies. A table that can't be found or drawn stays
+  as text with a line saying which page to check it against; a figure that can't
+  be drawn leaves a line with its page.
 - `create_pdf_note` then writes the note once, and never over another file.
 - A scanned or password-protected PDF makes no note, and a message says why. In
   a mixed one, the message lists the pages left out.
 - Not covered: reading scans (OCR), equations as LaTeX (they come out as
-  approximate text), and figures, unless their labels read as a table.
+  approximate text), tables in pictures as editable tables, and drawings made of
+  characters, which stay as text.
 
 ## Integration
 
@@ -159,6 +175,21 @@ when that is on screen, else in a new tab. The PDF is only read.
   open PDF views. PDF reads ignore results from superseded requests.
 
 ## Verification
+
+- 27 December 2026 (figures and tables by caption): Rust tests for the drawing
+  reader (turned, cropped, clipped and white), figures, their parts, captions in
+  the margin, repeated headers, ruled and loose tables, invented tables, logos,
+  and what stays as text; the full Rust (215, 9 ignored) and frontend (1087)
+  suites, TypeScript and the production build passed. Over 107 research papers,
+  figure captions with a picture next to them went from 96 of 793 to 956 of 985,
+  and table captions with neither text nor picture from 74 to 5. 22 of the 29
+  figures left are drawn with characters in one RFC, and stay as text. Of 40
+  random areas looked at in the last sample, 39 held the whole figure or table
+  and 1, a code listing, lost lines at both ends. An earlier build of the
+  same day drew all 100 pictures of three papers with the real engine in 1.5
+  seconds; the drawing code has not changed since. Known gaps: a figure without a
+  caption that is drawn rather than an image, and a figure that is only text, such
+  as an unframed code listing. Not checked: the Tauri app itself.
 
 - 23 December 2026 (notes from PDFs): the Rust suite passed (196, 8 ignored as
   before), with new tests for titles, headings, stamps, scans, tables and file

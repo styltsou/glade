@@ -9,12 +9,12 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/pdfEngine", () => ({ drawPageAreas }));
 
 import * as T from "@/lib/tabs";
-import { createNoteFromPdf, pageRanges, placeTables } from "@/lib/pdfNote";
+import { createNoteFromPdf, pageRanges, placePictures } from "@/lib/pdfNote";
 import { useStore } from "@/store";
 
 const initial = useStore.getState();
 const table = (n: number, page: number) => ({
-  token: `glade-pdf-table-${n}`, page, left: 1, bottom: 2, right: 3, top: 4, alt: `Table ${n} [a]`, markdown: "|a|\n|---|\n|1|",
+  token: `glade-pdf-picture-${n}`, page, left: 1, bottom: 2, right: 3, top: 4, alt: `Table ${n} [a]`, markdown: "|a|\n|---|\n|1|",
 });
 let text: unknown;
 let saved: string[];
@@ -25,7 +25,7 @@ beforeEach(() => {
   for (const mock of Object.values(toast)) mock.mockClear();
   drawPageAreas.mockReset();
   saved = [];
-  text = { kind: "text", markdown: "# Paper\n\nglade-pdf-table-1\n\nEnd", tables: [table(1, 6)], unreadablePages: [] };
+  text = { kind: "text", markdown: "# Paper\n\nglade-pdf-picture-1\n\nEnd", pictures: [table(1, 6)], unreadablePages: [] };
   invoke.mockReset().mockImplementation(async (command: string, args: any) => {
     switch (command) {
       case "convert_pdf": return text;
@@ -64,7 +64,14 @@ describe("a note from a PDF", () => {
     drawPageAreas.mockRejectedValue(new Error("no wasm"));
     await createNoteFromPdf("papers/Paper.pdf");
     expect(saved[0]).toContain("|a|\n|---|\n|1|\n\n> Check this table against page 6 of the PDF");
-    expect(saved[0]).not.toContain("glade-pdf-table");
+    expect(saved[0]).not.toContain("glade-pdf-picture");
+  });
+
+  it("says where a figure is that can't be drawn", async () => {
+    text = { kind: "text", markdown: "# Paper\n\nglade-pdf-picture-1\n\nFigure 1. Setup", pictures: [{ ...table(1, 6), markdown: "" }], unreadablePages: [] };
+    drawPageAreas.mockResolvedValue([null]);
+    await createNoteFromPdf("papers/Paper.pdf");
+    expect(saved).toEqual(["# Paper\n\n> A figure is missing here: see page 6 of the PDF.\n\nFigure 1. Setup"]);
   });
 
   it("creates nothing from a scanned or locked PDF and says why", async () => {
@@ -78,7 +85,7 @@ describe("a note from a PDF", () => {
   });
 
   it("names the pages it had to leave out", async () => {
-    text = { kind: "text", markdown: "# Paper", tables: [], unreadablePages: [3, 5, 6, 7] };
+    text = { kind: "text", markdown: "# Paper", pictures: [], unreadablePages: [3, 5, 6, 7] };
     await createNoteFromPdf("papers/Paper.pdf");
     expect(toast.warning).toHaveBeenCalledWith("Note created without pages 3 and 5–7", expect.anything());
     expect(drawPageAreas).not.toHaveBeenCalled();
@@ -105,6 +112,6 @@ it("writes page numbers as ranges", () => {
   expect(pageRanges([1, 2, 3, 8])).toBe("1–3 and 8");
 });
 
-it("only replaces a line that is a table's own", () => {
-  expect(placeTables("see glade-pdf-table-1 here\nglade-pdf-table-1", [table(1, 1)], ["a.png"])).toBe("see glade-pdf-table-1 here\n![Table 1 \\[a\\]](a.png)");
+it("only replaces a line that is a picture's own", () => {
+  expect(placePictures("see glade-pdf-picture-1 here\nglade-pdf-picture-1", [table(1, 1)], ["a.png"])).toBe("see glade-pdf-picture-1 here\n![Table 1 \\[a\\]](a.png)");
 });

@@ -6,17 +6,17 @@ import type { PageArea } from "@/lib/pdfEngine";
 import { useStore } from "@/store";
 import type { NoteData } from "@/types";
 
-/** A table the text couldn't hold, to show as a picture of its page. */
-interface PdfTable extends PageArea {
+/** A figure, or a table the text couldn't hold, to show as a picture of its page. */
+interface PdfPicture extends PageArea {
   /** The line that stands for it in the Markdown. */
   token: string;
   alt: string;
-  /** The table as text, for when it can't be drawn. */
+  /** A table as text, for when it can't be drawn. Empty for a figure. */
   markdown: string;
 }
 
 type PdfText =
-  | { kind: "text"; markdown: string; tables: PdfTable[]; unreadablePages: number[] }
+  | { kind: "text"; markdown: string; pictures: PdfPicture[]; unreadablePages: number[] }
   | { kind: "scanned" }
   | { kind: "locked" };
 
@@ -32,34 +32,36 @@ export function pageRanges(pages: number[]): string {
   return shown.length < 2 ? shown.join("") : `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }
 
-/** The Markdown with each table's line replaced by its picture, or its text when it has none. */
-export function placeTables(markdown: string, tables: PdfTable[], hrefs: (string | null)[]): string {
+/** What stands in the note for a picture that couldn't be made. */
+function withoutPicture({ markdown, page }: PdfPicture): string {
+  return markdown
+    ? `${markdown}\n\n> Check this table against page ${page} of the PDF: some of it may be missing.`
+    : `> A figure is missing here: see page ${page} of the PDF.`;
+}
+
+/** The Markdown with each picture's line replaced by the picture, or by what stands for it. */
+export function placePictures(markdown: string, pictures: PdfPicture[], hrefs: (string | null)[]): string {
   const blocks = new Map(
-    tables.map((table, index) => {
+    pictures.map((picture, index) => {
       const href = hrefs[index];
-      return [
-        table.token,
-        href
-          ? `![${table.alt.replace(/[[\]\\]/g, "\\$&")}](${href})`
-          : `${table.markdown}\n\n> Check this table against page ${table.page} of the PDF: some of it may be missing.`,
-      ];
+      return [picture.token, href ? `![${picture.alt.replace(/[[\]\\]/g, "\\$&")}](${href})` : withoutPicture(picture)];
     }),
   );
   return markdown.split("\n").map((line) => blocks.get(line) ?? line).join("\n");
 }
 
-/** Draws the tables and saves them where pasted images go. Null for each that didn't work out. */
-async function saveTables(pdf: string, tables: PdfTable[]): Promise<(string | null)[]> {
-  if (tables.length === 0) return [];
+/** Draws the figures and tables and saves them where pasted images go. Null for each that didn't work out. */
+async function savePictures(pdf: string, pictures: PdfPicture[]): Promise<(string | null)[]> {
+  if (pictures.length === 0) return [];
   try {
-    // The engine is large; only a PDF with such tables needs it here.
+    // The engine is large; only a PDF with pictures needs it here.
     const { drawPageAreas } = await import("@/lib/pdfEngine");
     const bytes = new Uint8Array(await invoke<ArrayBuffer>("read_pdf", { path: pdf }));
-    const pictures = await drawPageAreas(bytes, tables);
+    const drawn = await drawPageAreas(bytes, pictures);
     // Named after the note to come, in the same folder.
     const note = pdf.replace(/\.[^./\\]+$/, ".md");
     const hrefs: (string | null)[] = [];
-    for (const picture of pictures) {
+    for (const picture of drawn) {
       hrefs.push(
         picture &&
           (await invoke<string>("save_pasted_image", new Uint8Array(await picture.arrayBuffer()), {
@@ -69,7 +71,7 @@ async function saveTables(pdf: string, tables: PdfTable[]): Promise<(string | nu
     }
     return hrefs;
   } catch {
-    return tables.map(() => null);
+    return pictures.map(() => null);
   }
 }
 
@@ -95,9 +97,9 @@ export async function createNoteFromPdf(path: string): Promise<void> {
       toast.error("This PDF is locked", { id: progress, description: "Glade can't take the text of a PDF that needs a password." });
       return;
     }
-    const hrefs = await saveTables(path, text.tables);
+    const hrefs = await savePictures(path, text.pictures);
     if (left()) return void toast.dismiss(progress);
-    const note = await invoke<NoteData>("create_pdf_note", { path, content: placeTables(text.markdown, text.tables, hrefs) });
+    const note = await invoke<NoteData>("create_pdf_note", { path, content: placePictures(text.markdown, text.pictures, hrefs) });
     if (left()) return void toast.dismiss(progress);
 
     const store = useStore.getState();

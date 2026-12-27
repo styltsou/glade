@@ -19,6 +19,8 @@ mod graph;
 mod checkpoint;
 mod migration;
 mod naming;
+mod pdf_captions;
+mod pdf_ink;
 mod pdf_markdown;
 mod relocate;
 mod config;
