@@ -34,6 +34,7 @@ import { BlockHandles } from "@/components/editor/blocks/BlockHandles";
 import { PreviewRail } from "@/components/editor/PreviewRail";
 import { ConflictBanner } from "@/components/editor/ConflictBanner";
 import { shouldResetEditor } from "@/lib/editorSync";
+import { forgetHistory } from "@/lib/editorHistory";
 import { isAbsolutePath } from "@/lib/links";
 import { PaneProvider } from "@/components/editor/PaneContext";
 import { cn } from "@/lib/utils";
@@ -93,6 +94,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   }, [activeNote, setNoteEditMode]);
 
   const [rawContent, setRawContent] = useState("");
+  const [rawLoad, setRawLoad] = useState(0);
   const rawTitleRef = useRef<NoteTitle>(splitNoteTitle(""));
   const [tocHeadings, setTocHeadings] = useState<{ level: number; text: string; pos: number }[]>([]);
   const mermaidFullscreenOpen = useStore((state) => state.mermaidFullscreenOpen);
@@ -319,9 +321,13 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         // Use setContent with emitUpdate: false to avoid focusing
         const title = splitNoteTitle(activeNote.body || "");
         editor.commands.setContent(title.body, { emitUpdate: false });
+        // Or undo would go back to the note shown before, or to nothing, and save that as this one.
+        const forget = pathChanged && forgetHistory(editor.state);
+        if (forget) editor.view.dispatch(forget);
         snapshotFidelity(editor, activeNote.body || "");
         rawTitleRef.current = title;
         setRawContent(title.body);
+        if (pathChanged) setRawLoad((n) => n + 1);
 
         // Manually trigger TOC update since emitUpdate: false skips the event
         setTimeout(() => {
@@ -921,6 +927,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
           editor={editor}
           isRawMode={isRawMode}
           rawContent={rawContent}
+          rawLoad={rawLoad}
           onRawChange={onRawChange}
           scrollRef={scrollRef}
           onScroll={handleScroll}

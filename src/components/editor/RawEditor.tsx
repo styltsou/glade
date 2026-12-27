@@ -9,6 +9,8 @@ import { findInText, type FindOptions, type FindRange } from "@/lib/find";
 
 interface RawEditorProps {
   content: string;
+  /** Changes when another note is opened, which then gets an undo history of its own. */
+  load?: number;
   onChange: (value: string) => void;
   findQuery?: string;
   currentMatchIndex?: number;
@@ -131,7 +133,7 @@ const baseTheme = EditorView.theme({
 });
 
 export const RawEditor = forwardRef<RawEditorHandle, RawEditorProps>(function RawEditor(
-  { content, onChange, findQuery = "", currentMatchIndex = 0, caseSensitive = false, wholeWord = false, readOnly = false },
+  { content, load, onChange, findQuery = "", currentMatchIndex = 0, caseSensitive = false, wholeWord = false, readOnly = false },
   ref,
 ) {
   const cmRef = useRef<ReactCodeMirrorRef>(null);
@@ -183,7 +185,7 @@ export const RawEditor = forwardRef<RawEditorHandle, RawEditorProps>(function Ra
     if (!view) return;
     const opts = { caseSensitive, wholeWord };
     view.dispatch({ effects: setRawSearchState.of({ query: findQuery, activeIndex: currentMatchIndex, opts }) });
-  }, [findQuery, currentMatchIndex, caseSensitive, wholeWord]);
+  }, [load, findQuery, currentMatchIndex, caseSensitive, wholeWord]);
 
   // Scrolling to the current match is separate, so typing in the document does not pull it back.
   useEffect(() => {
@@ -201,6 +203,7 @@ export const RawEditor = forwardRef<RawEditorHandle, RawEditorProps>(function Ra
   return (
     <div className="codemirror-container relative">
       <CodeMirror
+        key={load}
         ref={cmRef}
         value={content}
         height="100%"

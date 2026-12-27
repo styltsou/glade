@@ -30,5 +30,6 @@
 - Dialogs, the command palette, and the image preview no longer cover the title bar. You can still move, minimize, maximize, or close the window while one is open.
 - The floating sidebar stays open while the pointer travels from the toggle to it, instead of closing in the gap.
 - Nested bullet markers vary with indentation depth. Tag lists show how many tags are hidden when space runs out.
+- Undo stays within the note you are in. It could bring back the note shown before it, or empty a note you had just opened, and save that.
 - Editing a title keeps accent marks visible, and saving a note keeps the editor in place.
 - PDFs open with a single loading state and open faster, especially the second time and when you switch back to one. Switching back to a PDF tab returns to the page and zoom you left. A loose PDF no longer reloads every time its window regains focus.

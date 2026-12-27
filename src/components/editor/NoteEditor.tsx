@@ -75,6 +75,8 @@ interface NoteEditorProps {
 	editor: Editor | null;
 	isRawMode: boolean;
 	rawContent: string;
+	/** Changes when another note is opened. */
+	rawLoad: number;
 	onRawChange: (value: string) => void;
 	scrollRef: React.RefObject<HTMLDivElement | null>;
 	onScroll: () => void;
@@ -200,6 +202,7 @@ export function NoteEditor({
 	editor,
 	isRawMode,
 	rawContent,
+	rawLoad,
 	onRawChange,
 	scrollRef,
 	onScroll,
@@ -681,6 +684,7 @@ export function NoteEditor({
 					<RawEditor
 						ref={rawEditorRef}
 						content={rawContent}
+						load={rawLoad}
 						onChange={onRawChange}
 						findQuery={findQuery}
 						currentMatchIndex={currentMatchIndex}

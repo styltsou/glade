@@ -7,6 +7,9 @@ import * as T from "@/lib/tabs";
 import { PaneArea } from "./PaneArea";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+// CodeMirror measures text, which there is no layout for here.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
@@ -29,9 +32,11 @@ vi.mock("./editor/NoteHeader", () => ({ NoteHeader: () => null }));
 let editor: Editor;
 vi.mock("./editor/NoteEditor", async () => {
   const { EditorContent } = await import("@tiptap/react");
+  const { RawEditor } = await import("./editor/RawEditor");
   return {
-    NoteEditor: (props: { editor: Editor }) => {
+    NoteEditor: (props: { editor: Editor; isRawMode: boolean; rawContent: string; rawLoad: number; onRawChange: (value: string) => void }) => {
       editor = props.editor;
+      if (props.isRawMode) return <RawEditor content={props.rawContent} load={props.rawLoad} onChange={props.onRawChange} />;
       return <EditorContent editor={props.editor} />;
     },
   };
@@ -206,5 +211,88 @@ describe("refreshing open notes after disk changes", () => {
     await act(async () => { finish(note(path)); });
     expect(host.textContent).toContain("Typing in this note");
     expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe("undo", () => {
+  const other = "/notes/other.md";
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  const undo = () => act(async () => void editor.commands.undo());
+  const writes = () => invoke.mock.calls.filter(([command]) => command === "write_note");
+
+  beforeEach(() => {
+    invoke.mockImplementation(async (command: string, args: { path: string }) => {
+      if (command === "read_note") return { ...note(args.path), body: args.path === other ? "Another note" : "Original content" };
+      return [];
+    });
+  });
+
+  it("does not empty a note that was just opened", async () => {
+    await openFile();
+    await undo();
+    expect(editor.getText()).toBe("Original content");
+  });
+
+  it("does not bring the previous note's text into the next one", async () => {
+    await openFile();
+    await act(async () => void editor.commands.insertContentAt(1, "Typed. "));
+    await act(async () => void (await useStore.getState().openNote(other)));
+    await settle();
+    expect(editor.getText()).toBe("Another note");
+    invoke.mockClear();
+    await undo();
+    await undo();
+    expect(editor.getText()).toBe("Another note");
+    act(() => root.render(null));
+    expect(writes()).toEqual([]);
+  });
+
+  it("still takes back what was typed in the note", async () => {
+    await openFile();
+    await act(async () => void (await useStore.getState().openNote(other)));
+    await settle();
+    await act(async () => void editor.commands.insertContentAt(1, "Typed. "));
+    expect(editor.getText()).toBe("Typed. Another note");
+    await undo();
+    expect(editor.getText()).toBe("Another note");
+    await act(async () => void editor.commands.redo());
+    expect(editor.getText()).toBe("Typed. Another note");
+  });
+
+  it("stays within the note in raw Markdown too", async () => {
+    const { EditorView } = await import("@codemirror/view");
+    const { undo: undoRaw } = await import("@codemirror/commands");
+    const raw = () => EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!;
+    const undoTwice = () => act(async () => { undoRaw(raw()); undoRaw(raw()); });
+    useStore.setState({ isRawMode: { [path]: true, [other]: true } });
+    await openFile();
+    act(() => useStore.setState({ isRawMode: { [path]: true, [other]: true } }));
+    await settle();
+    await undoTwice();
+    expect(raw().state.doc.toString()).toBe("Original content");
+
+    await act(async () => void (await useStore.getState().openNote(other)));
+    await settle();
+    expect(raw().state.doc.toString()).toBe("Another note");
+    await act(async () => raw().dispatch({ changes: { from: 0, insert: "Typed. " }, userEvent: "input.type" }));
+    await undoTwice();
+    expect(raw().state.doc.toString()).toBe("Another note");
+  });
+
+  it("keeps the history when the note is only renamed", async () => {
+    await openFile();
+    await act(async () => void editor.commands.insertContentAt(1, "Typed. "));
+    const renamed = "/notes/renamed.md";
+    let body = "Original content";
+    invoke.mockImplementation(async (command: string, args: { path: string; content: string }) => {
+      if (command === "write_note") body = args.content;
+      if (command === "rename_note_file") return renamed;
+      return command === "read_note" ? { ...note(args.path), body } : [];
+    });
+    await act(async () => void (await useStore.getState().renameFile(path, "renamed")));
+    await settle();
+    expect(editor.getText()).toBe("Typed. Original content");
+    await undo();
+    expect(editor.getText()).toBe("Original content");
   });
 });
