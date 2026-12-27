@@ -3,6 +3,8 @@ import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
+const createNoteFromPdf = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/pdfNote", () => ({ createNoteFromPdf }));
 
 import { useStore } from "@/store";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -214,5 +216,20 @@ describe("Breadcrumbs: the note's segment", () => {
     await press(name()!, "Enter");
     expect(name()!.getAttribute("aria-expanded")).toBe("true");
     expect(menu()?.textContent).toContain("Rename file");
+  });
+
+  it("makes a Markdown note from a PDF, and offers that for nothing else", async () => {
+    await show("papers/paper.pdf", "papers");
+    await act(async () => name()!.focus());
+    await press(name()!, "Enter");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent === "Create Markdown note")!;
+    await act(async () => item.click());
+    expect(createNoteFromPdf).toHaveBeenCalledExactlyOnceWith("papers/paper.pdf");
+
+    await show("ideas/plan.md");
+    await act(async () => name()!.focus());
+    await press(name()!, "Enter");
+    expect(menu()?.textContent).toContain("Duplicate");
+    expect(menu()?.textContent).not.toContain("Create Markdown note");
   });
 });

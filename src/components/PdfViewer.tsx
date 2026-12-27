@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { registerPdfReader } from "@/lib/pdfContext";
-import { localEngine, type LocalEngine } from "@embedpdf/engine";
 import { PageView } from "@embedpdf/react/page-view";
 import { useOutline, useOutlineState } from "@embedpdf/react/outline";
 import { RenderLayer } from "@embedpdf/react/render";
@@ -23,15 +22,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { PdfLoading } from "@/components/PdfLoading";
 import { cachedPdf, pdfPlace, rememberPdf, rememberPdfPlace, sameBytes } from "@/lib/pdfCache";
-
-/**
- * One PDFium engine (wasm in a worker) for every viewer, kept for the app's
- * life. Each viewer borrows it, so opening a PDF, or coming back to one after
- * a tab switch, doesn't spawn a worker and compile the wasm again. Created on
- * first use; it allocates nothing until `warmup()` or the first open.
- */
-let sharedEngine: LocalEngine | null = null;
-const pdfEngine = () => (sharedEngine ??= localEngine());
+import { pdfEngine } from "@/lib/pdfEngine";
 
 /**
  * What a viewer opens: the bytes as the engine's own open input, under an id

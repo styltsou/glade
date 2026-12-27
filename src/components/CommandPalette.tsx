@@ -23,6 +23,7 @@ import {
   Delete as DeleteKeyIcon,
   Eye as EyeIcon,
   Globe as GlobeIcon,
+  FilePen as FilePenIcon,
   FilePlus as FilePlusIcon,
   FileText as FileTextIcon,
   FolderOpen as FolderOpenIcon,
@@ -52,6 +53,7 @@ import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
 import { baseName, isPdfPath } from "@/lib/paths";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 import {
   KEYBINDINGS,
   bindingFor,
@@ -77,6 +79,7 @@ type CommandId =
   | Exclude<GlobalCommand, "toggle-command-palette">
   | "duplicate-note"
   | "save-web-page"
+  | "pdf-to-note"
   | "add-property"
   | "export-note"
   | "close-folder"
@@ -104,6 +107,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
     items: [
       { id: "rename-file", label: "Rename file", icon: PencilLineIcon },
       { id: "duplicate-note", label: "Duplicate note", icon: CopyIcon },
+      { id: "pdf-to-note", label: "Create Markdown note from PDF", icon: FilePenIcon },
       { id: "export-note", label: "Export note", icon: DownloadIcon },
       { id: "add-property", label: "Add property", icon: ListPlusIcon, searchOnly: true },
       { id: "toggle-toc", label: "Toggle table of contents", icon: BookOpenIcon, searchOnly: true },
@@ -192,6 +196,8 @@ function isAvailable(id: CommandId): boolean {
     case "delete":
     case "rename-file":
       return !!note || !!pdfPath || (inWorkspace && inFolder && !!s.currentFolder);
+    case "pdf-to-note":
+      return !!pdfPath;
     case "toggle-sidebar":
       return inFolder && !s.homeOpen;
     case "toggle-assistant":
@@ -275,6 +281,9 @@ function runCommand(id: CommandId): boolean {
       break;
     case "duplicate-note":
       if (note) void s.duplicateNote(note.path);
+      break;
+    case "pdf-to-note":
+      if (pdfPath) void createNoteFromPdf(pdfPath);
       break;
     case "add-property":
       if (note) {

@@ -1,0 +1,1106 @@
+//! A PDF's text as a Markdown draft.
+//!
+//! `pdf-inspector` reads the PDF; this module repairs what it gets wrong often enough to matter:
+//! headings the size of the body text (restored from the PDF's own outline), margin stamps and
+//! page footers, and tables that lost something. A lossy table can't be told from its Markdown
+//! alone, so each one is looked up on its page by its own words: whatever text sits in that area
+//! but not in the table is what was lost. Such a table is handed back as an area of the page for
+//! the app to draw as an image.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::LazyLock;
+
+use pdf_inspector::{MarkdownOptions, PdfOptions, PdfType, PositionFrame, TextItem};
+use regex::Regex;
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversion {
+    /// The note, starting with its H1. Tables in `tables` stand in it as their `token`.
+    pub markdown: String,
+    pub title: String,
+    pub tables: Vec<TableArea>,
+    /// Pages (from 1) with no readable text, such as scans in an otherwise ordinary PDF.
+    pub unreadable_pages: Vec<u32>,
+    /// Tables left as text although something in them looks lost.
+    pub doubtful_tables: usize,
+}
+
+/// A table to show as a picture of its page.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableArea {
+    /// The line that stands for the table in the note.
+    pub token: String,
+    /// From 1.
+    pub page: u32,
+    /// In points from the page's left and bottom edges, as the page is shown.
+    pub left: f32,
+    pub bottom: f32,
+    pub right: f32,
+    pub top: f32,
+    pub alt: String,
+    /// The table as text, for when its picture can't be made.
+    pub markdown: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum ConvertError {
+    /// Nothing to read: the pages are pictures.
+    Scanned,
+    Locked,
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Block {
+    page: u32,
+    text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct OutlineEntry {
+    level: usize,
+    title: String,
+    page: u32,
+}
+
+macro_rules! regex {
+    ($name:ident, $pattern:expr) => {
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pattern).expect("valid pattern"));
+    };
+}
+regex!(ZEROS, "0+");
+regex!(PAGE_MARK, r"^<!-- Page (\d+) -->$");
+regex!(TAG, r"</?(?:sup|sub|u|b|i)>");
+regex!(SMALL, r"<(sup|sub)>([^<]*)</(?:sup|sub)>");
+regex!(SPLIT_NUMBER, r"(\d)\*([.,])\*");
+regex!(LOOSE_POWERS, r"^(?:<sup>[\d−-]+</sup>\s*){2,}$");
+regex!(OPENS_TAG, r"<(?:br\b|[A-Za-z/!?])");
+regex!(HEADING, r"^(#{1,6})\s+(.*)$");
+regex!(ARXIV, r"arXiv:\d{4}\.\d{4,5}(?:v\d+)?\s*(?:\[[\w.\-]+\])?\s*\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}");
+regex!(NUMBERED, r"^((?:\d+|[A-Z])(?:\.\d+)*)\.?\s+\S");
+regex!(NUMBER_PREFIX, r"^(?:(?:\d+|[A-Z]|[IVX]+)(?:[.\-][\dA-Z]+)*[.)]?|(?:Appendix|Chapter|Section)\s+\w+[.:]?)\s+");
+regex!(CAPTION, r"^[*_]*(?:Table|TABLE|Tab\.)\s*(?:\d+|[IVXA-Z]+|[A-Z]?\.?\d+)[*_]*\s*(?:[.:|–—-]|[*_\s]+[A-Z]|$)");
+regex!(FIGURE, r"^[*_]*(?:Fig\.|FIG\.|Figure|FIGURE)\s*[A-Z]?\.?\d+\w?[*_]*\s*(?:[.:|–—-]|$)");
+regex!(NO_TITLE, r"^(?:status of this|proceedings of|citation for|research article$|review article$|original (?:article|paper)$|journal of|international journal|volume \d|eth library|contents lists|copyright|usenix|uc )|https?:");
+regex!(FRONT_OR_BACK, r"(?i)^(?:\W|\d)*(?:abstract|references|bibliography|acknowledge?ments?|keywords|appendix|conclusions?|introduction)\b");
+
+/// Reads a PDF into a note. `file_stem` names it when the PDF has no title to be found, and `source`,
+/// a line that says where it came from, goes under the title.
+pub fn convert(bytes: &[u8], file_stem: &str, source: &str) -> Result<Conversion, ConvertError> {
+    let markdown = MarkdownOptions { include_page_numbers: true, detect_underline: false, ..Default::default() };
+    let result = pdf_inspector::process_pdf_mem_with_options(bytes, PdfOptions::new().markdown(markdown)).map_err(|e| match e {
+        pdf_inspector::PdfError::Encrypted => ConvertError::Locked,
+        e => ConvertError::Failed(e.to_string()),
+    })?;
+    let blocks = split_blocks(&result.markdown.unwrap_or_default());
+    let mut read: BTreeMap<u32, usize> = BTreeMap::new();
+    for block in &blocks {
+        *read.entry(block.page).or_default() += letters(&block.text).len();
+    }
+    let scanned = matches!(result.pdf_type, PdfType::Scanned | PdfType::ImageBased);
+    if read.values().sum::<usize>() < if scanned { 400 } else { 40 } {
+        return Err(ConvertError::Scanned);
+    }
+    let unreadable_pages = result
+        .pages_needing_ocr
+        .iter()
+        .copied()
+        .filter(|page| read.get(page).copied().unwrap_or(0) < 100)
+        .collect();
+
+    let items = pdf_inspector::extract_text_with_positions_mem_in_frame(bytes, None, PositionFrame::Display).unwrap_or_default();
+    let mut pages: HashMap<u32, Vec<TextItem>> = HashMap::new();
+    for item in items {
+        if item.rotation == 0.0 && !item.text.trim().is_empty() && !item.text.starts_with("[Image") {
+            pages.entry(item.page).or_default().push(item);
+        }
+    }
+
+    let outline = outline_of(bytes);
+    let blocks = drop_furniture(blocks);
+    let (blocks, tables, doubtful_tables) = place_tables(blocks, &pages, &outline);
+    let (title, blocks) = take_title(blocks, &pages, result.title.as_deref(), file_stem);
+    let mut blocks = restore_headings(blocks, &outline);
+
+    for block in &mut blocks {
+        block.text = if block.text.starts_with("```") { TAG.replace_all(&block.text, "").into_owned() } else { without_tags(&block.text) };
+    }
+    let mut tables = tables;
+    for table in &mut tables {
+        table.markdown = without_tags(&table.markdown);
+    }
+
+    let mut note = format!("# {title}\n\n{source}\n");
+    for block in &blocks {
+        note.push('\n');
+        note.push_str(block.text.trim_end());
+        note.push('\n');
+    }
+    Ok(Conversion { markdown: note, title, tables, unreadable_pages, doubtful_tables })
+}
+
+/// Raised and lowered text as its Unicode characters (`10⁻⁴`, `hₜ`), or after a `^` or `_` when it
+/// has none: the editor shows no such tags, and `10<sup>4</sup>` would read as 104. Any other `<` is
+/// text, never a tag.
+fn without_tags(text: &str) -> String {
+    let small = |inner: &str, raised: bool| {
+        let (from, to, mark) = if raised {
+            ("0123456789+-−=()abcdefghijklmnoprstuvwxyzABDEGHIJKLMNOPRTUVW*′∗†‡", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ∗′∗†‡", '^')
+        } else {
+            ("0123456789+-−=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", '_')
+        };
+        let inner = inner.trim();
+        let mapped: Option<String> = inner.chars().map(|c| if c == ',' || c == ' ' { Some(c) } else { from.chars().position(|f| f == c).and_then(|i| to.chars().nth(i)) }).collect();
+        mapped.unwrap_or_else(|| format!("{mark}{inner}"))
+    };
+    // A decimal point set in another font reads as emphasis: `0*.*1`.
+    let text = SPLIT_NUMBER.replace_all(text, "$1$2");
+    let text = SMALL.replace_all(&text, |c: &regex::Captures| small(c.get(2).map_or("", |m| m.as_str()), &c[1] == "sup"));
+    let text = TAG.replace_all(&text, "");
+    OPENS_TAG.replace_all(&text, |c: &regex::Captures| if &c[0] == "<br" { "<br".to_string() } else { format!("\\{}", &c[0]) }).into_owned()
+}
+
+/// Letters and digits only, lowercase: how two renderings of the same text are compared.
+fn letters(text: &str) -> String {
+    TAG.replace_all(text, "").chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn split_blocks(markdown: &str) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let (mut page, mut fenced) = (1, false);
+    let mut current: Vec<&str> = Vec::new();
+    let mut flush = |current: &mut Vec<&str>, page: u32| {
+        if !current.is_empty() {
+            blocks.push(Block { page, text: current.join("\n") });
+            current.clear();
+        }
+    };
+    for line in markdown.lines() {
+        if let Some(mark) = PAGE_MARK.captures(line.trim()) {
+            flush(&mut current, page);
+            fenced = false;
+            page = mark[1].parse().unwrap_or(page);
+            continue;
+        }
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        }
+        // A heading or a table is a block of its own, also without a blank line around it.
+        let table = |l: &str| l.trim_start().starts_with('|');
+        if !fenced {
+            let last = current.last().copied().unwrap_or_default();
+            if line.trim().is_empty() {
+                flush(&mut current, page);
+                continue;
+            }
+            if HEADING.is_match(line) || (!current.is_empty() && (HEADING.is_match(last) || table(line) != table(last))) {
+                flush(&mut current, page);
+            }
+        }
+        current.push(line);
+    }
+    flush(&mut current, page);
+    blocks
+}
+
+/// Drops margin stamps and lines repeated page after page, and closes the gap they left in a paragraph.
+fn drop_furniture(blocks: Vec<Block>) -> Vec<Block> {
+    let key = |text: &str| -> Option<String> {
+        let plain = HEADING.replace(text, "$2");
+        (!text.starts_with('|') && !text.starts_with("```") && !text.contains('\n') && plain.chars().count() <= 120)
+            .then(|| letters(&plain).chars().map(|c| if c.is_numeric() { '0' } else { c }).collect::<String>())
+            .map(|k| ZEROS.replace_all(&k, "0").into_owned())
+            .filter(|k| k.chars().filter(|c| c.is_alphabetic()).count() >= 4)
+    };
+    let mut seen: HashMap<String, HashSet<u32>> = HashMap::new();
+    for block in &blocks {
+        if let Some(k) = key(&block.text) {
+            seen.entry(k).or_default().insert(block.page);
+        }
+    }
+    let page_count = blocks.iter().map(|b| b.page).collect::<HashSet<_>>().len();
+    let repeated = |text: &str| key(text).and_then(|k| seen.get(&k)).is_some_and(|p| p.len() >= 4 && p.len() * 4 >= page_count);
+
+    let mut out: Vec<Block> = Vec::new();
+    let mut gap = false;
+    for block in blocks {
+        let mut text = block.text;
+        let mut stamped = false;
+        if ARXIV.is_match(&text) && text.len() < 4000 {
+            // Only as a stamp: on a line's start, not a citation inside a sentence.
+            let bare = HEADING.replace(&text, "$2").into_owned();
+            if let Some(m) = ARXIV.find(&bare).filter(|m| m.start() == 0) {
+                text = bare[m.end()..].trim().to_string();
+                stamped = true;
+            }
+        }
+        if text.is_empty() || repeated(&text) {
+            gap = true;
+            continue;
+        }
+        let broken = gap || stamped || out.last().is_some_and(|last| last.page != block.page);
+        gap = false;
+        if broken && out.last().is_some_and(|last| continues(&last.text, &text)) {
+            let last = out.last_mut().expect("checked");
+            last.text.push(' ');
+            last.text.push_str(&text);
+            continue;
+        }
+        out.push(Block { page: block.page, text });
+    }
+    out
+}
+
+/// Whether `next` carries on the sentence `last` broke off in.
+fn continues(last: &str, next: &str) -> bool {
+    let prose = |t: &str| !t.starts_with(['|', '#', '-', '*', '>', '`', '!']) && !t.contains('\n');
+    prose(last)
+        && prose(next)
+        && last.len() > 60
+        && last.ends_with(|c: char| c.is_alphanumeric() || c == ',')
+        && next.starts_with(|c: char| c.is_lowercase())
+}
+
+// --- Tables -------------------------------------------------------------------------------------
+
+fn place_tables(blocks: Vec<Block>, pages: &HashMap<u32, Vec<TextItem>>, outline: &[OutlineEntry]) -> (Vec<Block>, Vec<TableArea>, usize) {
+    let captions: Vec<Option<Caption>> = (0..blocks.len()).map(|i| caption_near(&blocks, i)).collect();
+    let (mut out, mut areas, mut doubtful) = (Vec::new(), Vec::<TableArea>::new(), 0);
+    for (block, caption) in blocks.into_iter().zip(captions) {
+        if !block.text.starts_with('|') {
+            // The exponents a table lost, on a line of their own: its picture has them in place.
+            let drawn = areas.iter().any(|a| a.page == block.page);
+            if !(drawn && LOOSE_POWERS.is_match(block.text.trim())) {
+                out.push(block);
+            }
+            continue;
+        }
+        if !block.text.lines().any(|l| l.contains("--") && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))) {
+            // Lines of a drawing made of characters, not a table.
+            out.push(Block { page: block.page, text: format!("```\n{}\n```", block.text) });
+            continue;
+        }
+        let rows = table_rows(&block.text);
+        // Section titles that happen to line up read as a table: they are titles.
+        let titles = rows.iter().filter(|row| { let row = letters(&row.concat()); outline.iter().any(|e| { let t = letters(&e.title); t.len() > 5 && row.ends_with(&t) }) }).count();
+        if titles >= 2 && titles * 2 >= rows.len() {
+            out.extend(rows.iter().map(|row| Block { page: block.page, text: row.join(" ").trim().to_string() }));
+            continue;
+        }
+        let found = pages.get(&block.page).and_then(|items| locate(items, &rows));
+        if let Some(text) = found.as_ref().and_then(|f| f.prose.as_ref()) {
+            let text = if text.is_empty() { rows.iter().map(|r| r.join(" ")).collect::<Vec<_>>().join(" ") } else { text.clone() };
+            out.push(Block { page: block.page, text });
+            continue;
+        }
+        let lost = found.as_ref().is_some_and(|f| f.lost);
+        // A plot's or a diagram's labels.
+        let figure = caption.as_ref().is_some_and(|c| c.figure);
+        if !lost && !figure && !looks_broken(&rows) {
+            out.push(block);
+            continue;
+        }
+        let Some(mut found) = found.filter(|f| f.covered >= 0.7 && f.held as f32 <= 2.2 * f.table as f32) else {
+            doubtful += 1;
+            out.push(Block { page: block.page, text: format!("{}\n\n> Check this table against page {} of the PDF: some of it may be missing.", block.text, block.page) });
+            continue;
+        };
+        if let Some(items) = pages.get(&block.page).filter(|_| figure || is_plot(&rows)) {
+            whole_figure(&mut found, items);
+        }
+        // One table read as two: the picture made for the first shows both.
+        if let Some(same) = areas.iter_mut().find(|a| a.page == block.page && overlap(a, &found) > 0.5) {
+            same.left = same.left.min(found.left);
+            same.right = same.right.max(found.right);
+            same.bottom = same.bottom.min(found.bottom);
+            same.top = same.top.max(found.top);
+            same.markdown = format!("{}\n\n{}", same.markdown, block.text);
+            continue;
+        }
+        let token = format!("glade-pdf-table-{}", areas.len() + 1);
+        out.push(Block { page: block.page, text: token.clone() });
+        areas.push(TableArea {
+            token,
+            page: block.page,
+            left: found.left,
+            bottom: found.bottom,
+            right: found.right,
+            top: found.top,
+            alt: caption.map(|c| c.text).unwrap_or_else(|| format!("From page {}", block.page)),
+            markdown: block.text,
+        });
+    }
+    (out, areas, doubtful)
+}
+
+struct Caption {
+    text: String,
+    /// It names a figure, and no table's caption is near.
+    figure: bool,
+}
+
+fn caption_near(blocks: &[Block], at: usize) -> Option<Caption> {
+    let near = [at.checked_sub(1), Some(at + 1), at.checked_sub(2), Some(at + 2)];
+    let named = |pattern: &Regex| near.into_iter().flatten().filter_map(|i| blocks.get(i)).find(|b| pattern.is_match(&b.text));
+    let table = named(&CAPTION);
+    let figure = table.is_none();
+    let text = table.or_else(|| named(&FIGURE))?.text.as_str();
+    let plain: String = without_tags(text).chars().filter(|c| !matches!(c, '*' | '_' | '[' | ']' | '\\' | '\n' | '`')).collect();
+    let mut short: String = plain.chars().take(100).collect();
+    if short.len() < plain.len() {
+        short.truncate(short.rfind(' ').unwrap_or(short.len()));
+        short.push('…');
+    }
+    Some(Caption { text: short.trim().to_string(), figure })
+}
+
+/// Whether the cells are an axis' numbers: mostly bare numbers, in steps, without a header of words.
+fn is_plot(rows: &[Vec<String>]) -> bool {
+    let words = |row: &Vec<String>| row.iter().filter(|c| c.chars().any(char::is_alphabetic)).count();
+    let filled = |row: &Vec<String>| row.iter().filter(|c| !c.is_empty()).count();
+    let (named, all): (usize, usize) = rows.iter().fold((0, 0), |(a, b), r| (a + words(r), b + filled(r)));
+    all > 0 && named * 4 < all && rows.first().is_some_and(|r| words(r) * 2 < filled(r).max(1))
+}
+
+/// Grows an area around a figure's labels up to the running text or caption above it: what is
+/// drawn there has no words to find it by.
+fn whole_figure(found: &mut Found, items: &[TextItem]) {
+    let across = |i: &&TextItem| i.x < found.right && i.x + i.width > found.left;
+    let ceiling = lines_of(items.iter().filter(across).filter(|i| i.y > found.top - 2.0))
+        .iter()
+        .filter(|line| {
+            let text = line.items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join(" ");
+            let words = text.split_whitespace().filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() > 1).count();
+            CAPTION.is_match(text.trim()) || FIGURE.is_match(text.trim())
+                || (words >= 5 && segments_of(line, 11.0).iter().any(|s| s[s.len() - 1].x + s[s.len() - 1].width - s[0].x >= 150.0))
+        })
+        .map(|line| line.y)
+        .fold(f32::MAX, f32::min);
+    let page_top = items.iter().map(|i| i.y + i.height).fold(found.top, f32::max);
+    found.top = found.top.max((ceiling - 6.0).min(page_top + 4.0)).min(found.top + 330.0);
+    // The upright axis' name, which is turned on its side.
+    let beside = items.iter().filter(|i| i.y < found.top && i.y + i.height > found.bottom && i.x + i.width <= found.left + 4.0).map(|i| i.x + i.width).fold(0.0, f32::max);
+    found.left = (found.left - 22.0).max(beside + 2.0).min(found.left);
+}
+
+fn table_rows(markdown: &str) -> Vec<Vec<String>> {
+    markdown
+        .lines()
+        .filter(|line| !line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')))
+        .map(|line| {
+            let line = line.trim().trim_start_matches('|');
+            let line = line.strip_suffix('|').unwrap_or(line);
+            line.replace("\\|", "\u{1}").split('|').map(|cell| cell.replace('\u{1}', "|").trim().to_string()).collect()
+        })
+        .collect()
+}
+
+/// Signs in the table itself that its cells were cut wrongly.
+fn looks_broken(rows: &[Vec<String>]) -> bool {
+    let cells: Vec<&String> = rows.iter().flatten().collect();
+    if cells.is_empty() {
+        return false;
+    }
+    let count = |test: &dyn Fn(&str) -> bool| cells.iter().filter(|c| test(c)).count();
+    let empty = count(&|c| c.is_empty());
+    let unbalanced = count(&|c| c.matches('(').count() != c.matches(')').count());
+    let crammed = count(&|c| c.chars().count() > 400);
+    // Few columns are often mostly blank on purpose (labels, notes).
+    empty * 20 >= cells.len() * 9 || unbalanced >= 2 || crammed > 0
+}
+
+struct Found {
+    left: f32,
+    bottom: f32,
+    right: f32,
+    top: f32,
+    /// How much of the table's text the area holds.
+    covered: f32,
+    /// Letters and digits in the area, and in the table.
+    held: usize,
+    table: usize,
+    /// The area holds text the table doesn't.
+    lost: bool,
+    /// Set when it is no table but running text: that text, in reading order (empty when the area
+    /// doesn't hold all of it).
+    prose: Option<String>,
+}
+
+struct Line<'a> {
+    y: f32,
+    items: Vec<&'a TextItem>,
+}
+
+fn lines_of<'a>(items: impl Iterator<Item = &'a TextItem>) -> Vec<Line<'a>> {
+    let mut items: Vec<&TextItem> = items.collect();
+    // Larger text first: a raised exponent joins the line it belongs to, not the other way round.
+    items.sort_by(|a, b| b.height.total_cmp(&a.height).then(b.y.total_cmp(&a.y)));
+    let mut lines: Vec<Line> = Vec::new();
+    for item in items {
+        let middle = item.y + item.height / 2.0;
+        match lines.iter_mut().find(|l| { let h = l.items[0].height; middle > l.y - h * 0.15 && middle < l.y + h * 1.05 }) {
+            Some(line) => line.items.push(item),
+            None => lines.push(Line { y: item.y, items: vec![item] }),
+        }
+    }
+    lines.sort_by(|a, b| b.y.total_cmp(&a.y));
+    lines
+}
+
+/// Finds a table on its page by its own words: the run of lines, across the page or in one half of
+/// it, that holds the most of the table's text and the least of anything else.
+fn locate(items: &[TextItem], rows: &[Vec<String>]) -> Option<Found> {
+    let cells: Vec<String> = rows.iter().flatten().map(|c| letters(c)).filter(|c| !c.is_empty()).collect();
+    let table: usize = cells.iter().map(|c| c.chars().count()).sum();
+    if table < 8 {
+        return None;
+    }
+    let matches = |item: &TextItem| {
+        let text = letters(&item.text);
+        let n = text.chars().count();
+        n > 0 && cells.iter().any(|c| if n < 3 { c == &text || c.starts_with(&text) || c.ends_with(&text) } else { c.contains(&text) })
+    };
+    let (min, max) = items.iter().fold((f32::MAX, f32::MIN), |(a, b), i| (a.min(i.x), b.max(i.x + i.width)));
+    let middle = (min + max) / 2.0;
+    let mut best: Option<(i64, Vec<Line>, usize, usize)> = None;
+    for (from, to) in [(f32::MIN, f32::MAX), (f32::MIN, middle), (middle, f32::MAX)] {
+        let lines = lines_of(items.iter().filter(|i| { let x = i.x + i.width / 2.0; x >= from && x < to }));
+        let (mut sum, mut start) = (0i64, 0usize);
+        let mut top: Option<(i64, usize, usize)> = None;
+        for (i, line) in lines.iter().enumerate() {
+            let value: i64 = line.items.iter().map(|item| { let n = letters(&item.text).chars().count() as i64; if matches(item) { n } else { -n } }).sum();
+            if sum <= 0 {
+                sum = 0;
+                start = i;
+            }
+            sum += value;
+            if top.is_none_or(|t| sum > t.0) {
+                top = Some((sum, start, i));
+            }
+        }
+        if let Some((score, a, b)) = top.filter(|t| t.0 > 0) {
+            if best.as_ref().is_none_or(|x| score > x.0) {
+                best = Some((score, lines, a, b));
+            }
+        }
+    }
+    let (_, lines, first, last) = best?;
+    let (first, last) = narrow(&lines, first, last, &cells);
+    let (from, to) = own_columns(&lines[first..=last], &matches);
+    let lines: Vec<Line> = lines.into_iter().map(|l| Line { y: l.y, items: l.items.into_iter().filter(|i| i.x + i.width / 2.0 >= from && i.x + i.width / 2.0 <= to).collect() }).collect();
+    let inside: Vec<&TextItem> = lines[first..=last].iter().flat_map(|l| l.items.iter().copied()).collect();
+
+    let tally = |text: &str, map: &mut HashMap<char, i64>, by: i64| for c in letters(text).chars() { *map.entry(c).or_default() += by };
+    let mut difference: HashMap<char, i64> = HashMap::new();
+    let mut held = 0usize;
+    for item in &inside {
+        tally(&item.text, &mut difference, 1);
+        held += letters(&item.text).chars().count();
+    }
+    for cell in &cells {
+        tally(cell, &mut difference, -1);
+    }
+    let digits: i64 = difference.iter().filter(|(c, n)| c.is_numeric() && **n > 0).map(|(_, n)| n).sum();
+    let other: i64 = difference.iter().filter(|(c, n)| !c.is_numeric() && **n > 0).map(|(_, n)| n).sum();
+    let missing: i64 = difference.values().filter(|n| **n < 0).map(|n| -n).sum();
+    let covered = 1.0 - missing as f32 / table as f32;
+    let lost = digits > 0 || other as f32 > held as f32 * 0.04 + 2.0;
+
+    let prose = prose_of(&lines[first..=last], &matches).map(|text| if covered >= 0.9 { text } else { String::new() });
+    let span = |items: &[&TextItem]| items.iter().fold((f32::MAX, f32::MIN), |(a, b), i| (a.min(i.x), b.max(i.x + i.width)));
+    let (mut left, mut right) = span(&inside);
+    // Rows the table lost, its header above all: short, spread-out lines close to it.
+    let height = inside[0].height;
+    let pitch = if last > first { (lines[first].y - lines[last].y) / (last - first) as f32 } else { height * 1.4 };
+    let reach = (pitch * 1.6).max(height * 1.7);
+    let (mut first, mut last) = (first, last);
+    for down in [false, true] {
+        let mut edge = if down { lines[last].y } else { lines[first].y };
+        let mut i = if down { last } else { first };
+        loop {
+            let next = if down { Some(i + 1) } else { i.checked_sub(1) };
+            let Some(line) = next.and_then(|n| lines.get(n)) else { break };
+            i = next.expect("checked");
+            // Only the neighbouring column's text on this line.
+            if line.items.is_empty() {
+                continue;
+            }
+            let (a, b) = span(&line.items);
+            let text: String = line.items.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
+            let segments = segments_of(line, 12.0);
+            let wide = segments.iter().filter(|s| span(s).1 - span(s).0 >= 130.0).count();
+            let label = b - a < (right - left) * 0.35 && a > left + 20.0;
+            let row = if segments.len() < 2 { label } else { wide * 2 < segments.len() };
+            if (line.y - edge).abs() > reach || !row || CAPTION.is_match(text.trim()) || FIGURE.is_match(text.trim()) || a < left - 20.0 || b > right + 20.0 {
+                break;
+            }
+            left = left.min(a);
+            right = right.max(b);
+            edge = line.y;
+            if down { last = i } else { first = i }
+        }
+    }
+    let shown = || lines[first..=last].iter().flat_map(|l| l.items.iter());
+    let top = shown().map(|i| i.y + i.height).fold(f32::MIN, f32::max);
+    let bottom = shown().map(|i| i.y - i.height * 0.25).fold(f32::MAX, f32::min);
+    // Room for the rules drawn around it.
+    Some(Found { left: (left - 6.0).max(0.0), right: right + 6.0, bottom: (bottom - 4.0).max(0.0), top: top + 4.0, covered, held, table, lost, prose })
+}
+
+/// The stretch across the page that is the table's: what stands beside it, past an empty strip
+/// from top to bottom, is left out when it is mostly not the table's text.
+fn own_columns(lines: &[Line], matches: &dyn Fn(&TextItem) -> bool) -> (f32, f32) {
+    let mut items: Vec<&TextItem> = lines.iter().flat_map(|l| l.items.iter().copied()).collect();
+    items.sort_by(|a, b| a.x.total_cmp(&b.x));
+    // (left, right, the table's letters less the others)
+    let mut strips: Vec<(f32, f32, i64)> = Vec::new();
+    for item in items {
+        let n = letters(&item.text).chars().count() as i64;
+        let n = if matches(item) { n } else { -n };
+        match strips.last_mut() {
+            Some(strip) if item.x < strip.1 + 8.0 => {
+                strip.1 = strip.1.max(item.x + item.width);
+                strip.2 += n;
+            }
+            _ => strips.push((item.x, item.x + item.width, n)),
+        }
+    }
+    while strips.len() > 1 && strips[strips.len() - 1].2 < -12 {
+        strips.pop();
+    }
+    while strips.len() > 1 && strips[0].2 < -12 {
+        strips.remove(0);
+    }
+    (strips[0].0 - 1.0, strips[strips.len() - 1].1 + 1.0)
+}
+
+/// Cuts a run of lines at captions and wide gaps, and keeps the smallest stretch that still holds
+/// the table: two tables on a page often share enough words to be found as one.
+fn narrow(lines: &[Line], first: usize, last: usize, cells: &[String]) -> (usize, usize) {
+    let mut gaps: Vec<f32> = (first..last).map(|i| lines[i].y - lines[i + 1].y).collect();
+    if gaps.len() < 2 {
+        return (first, last);
+    }
+    gaps.sort_by(f32::total_cmp);
+    let wide = (gaps[gaps.len() / 2] * 2.4).max(20.0);
+    let mut starts = vec![first];
+    for i in first + 1..=last {
+        let text = lines[i].items.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
+        let caption = CAPTION.is_match(text.trim()) || FIGURE.is_match(text.trim());
+        if caption || lines[i - 1].y - lines[i].y > wide {
+            starts.push(i);
+        }
+    }
+    let mut wanted: HashMap<char, i64> = HashMap::new();
+    for c in cells.iter().flat_map(|c| c.chars()) {
+        *wanted.entry(c).or_default() += 1;
+    }
+    let held = |a: usize, b: usize| -> i64 {
+        let mut left = wanted.clone();
+        let text: String = lines[a..=b].iter().flat_map(|l| l.items.iter()).map(|i| letters(&i.text)).collect();
+        text.chars().filter(|c| left.get_mut(c).is_some_and(|n| { *n -= 1; *n >= 0 })).count() as i64
+    };
+    let whole = held(first, last);
+    let ends = |k: usize| starts.get(k + 1).map_or(last, |next| next - 1);
+    let mut best = (first, last);
+    for a in 0..starts.len() {
+        for b in a..starts.len() {
+            let (from, to) = (starts[a], ends(b));
+            if to - from < best.1 - best.0 && held(from, to) * 100 >= whole * 97 {
+                best = (from, to);
+            }
+        }
+    }
+    best
+}
+
+/// A line's items from left to right, split where the space between them is at least `gap`.
+fn segments_of<'a>(line: &Line<'a>, gap: f32) -> Vec<Vec<&'a TextItem>> {
+    let mut items = line.items.clone();
+    items.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut out: Vec<Vec<&TextItem>> = Vec::new();
+    for item in items {
+        match out.last_mut() {
+            Some(run) if run.last().is_some_and(|last| item.x - (last.x + last.width) < gap) => run.push(item),
+            _ => out.push(vec![item]),
+        }
+    }
+    out
+}
+
+/// The lines as running text, when that is what they are: full lines of ordinary words, in one
+/// column or two. Read down each column, since a table read out of them went across.
+fn prose_of(lines: &[Line], matches: &dyn Fn(&TextItem) -> bool) -> Option<String> {
+    const SMALL: [&str; 24] = ["the", "of", "and", "to", "in", "is", "are", "for", "with", "that", "on", "by", "as", "be", "this", "we", "an", "from", "which", "or", "at", "it", "was", "under"];
+    let mut columns: Vec<(f32, Vec<String>)> = Vec::new();
+    let (mut full, mut narrow, mut count) = (0, 0, 0);
+    for line in lines {
+        let size = |i: &TextItem| letters(&i.text).chars().count();
+        let ours: usize = line.items.iter().filter(|i| matches(i)).map(|i| size(i)).sum();
+        if ours * 2 < line.items.iter().map(|i| size(i)).sum() {
+            continue;
+        }
+        for run in segments_of(line, 11.0) {
+            let (left, end) = (run[0].x, run[run.len() - 1].x + run[run.len() - 1].width);
+            count += 1;
+            full += usize::from(end - left >= 130.0);
+            narrow += usize::from(end - left >= 90.0);
+            let mut text = String::new();
+            for (i, item) in run.iter().enumerate() {
+                if i > 0 && item.x - (run[i - 1].x + run[i - 1].width) > item.height * 0.12 && !text.ends_with(' ') {
+                    text.push(' ');
+                }
+                text.push_str(&item.text);
+            }
+            match columns.iter_mut().find(|c| (c.0 - left).abs() < 60.0) {
+                Some(column) => column.1.push(text),
+                None => columns.push((left, vec![text])),
+            }
+        }
+    }
+    let words: Vec<String> = columns.iter().flat_map(|c| &c.1).flat_map(|t| t.split_whitespace()).map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()).filter(|w| w.chars().any(char::is_alphabetic)).collect();
+    let small = words.iter().filter(|w| SMALL.contains(&w.as_str())).count();
+    let filled = if columns.len() == 1 { full * 2 >= count || (narrow * 3 >= count * 2 && small * 100 >= words.len() * 15) } else { full * 10 >= count * 6 };
+    if words.len() < 8 || small * 100 < words.len() * 12 || !filled || columns.len() > 2 {
+        return None;
+    }
+    columns.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = String::new();
+    for line in columns.iter().flat_map(|c| &c.1).map(|l| l.trim()) {
+        if out.ends_with('-') && line.starts_with(|c: char| c.is_lowercase()) {
+            out.pop();
+        } else if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    Some(out)
+}
+
+fn overlap(a: &TableArea, b: &Found) -> f32 {
+    let w = a.right.min(b.right) - a.left.max(b.left);
+    let h = a.top.min(b.top) - a.bottom.max(b.bottom);
+    let area = |l: f32, r: f32, bottom: f32, t: f32| (r - l) * (t - bottom);
+    if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h / area(a.left, a.right, a.bottom, a.top).min(area(b.left, b.right, b.bottom, b.top)) }
+}
+
+// --- Headings -----------------------------------------------------------------------------------
+
+/// The PDF's outline (bookmarks), read here since `lopdf`'s own reader leaves out nested entries
+/// of some publishers' files.
+fn outline_of(bytes: &[u8]) -> Vec<OutlineEntry> {
+    let Ok(document) = lopdf::Document::load_mem(bytes) else { return Vec::new() };
+    let numbers: HashMap<lopdf::ObjectId, u32> = document.get_pages().into_iter().map(|(n, id)| (id, n)).collect();
+    let named = named_places(&document);
+    let mut entries = Vec::new();
+    let first = document.catalog().ok().and_then(|c| follow(&document, c, b"Outlines")).and_then(|o| o.get(b"First").ok()?.as_reference().ok());
+    let mut seen = HashSet::new();
+    let mut open: Vec<(lopdf::ObjectId, usize)> = first.map(|id| (id, 1)).into_iter().collect();
+    while let Some((id, level)) = open.pop() {
+        if !seen.insert(id) || seen.len() > 5000 {
+            continue;
+        }
+        let Ok(item) = document.get_dictionary(id) else { continue };
+        let child = |key: &[u8]| item.get(key).ok().and_then(|o| o.as_reference().ok());
+        // Its children come before what follows it.
+        if let Some(next) = child(b"Next") {
+            open.push((next, level));
+        }
+        if let Some(first) = child(b"First") {
+            open.push((first, level + 1));
+        }
+        let title = item.get(b"Title").ok().and_then(|t| document.dereference(t).ok()).and_then(|(_, t)| lopdf::decode_text_string(t).ok()).unwrap_or_default();
+        let place = item.get(b"Dest").ok().cloned().or_else(|| follow(&document, item, b"A").and_then(|a| a.get(b"D").ok().cloned()));
+        let page = place
+            .and_then(|d| {
+                let d = document.dereference(&d).ok()?.1.clone();
+                match d.as_str().or_else(|_| d.as_name()) {
+                    Ok(name) => named.get(name).cloned(),
+                    Err(_) => Some(d),
+                }
+            })
+            .and_then(|d| d.as_array().ok().and_then(|a| a.first()?.as_reference().ok()))
+            .and_then(|id| numbers.get(&id).copied())
+            .unwrap_or(0);
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !title.is_empty() {
+            entries.push(OutlineEntry { level, title, page });
+        }
+    }
+    entries
+}
+
+/// The places in the PDF that links and bookmarks go to by name.
+fn named_places(document: &lopdf::Document) -> HashMap<Vec<u8>, lopdf::Object> {
+    let mut places = HashMap::new();
+    let Ok(catalog) = document.catalog() else { return places };
+    // Either the place itself, or a dictionary holding it.
+    let place = |o: &lopdf::Object| {
+        let o = document.dereference(o).ok()?.1;
+        Some(o.as_dict().ok().and_then(|d| d.get(b"D").ok()).and_then(|d| document.dereference(d).ok()).map_or(o, |(_, d)| d).clone())
+    };
+    if let Some(old) = follow(document, catalog, b"Dests") {
+        places.extend(old.iter().filter_map(|(name, o)| Some((name.clone(), place(o)?))));
+    }
+    let mut open: Vec<&lopdf::Dictionary> = follow(document, catalog, b"Names").and_then(|n| follow(document, n, b"Dests")).into_iter().collect();
+    let mut visited = 0;
+    while let Some(node) = open.pop() {
+        visited += 1;
+        if visited > 20_000 {
+            break;
+        }
+        let list = |key: &[u8]| node.get(key).ok().and_then(|o| document.dereference(o).ok()).and_then(|(_, o)| o.as_array().ok());
+        for pair in list(b"Names").map(|n| n.chunks_exact(2)).into_iter().flatten() {
+            if let (Ok(name), Some(to)) = (pair[0].as_str(), place(&pair[1])) {
+                places.insert(name.to_vec(), to);
+            }
+        }
+        open.extend(list(b"Kids").into_iter().flatten().filter_map(|k| document.dereference(k).ok()?.1.as_dict().ok()));
+    }
+    places
+}
+
+fn follow<'a>(document: &'a lopdf::Document, from: &'a lopdf::Dictionary, key: &[u8]) -> Option<&'a lopdf::Dictionary> {
+    document.dereference(from.get(key).ok()?).ok()?.1.as_dict().ok()
+}
+
+fn without_number(title: &str) -> &str {
+    NUMBER_PREFIX.find(title).map(|m| &title[m.end()..]).filter(|rest| rest.chars().any(char::is_alphabetic)).unwrap_or(title)
+}
+
+/// Where `title` (compared by its letters) ends in `text`, when `text` starts with it, a section
+/// number before it allowed.
+fn starts_with_title(text: &str, title: &str) -> Option<usize> {
+    let wanted: Vec<char> = letters(without_number(title)).chars().collect();
+    if wanted.len() < 3 {
+        return None;
+    }
+    let try_from = |start: usize| {
+        let (mut at, mut tag) = (0, false);
+        for (i, c) in text[start..].char_indices() {
+            match c {
+                '<' => tag = true,
+                '>' if tag => tag = false,
+                _ if tag => {}
+                c if c.is_alphanumeric() => {
+                    for lower in c.to_lowercase() {
+                        if wanted.get(at) != Some(&lower) {
+                            return None;
+                        }
+                        at += 1;
+                    }
+                    if at == wanted.len() {
+                        let end = start + i + c.len_utf8();
+                        // Not the first half of a longer word.
+                        return (!text[end..].starts_with(|c: char| c.is_alphanumeric())).then_some(end);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    };
+    // Emphasis can fall anywhere in a number (`*3*.*1*. *Title*`), so it is looked for without.
+    let bare: String = text.chars().take(200).filter(|c| *c != '*').collect();
+    let place = |bytes: usize| {
+        let mut seen = 0;
+        text.char_indices().find(|(_, c)| { if *c != '*' { seen += c.len_utf8(); } seen > bytes }).map(|(i, _)| i)
+    };
+    try_from(0).or_else(|| NUMBER_PREFIX.find(&bare).and_then(|m| place(m.end())).and_then(try_from))
+}
+
+fn restore_headings(blocks: Vec<Block>, outline: &[OutlineEntry]) -> Vec<Block> {
+    let plain = |text: &str| text.replace('*', "").trim_matches(['*', '_', ' ']).to_string();
+    let heading = |level: usize, text: &str| format!("{} {}", "#".repeat((level + 1).clamp(2, 4)), plain(text));
+    let mut out = blocks;
+    let (mut from, mut matched) = (0, 0);
+    let mut ours: HashSet<String> = HashSet::new();
+    for entry in outline {
+        let hit = out.iter().enumerate().skip(from).filter(|(_, b)| entry.page == 0 || b.page.abs_diff(entry.page) <= 1).find_map(|(i, b)| {
+            if b.text.starts_with(['|', '`', '>']) {
+                return None;
+            }
+            if let Some(c) = HEADING.captures(&b.text) {
+                let end = starts_with_title(&c[2], &entry.title)?;
+                return Some((i, String::new(), c[2][..end].to_string(), c[2][end..].to_string()));
+            }
+            // On a line of its own, or opening one.
+            let mut at = 0;
+            for line in b.text.split_inclusive('\n') {
+                if let Some(end) = starts_with_title(line, &entry.title) {
+                    let rest = &b.text[at + end..];
+                    let next = rest.trim_start_matches(['*', '_', '.', ':', ' ']);
+                    // A sentence that merely opens with the same words goes on in lowercase.
+                    let sentence = next.starts_with(|c: char| c.is_lowercase() || matches!(c, ',' | '(' | '['));
+                    let numbered = NUMBER_PREFIX.is_match(&line.replace('*', ""));
+                    if (!sentence || numbered) && (at == 0 || numbered || rest.trim_start_matches(['*', '_']).starts_with('\n')) {
+                        return Some((i, b.text[..at].trim().to_string(), line[..end].to_string(), rest.to_string()));
+                    }
+                }
+                at += line.len();
+            }
+            None
+        });
+        let Some((mut i, before, title, rest)) = hit else { continue };
+        matched += 1;
+        let page = out[i].page;
+        if !before.is_empty() {
+            out.insert(i, Block { page, text: before });
+            i += 1;
+        }
+        let text = heading(entry.level, &title);
+        ours.insert(text.clone());
+        out[i] = Block { page, text };
+        // The markers that closed the title's emphasis, and the title once more when it was drawn twice.
+        let mut rest = rest.trim_start_matches(['*', '_', '.', ':', ' ', '\n']).to_string();
+        if let Some(end) = starts_with_title(&rest, &entry.title).filter(|_| NUMBER_PREFIX.is_match(&rest)) {
+            rest = rest[end..].trim_start_matches(['*', '_', '.', ':', ' ']).to_string();
+        }
+        if !rest.is_empty() {
+            out.insert(i + 1, Block { page, text: rest });
+        }
+        from = i + 1;
+    }
+    // With a good outline, what it doesn't name is no heading: figure labels, stray large text.
+    let trusted = matched >= 4 && matched * 10 >= outline.len() * 6;
+    for block in &mut out {
+        if ours.contains(&block.text) {
+            continue;
+        }
+        let Some((level, text)) = HEADING.captures(&block.text).map(|c| (c[1].len(), c[2].to_string())) else { continue };
+        let sentence = text.starts_with(|c: char| c.is_lowercase()) || text.ends_with([',', ';']) || (text.ends_with('.') && text.chars().count() > 60) || text.chars().count() > 200;
+        let wordless = text.chars().filter(|c| c.is_alphabetic()).count() * 2 < text.chars().filter(|c| !c.is_whitespace()).count();
+        if sentence || wordless || (trusted && !FRONT_OR_BACK.is_match(&text)) {
+            block.text = text;
+        } else if let Some(number) = NUMBERED.captures(&text) {
+            block.text = heading(number[1].split('.').count(), &text);
+        } else {
+            block.text = format!("{} {}", "#".repeat(level.min(4)), plain(&text));
+        }
+    }
+    out
+}
+
+/// The note's H1: the PDF's own title when it is a real one, else its first large heading, else its file name.
+fn take_title(mut blocks: Vec<Block>, pages: &HashMap<u32, Vec<TextItem>>, metadata: Option<&str>, file_stem: &str) -> (String, Vec<Block>) {
+    let tidy = |t: &str| without_tags(t).split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(['*', '#', ' ', '∗', '†']).to_string();
+    let real = |t: &str| {
+        let l = t.to_lowercase();
+        t.split_whitespace().count() >= if t.is_ascii() { 3 } else { 2 } && t.chars().count() >= 8 && !t.ends_with(':') && !NO_TITLE.is_match(&l) && !l.starts_with("microsoft word") && !l.starts_with("untitled") && ![".doc", ".docx", ".tex", ".dvi", ".pdf", ".indd"].iter().any(|e| l.ends_with(e))
+    };
+    let first_page = blocks.first().map_or(1, |b| b.page);
+    let largest = blocks.iter().take_while(|b| b.page == first_page)
+        .filter_map(|b| HEADING.captures(&b.text).map(|c| (c[1].len(), tidy(&c[2]))))
+        .filter(|(_, t)| real(t) && !FRONT_OR_BACK.is_match(t) && !NUMBERED.is_match(t))
+        .fold(None::<(usize, String)>, |best, (level, t)| if best.as_ref().is_none_or(|b| level < b.0) { Some((level, t)) } else { best })
+        .map(|(_, t)| t);
+    // A journal's or a template's name in the metadata isn't on the first pages, or not as the title.
+    let opening = letters(&blocks.iter().take_while(|b| b.page <= first_page + 1).map(|b| b.text.as_str()).collect::<String>());
+    let metadata = metadata.map(tidy).filter(|t| real(t));
+    let named = metadata.clone().filter(|t| opening.contains(&letters(t)));
+    let printed = pages.get(&first_page).and_then(|items| largest_text(items)).map(|t| tidy(&t)).filter(|t| real(t) && opening.contains(&letters(t)));
+    let title = named.or(printed).or(largest).or(metadata).unwrap_or_else(|| file_stem.to_string());
+    let same = letters(&title);
+    if let Some(i) = blocks.iter().take(12).position(|b| HEADING.captures(&b.text).is_some_and(|c| letters(&c[2]) == same)) {
+        blocks.remove(i);
+    }
+    for block in &mut blocks {
+        // One H1: the title.
+        if block.text.starts_with("# ") {
+            block.text.insert(0, '#');
+        }
+    }
+    (title, blocks)
+}
+
+/// The words set in the largest type on a page, over as many lines as they take.
+fn largest_text(items: &[TextItem]) -> Option<String> {
+    // Without the large first letter some papers open with.
+    let mut heights: Vec<f32> = items.iter().map(|i| i.height).collect();
+    heights.sort_by(f32::total_cmp);
+    let usual = heights.get(heights.len() / 2).copied()?;
+    let lines = lines_of(items.iter().filter(|i| i.height < usual * 2.0 || letters(&i.text).chars().count() > 1));
+    let length = |i: &TextItem| i.text.trim().chars().count();
+    let size = |l: &Line| l.items.iter().max_by_key(|i| length(i)).map_or(0.0, |i| i.height);
+    let text = |l: &Line| segments_of(l, f32::MAX)[0].iter().map(|i| i.text.trim()).collect::<Vec<_>>().join(" ");
+    let mut sizes: Vec<f32> = lines.iter().map(size).collect();
+    sizes.sort_by(|a, b| b.total_cmp(a));
+    let body = sizes.get(sizes.len() / 2).copied()?;
+    sizes.dedup_by(|a, b| (*a - *b).abs() < 0.6);
+    for wanted in sizes.into_iter().take(4).filter(|s| *s > body * 1.15) {
+        let first = lines.iter().position(|l| (size(l) - wanted).abs() < 0.6)?;
+        let run: Vec<String> = lines[first..].iter().take_while(|l| (size(l) - wanted).abs() < 0.6).take(5).map(text).collect();
+        let title = run.join(" ");
+        if title.split_whitespace().count() >= 3 && letters(&title).len() >= 12 && !NO_TITLE.is_match(&title.to_lowercase()) {
+            return Some(title);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::content::{Content, Operation};
+    use lopdf::{dictionary, Document, Object, Stream};
+
+    fn block(page: u32, text: &str) -> Block {
+        Block { page, text: text.into() }
+    }
+
+    fn entry(level: usize, title: &str, page: u32) -> OutlineEntry {
+        OutlineEntry { level, title: title.into(), page }
+    }
+
+    fn texts(blocks: &[Block]) -> Vec<&str> {
+        blocks.iter().map(|b| b.text.as_str()).collect()
+    }
+
+    /// A PDF with these words, each `(size, x, y, text)`, one list per page.
+    fn pdf(pages: &[Vec<(i64, i64, i64, &str)>]) -> Vec<u8> {
+        let mut doc = Document::with_version("1.5");
+        let tree = doc.new_object_id();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let resources = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font } });
+        let kids: Vec<Object> = pages
+            .iter()
+            .map(|words| {
+                let mut operations = Vec::new();
+                for (size, x, y, text) in words {
+                    operations.extend([
+                        Operation::new("BT", vec![]),
+                        Operation::new("Tf", vec!["F1".into(), (*size).into()]),
+                        Operation::new("Td", vec![(*x).into(), (*y).into()]),
+                        Operation::new("Tj", vec![Object::string_literal(*text)]),
+                        Operation::new("ET", vec![]),
+                    ]);
+                }
+                let content = doc.add_object(Stream::new(dictionary! {}, Content { operations }.encode().unwrap()));
+                doc.add_object(dictionary! { "Type" => "Page", "Parent" => tree, "Contents" => content }).into()
+            })
+            .collect();
+        doc.objects.insert(tree, Object::Dictionary(dictionary! {
+            "Type" => "Pages", "Count" => kids.len() as i64, "Kids" => kids, "Resources" => resources,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+        }));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => tree });
+        doc.trailer.set("Root", catalog);
+        let mut bytes = Vec::new();
+        doc.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    const PROSE: [&str; 4] = [
+        "The quick brown fox jumps over the lazy dog and runs into the forest near the river",
+        "where it finds a small house with an open door and a warm fire that is burning in the",
+        "middle of the room and it sits down by the fire to rest for the night before it goes",
+        "on with the journey to the far side of the hills where the other foxes are waiting.",
+    ];
+
+    #[test]
+    fn a_pdf_becomes_a_note_with_its_title_and_where_it_came_from() {
+        let mut words = vec![(24, 72, 700, "Foxes in the Forest")];
+        words.extend(PROSE.iter().enumerate().map(|(i, line)| (11, 72, 650 - 14 * i as i64, *line)));
+        let note = convert(&pdf(&[words]), "paper", "From [paper.pdf](paper.pdf)").unwrap();
+        assert_eq!(note.title, "Foxes in the Forest");
+        assert!(note.markdown.starts_with("# Foxes in the Forest\n\nFrom [paper.pdf](paper.pdf)\n\n"), "{}", note.markdown);
+        assert!(note.markdown.contains("The quick brown fox"));
+        assert_eq!(note.markdown.matches("Foxes in the Forest").count(), 1);
+        assert!(note.tables.is_empty() && note.unreadable_pages.is_empty());
+    }
+
+    #[test]
+    fn pages_without_text_are_a_scan() {
+        assert_eq!(convert(&pdf(&[vec![], vec![]]), "scan", "").unwrap_err(), ConvertError::Scanned);
+        assert!(matches!(convert(b"nothing like a PDF", "bad", "").unwrap_err(), ConvertError::Failed(_)));
+    }
+
+    #[test]
+    fn stamps_and_running_footers_go_and_the_sentence_they_broke_is_joined() {
+        let lines = ["the fox went", "over hills", "through rain", "past houses", "to its den"].map(|part| format!("{part} in a sentence that goes on for long enough to be running text and breaks off"));
+        let mut blocks = vec![block(1, "## arXiv:1706.03762v7 [cs.CL] 2 Aug 2023")];
+        for page in 1..=5 {
+            blocks.push(block(page, &lines[page as usize - 1]));
+            blocks.push(block(page, &format!("Journal of Foxes, page {page}")));
+        }
+        let out = drop_furniture(blocks);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].text, lines.join(" "));
+        // A citation in a sentence is no stamp.
+        let cited = vec![block(1, "As shown before (arXiv:1706.03762v7 [cs.CL] 2 Aug 2023).")];
+        assert_eq!(drop_furniture(cited.clone()), cited);
+    }
+
+    #[test]
+    fn headings_come_from_the_outline() {
+        let outline = [entry(1, "Introduction", 1), entry(1, "Method", 2), entry(2, "Data", 2), entry(1, "Results", 3)];
+        let blocks = vec![
+            block(1, "1 Introduction"),
+            block(1, "Introduction to this topic is given elsewhere."),
+            block(2, "*2*.*1*. *Method* We measured it."),
+            block(2, "Some text.\n2.1. Data\nCollected in May."),
+            block(2, "### 90 80 70"),
+            block(3, "### Results"),
+            block(3, "### Node ID of attacker"),
+        ];
+        assert_eq!(texts(&restore_headings(blocks, &outline)), [
+            "## 1 Introduction",
+            "Introduction to this topic is given elsewhere.",
+            "## 2.1. Method",
+            "We measured it.",
+            "Some text.",
+            "### 2.1. Data",
+            "Collected in May.",
+            "90 80 70",
+            "## Results",
+            "Node ID of attacker",
+        ]);
+    }
+
+    #[test]
+    fn without_an_outline_a_section_number_gives_the_level() {
+        let blocks = vec![block(2, "## 3.1 Setup"), block(2, "###### Notes"), block(2, "## and so on")];
+        assert_eq!(texts(&restore_headings(blocks, &[])), ["### 3.1 Setup", "#### Notes", "and so on"]);
+    }
+
+    #[test]
+    fn raised_and_lowered_text_needs_no_tags() {
+        assert_eq!(without_tags("3 · 10<sup>−4</sup> and *h<sub>t−1</sub>*"), "3 · 10⁻⁴ and *hₜ₋₁*");
+        assert_eq!(without_tags("d<sub>model</sub>, x<sup>Q</sup>"), "d_model, x^Q");
+        assert_eq!(without_tags("a rate of *P* = 0*.*1"), "a rate of *P* = 0.1");
+        assert_eq!(without_tags("the <EOS> token, 1 < 2, a<br>b"), "the \\<EOS> token, 1 < 2, a<br>b");
+    }
+
+    #[test]
+    fn a_table_that_kept_its_text_stays_and_one_that_lost_some_is_drawn() {
+        let row = |y: i64, cells: [&'static str; 3]| cells.into_iter().enumerate().map(move |(i, c)| (10, 100 + 120 * i as i64, y, c)).collect::<Vec<_>>();
+        let words: Vec<_> = [row(600, ["Model", "Score", "Cost"]), row(586, ["Small", "24.6", "2.3"]), row(572, ["Large", "26.4", "7.7"])].concat();
+        let bytes = pdf(&[words]);
+        let items = pdf_inspector::extract_text_with_positions_mem_in_frame(&bytes, None, PositionFrame::Display).unwrap();
+        let pages = HashMap::from([(1, items)]);
+        let whole = "|Model|Score|Cost|\n|---|---|---|\n|Small|24.6|2.3|\n|Large|26.4|7.7|";
+        let (out, areas, doubtful) = place_tables(vec![block(1, whole)], &pages, &[]);
+        assert_eq!((texts(&out), areas.len(), doubtful), (vec![whole], 0, 0));
+
+        let lossy = "|Model|Score|Cost|\n|---|---|---|\n|Small|24.6||\n|Large|26.4||";
+        let blocks = vec![block(1, "Table 1: *Scores* of both."), block(1, lossy), block(1, "<sup>20</sup> <sup>19</sup>")];
+        let (out, areas, _) = place_tables(blocks, &pages, &[]);
+        assert_eq!(texts(&out), ["Table 1: *Scores* of both.", "glade-pdf-table-1"]);
+        let area = &areas[0];
+        assert_eq!((area.page, area.alt.as_str(), area.markdown.as_str()), (1, "Table 1: Scores of both.", lossy));
+        // All of it, header and last row, with little around.
+        assert!(area.left < 100.0 && area.left > 85.0 && area.right > 350.0 && area.right < 400.0, "{area:?}");
+        assert!(area.top > 607.0 && area.top < 625.0 && area.bottom < 572.0 && area.bottom > 555.0, "{area:?}");
+    }
+
+    #[test]
+    fn a_table_not_found_on_its_page_says_to_check_it() {
+        let broken = "|A (x|B y)|\n|---|---|\n|one||\n|two||";
+        let (out, areas, doubtful) = place_tables(vec![block(4, broken)], &HashMap::new(), &[]);
+        assert_eq!((areas.len(), doubtful), (0, 1));
+        assert!(out[0].text.starts_with(broken) && out[0].text.ends_with("> Check this table against page 4 of the PDF: some of it may be missing."));
+    }
+}

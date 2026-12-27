@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Pencil as PencilIcon,
   Copy as CopyIcon,
+  FilePen as FilePenIcon,
   Pin as DrawingPinFilledIcon,
   PinOff as PinOffIcon,
   Trash2 as TrashIcon,
@@ -30,6 +31,7 @@ import { sortEntries } from "./file-tree-helpers";
 import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 import { Tip } from "@/components/ui/tooltip";
 import { NoteTipLabel } from "./NoteTipLabel";
 import { MarqueeText } from "@/components/ui/marquee-text";
@@ -340,6 +342,12 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
           <ContextMenuItem onClick={() => duplicateNote(entry.path)}>
             <CopyIcon className="mr-2 h-4 w-4" />
             Duplicate
+          </ContextMenuItem>
+        )}
+        {isPdfPath(entry.path) && (
+          <ContextMenuItem onClick={() => void createNoteFromPdf(entry.path)}>
+            <FilePenIcon className="mr-2 h-4 w-4" />
+            Create Markdown note
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />

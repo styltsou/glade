@@ -18,9 +18,10 @@ import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
-import { ChevronDown, ClipboardCopy, Copy, Ellipsis, Folder, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardCopy, Copy, Ellipsis, FilePen, Folder, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 
@@ -320,6 +321,12 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
         {!loose && !isPdfPath(file) && (
           <DropdownMenuItem onSelect={() => duplicateNote(file)}>
             <Copy /> Duplicate
+          </DropdownMenuItem>
+        )}
+        {isPdfPath(file) && (
+          <DropdownMenuItem onSelect={() => void createNoteFromPdf(file)}>
+            <FilePen />
+            Create Markdown note
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

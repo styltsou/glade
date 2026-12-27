@@ -28,6 +28,9 @@ pulldown-cmark = "0.12"
 mime_guess = "2.0.5"
 base64 = "0.22.1"
 regex = "1"
+# PDFs as Markdown notes: the text, and the outline its own reader leaves out.
+pdf-inspector = "=1.27.2"
+lopdf = { version = "0.45", default-features = false }
 serde_yaml = "0.9.34"
 sha2 = "0.10"
 ignore = "0.4"

@@ -46,6 +46,8 @@ export interface NoteSlice {
    * ones it has already are kept. Resolves to whether it did.
    */
   replaceNote: (path: string, expected: string, note: PageNote) => Promise<boolean>;
+  /** Show a note the backend just wrote in the file tree and the folder overview. */
+  addCreatedNote: (note: NoteData) => void;
   /** A just created note whose title field should take the keyboard. */
   focusTitlePath: string | null;
   clearFocusTitle: () => void;
@@ -429,6 +431,28 @@ const noteActions = (
       return path;
     });
     return replaced;
+  },
+
+  addCreatedNote: (note: NoteData) => {
+    // A file outside the open folder has no place in its tree.
+    if (!isAbsolutePath(note.path)) {
+      const newEntry: VaultEntry = {
+        id: note.id,
+        name: note.title,
+        path: note.path,
+        is_dir: false,
+        children: [],
+        modified: note.updated,
+        created_at: note.created,
+        tags: note.tags,
+      };
+      set((state: StoreState) => ({
+        entries: addEntryToTree(state.entries, note.path.includes("/") ? dirName(note.path) : undefined, newEntry),
+        idToPath: { ...state.idToPath, [note.id]: note.path },
+      }));
+      void get().loadFolderNotes();
+    }
+    set((state: StoreState) => ({ noteCache: { ...state.noteCache, [note.path]: note } }));
   },
 
   focusTitlePath: null,

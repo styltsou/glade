@@ -13,7 +13,7 @@ use crate::workspace_state;
 // Body saves and property edits both preserve part of the current file.
 static NOTE_EDIT_LOCK: Mutex<()> = Mutex::new(());
 
-fn stem_of(path: &Path) -> String {
+pub(super) fn stem_of(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "Untitled".into())
@@ -24,14 +24,14 @@ fn extension_of(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "md".into())
 }
 
-fn relative_of(root: &Path, full: &Path) -> String {
+pub(super) fn relative_of(root: &Path, full: &Path) -> String {
     full.strip_prefix(root)
         .unwrap_or(full)
         .to_string_lossy()
         .to_string()
 }
 
-fn note_data(path: String, full_path: &Path, content: &str) -> NoteData {
+pub(super) fn note_data(path: String, full_path: &Path, content: &str) -> NoteData {
     let (meta, body) = vault::parse_frontmatter(content);
     let (created, modified) = vault::fs_times(full_path);
     NoteData {
@@ -73,7 +73,7 @@ pub async fn read_pdf(window: tauri::Window, path: String) -> Result<tauri::ipc:
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-fn read_pdf_at(root: &Path, path: &str) -> Result<Vec<u8>, AppError> {
+pub(super) fn read_pdf_at(root: &Path, path: &str) -> Result<Vec<u8>, AppError> {
     let full = root.join(path);
     if !vault::is_pdf(&full) {
         return Err(AppError::InvalidPath(format!("Not a PDF file: {}", path)));

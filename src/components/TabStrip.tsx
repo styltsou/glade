@@ -18,6 +18,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 
 /** The close button's pin and unpin trade places under the pointer (see icon-swap). */
 const PIN_HIDES_ON_HOVER = "group-hover/close:opacity-0 group-hover/close:blur-[2px] group-hover/close:scale-[0.6]";
@@ -327,6 +328,7 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
                 if (!where) return [];
                 return [
                   !!tab.path && <ContextMenuItem key="rename" onSelect={() => openRename(tab.path!)}>Rename file<ContextMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</ContextMenuShortcut></ContextMenuItem>,
+                  !!tab.path && isPdfPath(tab.path) && <ContextMenuItem key="pdf-note" onSelect={() => void createNoteFromPdf(tab.path!)}>Create Markdown note</ContextMenuItem>,
                   <ContextMenuItem key="reveal" onSelect={() => revealInFileManager(where)}>Reveal in file manager</ContextMenuItem>,
                   <ContextMenuItem key="copy" onSelect={() => void copyPath(where)}>Copy path</ContextMenuItem>,
                 ];

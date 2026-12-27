@@ -19,6 +19,7 @@ mod graph;
 mod checkpoint;
 mod migration;
 mod naming;
+mod pdf_markdown;
 mod relocate;
 mod config;
 mod error;
@@ -147,6 +148,8 @@ pub fn run() {
             list_vault,
             read_note,
             commands::read_pdf,
+            commands::convert_pdf,
+            commands::create_pdf_note,
             write_note,
             create_note,
             delete_entry,

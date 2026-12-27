@@ -80,6 +80,34 @@ or toolbar. Files can still be renamed, moved, pinned or trashed through Glade;
 Markdown-only editing, properties, export and duplication actions are
 unavailable for PDFs.
 
+## Notes from PDFs
+
+**Create Markdown note** (the PDF's breadcrumb menu, the file tree, cards, pins,
+tabs and the command palette) writes the PDF's text as a new note next to it,
+`Paper.md` beside `Paper.pdf` or `Paper-2.md` and so on when that is taken. It
+starts with the title as its H1 and a link to the PDF. It opens beside the PDF
+when that is on screen, else in a new tab. The PDF is only read.
+
+- `convert_pdf` (`commands/pdf_note.rs`) returns the Markdown and writes
+  nothing. `pdf_markdown.rs` reads the text with `pdf-inspector` (MIT, Rust,
+  local, no OCR) and repairs it: headings from the PDF's outline, or their
+  section numbers; margin stamps and repeated page headers and footers
+  dropped; raised and lowered text as Unicode (`10⁻⁴`), since the editor has
+  no such marks.
+- Tables: each one is looked up on its page by its own words. When that area
+  holds text the table lacks (exponents are the usual loss), or its cells were
+  cut wrongly, or it is a figure's labels, it comes back as an area of the page
+  with a `glade-pdf-table-N` line in its place. `lib/pdfNote.ts` has the
+  viewer's engine draw those areas (`lib/pdfEngine.ts`, twice the page's size,
+  without link frames) and saves them like pasted images, so the image folder
+  setting applies. A table that can't be found or drawn stays as text with a
+  line saying which page to check it against.
+- `create_pdf_note` then writes the note once, and never over another file.
+- A scanned or password-protected PDF makes no note, and a message says why. In
+  a mixed one, the message lists the pages left out.
+- Not covered: reading scans (OCR), equations as LaTeX (they come out as
+  approximate text), and figures, unless their labels read as a table.
+
 ## Integration
 
 - `vault::scan_root` collects PDF paths separately from Markdown. The tree and
@@ -131,6 +159,19 @@ unavailable for PDFs.
   open PDF views. PDF reads ignore results from superseded requests.
 
 ## Verification
+
+- 23 December 2026 (notes from PDFs): the Rust suite passed (196, 8 ignored as
+  before), with new tests for titles, headings, stamps, scans, tables and file
+  naming; new frontend tests cover the flow, its messages, turned pages and the
+  menu. Run over 116 research papers: 115 converted and the one scan was
+  refused; most took well under two seconds in a debug build. In the 57 with a
+  usable outline, 95% of its titles became headings, and 5% of headings were
+  not in it. 345 tables stayed text (28 with the warning) and 183 became
+  pictures; of the random samples looked at, most held the whole table or
+  figure, a few with some neighbouring text. In a browser with mocked file
+  access, the real engine drew pages turned by 0, 90, 180 and 270 degrees, with
+  offset crop boxes, and the note opened beside its PDF with its pictures. Not
+  checked: the Tauri app itself.
 
 - 23 December 2026 (loading and engine): `PdfViewer.test.tsx` 12 passed,
   covering the open input and its unique ids, the shared engine and `bmp`

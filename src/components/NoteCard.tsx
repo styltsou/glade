@@ -1,6 +1,6 @@
 import { isPdfPath } from "@/lib/paths";
 import { useState, useCallback, useLayoutEffect, useRef } from "react";
-import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
+import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, FilePen as FilePenIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
 import { useStore } from "@/store";
 import {
   ContextMenu,
@@ -20,6 +20,7 @@ import { formatShortDate } from "@/lib/dates";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 import { MAX_VISIBLE_TAGS, visibleTagCount } from "@/lib/tagOverflow";
 import { cn } from "@/lib/utils";
 
@@ -226,6 +227,12 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
           <ContextMenuItem onClick={() => duplicateNote(card.path)}>
             <CopyIcon className="mr-2 h-4 w-4" />
             Duplicate
+          </ContextMenuItem>
+        )}
+        {isPdfPath(card.path) && (
+          <ContextMenuItem onClick={() => void createNoteFromPdf(card.path)}>
+            <FilePenIcon className="mr-2 h-4 w-4" />
+            Create Markdown note
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />

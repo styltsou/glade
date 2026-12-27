@@ -8,6 +8,7 @@ pub mod folders;
 pub mod links;
 pub mod images;
 pub mod web;
+pub mod pdf_note;
 
 pub use vault::*;
 pub use note::*;
@@ -19,3 +20,4 @@ pub use folders::*;
 pub use links::*;
 pub use images::*;
 pub use web::*;
+pub use pdf_note::*;

@@ -17,6 +17,7 @@
 
 ### Edit notes
 
+- Turn a PDF into a Markdown note: choose **Create Markdown note** from its menu. The note is saved next to the PDF, links back to it, and opens beside it. Tables that would lose something as text are added as pictures. Scanned PDFs have no text to take, and Glade says so.
 - Drag table rows and columns with a visible preview, a clear drop marker, and intact borders around the original slot. Dragging no longer expands the table’s scroll area.
 - Copy, duplicate, or delete a block from its grip menu. The text selection toolbar now names its actions with tooltips.
 - Choose a code block’s language from a list by typing its name or alias. Copy code directly from the block, and switch Mermaid diagrams between the rendered diagram and highlighted source.

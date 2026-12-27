@@ -1,0 +1,37 @@
+import { expect, it, vi } from "vitest";
+
+const engine = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("@embedpdf/engine", () => ({ localEngine: () => engine }));
+
+import { drawPageAreas, pageRect } from "@/lib/pdfEngine";
+
+const size = { width: 600, height: 800 };
+
+it("measures an area from the top left of the page before it was turned", () => {
+  const area = { left: 100, right: 300, bottom: 500, top: 700 };
+  expect(pageRect(area, size, 0)).toEqual({ x: 100, y: 100, width: 200, height: 200 });
+  expect(pageRect(area, size, 180)).toEqual({ x: 300, y: 500, width: 200, height: 200 });
+  // Shown turned, the page is 800 wide and 600 high.
+  const wide = { left: 100, right: 300, bottom: 400, top: 550 };
+  expect(pageRect(wide, size, 90)).toEqual({ x: 50, y: 500, width: 150, height: 200 });
+  expect(pageRect(wide, size, 270)).toEqual({ x: 400, y: 100, width: 150, height: 200 });
+});
+
+it("keeps an area on its page", () => {
+  expect(pageRect({ left: -5, right: 700, bottom: -9, top: 900 }, size, 0)).toEqual({ x: 0, y: 0, width: 600, height: 800 });
+});
+
+it("draws what it can, and closes the document", async () => {
+  const close = vi.fn(async () => {});
+  const image = vi.fn(async () => ({ blob: async () => new Blob(["png"]) }));
+  engine.open.mockResolvedValue({
+    pages: { list: async () => ({ pages: [{ ref: "p1", size, rotation: 0 }] }) },
+    page: () => ({ render: { image } }),
+    close,
+  });
+  const area = { left: 0, right: 10, bottom: 0, top: 10 };
+  const pictures = await drawPageAreas(new Uint8Array([1]), [{ page: 9, ...area }, { page: 1, ...area }]);
+  expect(pictures[0]).toBeNull();
+  expect(pictures[1]).toBeInstanceOf(Blob);
+  expect(close).toHaveBeenCalledOnce();
+});

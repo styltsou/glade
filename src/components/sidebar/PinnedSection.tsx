@@ -7,6 +7,7 @@ import { MarqueeText } from "@/components/ui/marquee-text";
 import {
   Pencil as PencilIcon,
   Copy as CopyIcon,
+  FilePen as FilePenIcon,
   PinOff as PinOffIcon,
   Trash2 as TrashIcon,
   ChevronRight,
@@ -31,6 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
+import { createNoteFromPdf } from "@/lib/pdfNote";
 import type { NoteCard } from "@/types";
 
 const PINNED_MIN_HEIGHT = 40;
@@ -222,6 +224,12 @@ function PinnedItem({
           <ContextMenuItem onClick={() => duplicateNote(path)}>
             <CopyIcon className="mr-2 h-4 w-4" />
             Duplicate
+          </ContextMenuItem>
+        )}
+        {isPdfPath(path) && (
+          <ContextMenuItem onClick={() => void createNoteFromPdf(path)}>
+            <FilePenIcon className="mr-2 h-4 w-4" />
+            Create Markdown note
           </ContextMenuItem>
         )}
         <ContextMenuSeparator />
