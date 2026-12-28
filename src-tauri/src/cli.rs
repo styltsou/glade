@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::links::{self, LinkResolver};
-use crate::{config, relocate, vault, workspace_state};
+use crate::{config, launch, relocate, vault, workspace_state};
 
 const HELP: &str = "\
 Glade, a viewer and editor for Markdown files
@@ -53,7 +53,7 @@ pub fn run() -> Option<i32> {
         return None;
     }
     attach_console();
-    let dir = started_in();
+    let dir = launch::started_in();
     let cwd = fs::canonicalize(&dir).unwrap_or(dir);
     let outcome = Cli { cwd, opened: opened_folders() }.run(&args);
     // Not `print!`, which panics when the reader (`| head`) has gone.
@@ -67,16 +67,6 @@ fn is_command(args: &[OsString]) -> bool {
     args.first()
         .and_then(|arg| arg.to_str())
         .is_some_and(|arg| matches!(arg, "mv" | "backlinks" | "check" | "help" | "-h" | "--help" | "-V" | "--version"))
-}
-
-/// The folder the command was given in. An AppImage starts its program in a folder of its own.
-fn started_in() -> PathBuf {
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let var = |name| std::env::var_os(name).map(PathBuf::from);
-    match (var("APPDIR"), var("OWD")) {
-        (Some(app), Some(owd)) if !app.as_os_str().is_empty() && cwd.starts_with(&app) && owd.is_dir() => owd,
-        _ => cwd,
-    }
 }
 
 /// Folders Glade has had open, as far as they are still there.

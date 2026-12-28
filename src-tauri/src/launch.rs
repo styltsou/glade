@@ -2,8 +2,10 @@
 //! switcher) to windows: in-app opens reuse their window; external opens reuse
 //! idle Home windows or create a window for the new root.
 
+#[cfg(target_os = "linux")]
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -126,6 +128,52 @@ pub fn open_path(app: &AppHandle, path: &Path, prefer: Option<&str>) -> Result<(
     Ok(())
 }
 
+/// The folder Glade was started from. An AppImage starts its program in a folder of its own.
+pub fn started_in() -> PathBuf {
+    let var = |name| std::env::var_os(name).map(PathBuf::from);
+    start_folder(std::env::current_dir().unwrap_or_default(), var("APPDIR"), var("OWD"))
+}
+
+/// `OWD` only counts inside `APPDIR`: a terminal that is an AppImage hands both to what runs in it.
+fn start_folder(cwd: PathBuf, appdir: Option<PathBuf>, owd: Option<PathBuf>) -> PathBuf {
+    let in_appimage = appdir.and_then(|dir| fs::canonicalize(dir).ok()).is_some_and(|dir| cwd.starts_with(dir));
+    match owd {
+        Some(owd) if in_appimage && owd.is_absolute() && owd.is_dir() => owd,
+        _ => cwd,
+    }
+}
+
+/// `args` with the relative paths in them made absolute, or None when there are none.
+#[cfg(target_os = "linux")]
+fn absolute_args(args: &[OsString], dir: &Path) -> Option<Vec<OsString>> {
+    let is_relative = |arg: &OsString| !arg.as_encoded_bytes().starts_with(b"-") && Path::new(arg).is_relative();
+    args.iter().any(is_relative).then(|| {
+        args.iter().map(|arg| if is_relative(arg) { dir.join(arg).into_os_string() } else { arg.clone() }).collect()
+    })
+}
+
+/// In an AppImage, start over with absolute paths when relative ones were given. The single-instance
+/// plugin sends a running Glade the arguments and current folder of this process as they are, and
+/// that folder is inside the AppImage. It isn't changed, as the bundled libraries may rely on it.
+#[cfg(target_os = "linux")]
+pub fn resolve_appimage_args() {
+    use std::os::unix::process::CommandExt;
+
+    let dir = started_in();
+    if std::env::current_dir().is_ok_and(|cwd| cwd == dir) {
+        return;
+    }
+    let mut args = std::env::args_os();
+    let name = args.next().unwrap_or_else(|| "glade".into());
+    let Some(args) = absolute_args(&args.collect::<Vec<_>>(), &dir) else { return };
+    let error = match std::env::current_exe() {
+        // Only returns when it fails.
+        Ok(exe) => std::process::Command::new(exe).arg0(name).args(args).exec(),
+        Err(error) => error,
+    };
+    eprintln!("glade: relative paths may not open: {error}");
+}
+
 /// Open every path argument (relative ones resolved against `cwd`). Returns
 /// how many were opened.
 pub fn handle_args(app: &AppHandle, args: &[String], cwd: &Path) -> usize {
@@ -231,5 +279,51 @@ mod tests {
         ws.set_target("main", Target::Folder("/notes".into()));
         let labels = vec!["main".into(), "home".into()];
         assert_eq!(reusable_window(&ws, labels, None).as_deref(), Some("home"));
+    }
+
+    #[test]
+    fn an_appimage_is_started_from_owd() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let (app, usr, notes) = (root.join("mount"), root.join("mount/usr"), root.join("notes"));
+        fs::create_dir_all(&usr).unwrap();
+        fs::create_dir_all(&notes).unwrap();
+        let start = |cwd: &Path, app: Option<&Path>, owd: Option<&Path>| {
+            start_folder(cwd.into(), app.map(Into::into), owd.map(Into::into))
+        };
+
+        assert_eq!(start(&usr, Some(&app), Some(&notes)), notes);
+        // Both variables come from another AppImage, such as the terminal.
+        assert_eq!(start(&notes, Some(&app), Some(&root)), notes);
+        assert_eq!(start(&notes, None, None), notes);
+        assert_eq!(start(&usr, Some(Path::new("")), Some(&notes)), usr);
+        assert_eq!(start(&usr, Some(&app), None), usr);
+        assert_eq!(start(&usr, Some(&app), Some(&root.join("gone"))), usr);
+        assert_eq!(start(&usr, Some(&app), Some(Path::new("."))), usr);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_appimage_mounted_through_a_symlink_is_recognized() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(root.join("tmp/mount/usr")).unwrap();
+        std::os::unix::fs::symlink(root.join("tmp"), root.join("link")).unwrap();
+        let start = start_folder(root.join("tmp/mount/usr"), Some(root.join("link/mount")), Some(root.clone()));
+        assert_eq!(start, root);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn relative_path_arguments_become_absolute() {
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+        let resolve = |list: &[&str]| absolute_args(&args(list), Path::new("/home/me"));
+        assert_eq!(
+            resolve(&["notes/", "a b.md", "../c.md", "/x/d.md", "--flag"]),
+            Some(args(&["/home/me/notes/", "/home/me/a b.md", "/home/me/../c.md", "/x/d.md", "--flag"]))
+        );
+        // Nothing left to resolve, so starting over happens once.
+        assert_eq!(resolve(&["/home/me/notes/", "--flag"]), None);
+        assert_eq!(resolve(&[]), None);
     }
 }

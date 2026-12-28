@@ -49,6 +49,8 @@ pub fn run() {
     if let Some(status) = cli::run() {
         std::process::exit(status);
     }
+    #[cfg(target_os = "linux")]
+    launch::resolve_appimage_args();
     tauri::Builder::default()
         .manage(workspace::Workspaces::default())
         .manage(watch::Watchers::default())

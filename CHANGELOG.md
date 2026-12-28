@@ -13,6 +13,7 @@
 ### Use Glade from the terminal
 
 - `glade mv` moves or renames notes, folders, and images, and updates the links to and from them. `glade backlinks` lists the notes that link to a file, and `glade check` lists broken links. They run without opening a window.
+- `glade notes/` and `glade note.md` open the right folder or note when Glade is installed as an AppImage on Linux, also when it is already running. Paths that weren’t absolute were looked for inside the AppImage.
 
 ### Save web pages
 

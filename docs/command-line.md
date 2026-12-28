@@ -58,4 +58,4 @@ Results go to standard output, and summaries and errors to standard error. Paths
 
 The commands are in `src-tauri/src/cli.rs` and use the app's own link code (`links.rs`). `lib.rs` runs them before anything of the app starts. A running app isn't contacted: it follows the changes like those of any other program ([File watching](./file-watching.md)).
 
-An AppImage starts its program in a folder of its own, so the commands take the folder they were given in from `OWD`, which the AppImage sets.
+An AppImage starts its program in a folder of its own, so the commands take the folder they were given in from `OWD`, which the AppImage sets. When it is given relative paths to open, `launch.rs` starts the program over with absolute ones before the app starts, because a running Glade is sent the arguments but not `OWD`.
