@@ -108,6 +108,49 @@ describe("readWebPage", () => {
     });
   });
 
+  describe("images side by side", () => {
+    const image = (name: string, more = "") => `<img src="/i/${name}.jpg" width="800" height="600" alt="${name}" ${more}>`;
+    const save = (body: string) =>
+      write(read(`<title>T</title><article><h1>T</h1><p>${words}</p><p>${words}</p>${body}<p>${words}</p><p>${words}</p></article>`, "https://x.dev/p"), "p.md")
+        .split("\n\n")
+        .filter((block) => !block.startsWith("---") && block !== "# T" && block.trim() !== words.trim())
+        .join("\n\n")
+        .replace(/https:\/\/x\.dev\/i\//g, "");
+    const grid = "![a](a.jpg)\n![b](b.jpg)\n![c](c.jpg)";
+    const all = image("a") + image("b") + image("c");
+
+    it("become a grid, however the page sets them so", () => {
+      expect(save(`<div style="display: flex">${all}</div>`)).toBe(grid);
+      expect(save(`<div class="row"><div class="col">${image("a")}</div><div class="col">${image("b")}</div><div class="col">${image("c")}</div></div>`)).toBe(grid);
+      expect(save(`<p>${all}</p>`)).toBe(grid);
+    });
+
+    it("keep their captions below, numbered when every image has one", () => {
+      const figure = (name: string, caption = "") => `<figure class="wp-block-image">${image(name)}${caption && `<figcaption>${caption}</figcaption>`}</figure>`;
+      const gallery = (...figures: string[]) => save(`<figure class="wp-block-gallery">${figures.join("")}<figcaption>All of them</figcaption></figure>`);
+      expect(gallery(figure("a", "One"), figure("b", "<em>Two</em>"), figure("c", 'See <a href="https://y.dev/">y</a>'))).toBe(
+        `${grid}\n\n1. One\n2. *Two*\n3. See [y](https://y.dev/)\n\nAll of them`,
+      );
+      expect(gallery(figure("a", "One"), figure("b"), figure("c", "Three"))).toBe(`${grid}\n\nOne · Three\n\nAll of them`);
+    });
+
+    it("stay when they link to larger copies of themselves", () => {
+      const item = (name: string) => `<li class="blocks-gallery-item"><figure><a href="/i/${name}-full.jpg">${image(name)}</a></figure></li>`;
+      expect(save(`<ul class="wp-block-gallery columns-3">${item("a")}${item("b")}${item("c")}</ul>`)).toBe(grid);
+    });
+
+    it("are listed once when a carousel repeats them", () => {
+      expect(save(`<div class="carousel"><div>${image("a")}</div><div>${image("b")}</div><div>${image("c")}</div><div>${image("a")}</div><button>Next</button></div>`)).toBe(grid);
+    });
+
+    it("are no grid when they are under each other, or when there is text with them", () => {
+      expect(save(`<div>${image("a")}</div><div>${image("b")}</div>`)).toBe("![a](a.jpg)\n\n![b](b.jpg)");
+      expect(save(`<div class="flex flex-col"><p>${image("a")}</p><p>${image("b")}</p></div>`)).toBe("![a](a.jpg)\n\n![b](b.jpg)");
+      const cards = save(`<div class="row"><div><p>${image("a")}</p><p>About a, which is described here.</p></div><div><p>${image("b")}</p><p>About b, which is described here.</p></div></div>`);
+      expect(cards).toMatch(/a\.jpg\)\n\nAbout a[^]*b\.jpg\)\n\nAbout b/);
+    });
+  });
+
   it("takes the page's one main heading as the title, when its name is worded differently", () => {
     const page = read(`<title>Learning to Rank (2025): A Guide | Ada, consultant</title><h1>Learning to Rank: A 2025 Guide</h1><article><h1>Learning to Rank: A 2025 Guide</h1><p>${words}</p></article>`, "https://x.dev/p");
     expect(page.title).toBe("Learning to Rank: A 2025 Guide");

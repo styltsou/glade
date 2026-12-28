@@ -182,19 +182,131 @@ function setContentsAside(doc: Document, address: string, sections: WebPage["sec
   return aside;
 }
 
-function putContentsBack(content: HTMLElement, aside: Map<string, Element[]>) {
+/** Exchanges the lines for what they stand for. Returns what had no line left. */
+function putBack(content: HTMLElement, aside: Map<string, Element[]>): Map<string, Element[]> {
   const left = new Map(aside);
-  const copies = (kept: Element[]) => kept.map((el) => content.ownerDocument.importNode(el, true));
   for (const line of content.querySelectorAll("p")) {
     const mark = clean(line.textContent);
     const kept = left.get(mark);
     if (!kept) continue;
-    line.replaceWith(...copies(kept));
+    line.replaceWith(...kept.map((el) => content.ownerDocument.importNode(el, true)));
     left.delete(mark);
   }
+  return left;
+}
+
+function putContentsBack(content: HTMLElement, aside: Map<string, Element[]>) {
+  const left = putBack(content, aside);
   // One between the title and the element that holds the text: it was above it all.
   const [above] = left.values();
-  if (above && left.size === aside.size) content.prepend(...copies(above));
+  if (above && left.size === aside.size) content.prepend(...above.map((el) => content.ownerDocument.importNode(el, true)));
+}
+
+/** Names sites give to what sets images side by side. */
+const SIDE_BY_SIDE = /(?:^|[-_\s])(?:gallery|galleries|row|columns|cols|grid|flex|carousel|slider|slideshow|swiper|masonry|mosaic|collage|tiles|multiimageinner|side-by-side)(?=$|[-_\s\d])/i;
+const ON_TOP = /flex-col|is-vertical|flex-direction:\s*column/i;
+const CAPTION = 'figcaption, [class*="caption" i], .gallerytext';
+const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?)$/i;
+
+const isSideBySide = (el: Element) => {
+  const names = `${el.getAttribute("class") ?? ""} `;
+  const style = el.getAttribute("style") ?? "";
+  if (ON_TOP.test(names) || ON_TOP.test(style)) return false;
+  return el.localName === "figure" || SIDE_BY_SIDE.test(names) || /display:\s*(?:inline-)?(?:flex|grid)/i.test(style);
+};
+
+/** The images of a gallery, or null for anything that holds more than images and their captions. */
+function galleryImages(box: Element, page: string): HTMLImageElement[] | null {
+  const seen = new Set<string>();
+  const images = [...box.querySelectorAll("img")].filter((img) => {
+    const src = img.getAttribute("src") ?? "";
+    // Lazy loading leaves empty images, and carousels repeat theirs.
+    if (!/^https?:/i.test(src) || seen.has(src)) return false;
+    seen.add(src);
+    return true;
+  });
+  if (images.length < 2 || box.querySelector("video, audio, iframe, embed, object, table, pre")) return null;
+  // Rows of icons and badges.
+  if (images.every((img) => Number(img.getAttribute("height") ?? NaN) < 60 || Number(img.getAttribute("width") ?? NaN) < 60)) return null;
+  // Images may link to a larger copy of themselves. Linked elsewhere, the link is what matters.
+  for (const img of images) {
+    const link = img.closest("a[href]");
+    if (!link || link.matches('[rel~="attachment"]')) continue;
+    const url = parseUrl(link.getAttribute("href")!, page);
+    if (url && !IMAGE_FILE.test(url.pathname) && !url.searchParams.has("attachment_id") && url.href.split("#")[0] !== page) return null;
+  }
+  const rest = box.cloneNode(true) as Element;
+  for (const el of rest.querySelectorAll(`${CAPTION}, script, style, noscript, button, [role="button"]`)) if (!el.querySelector("img") || el.localName === "noscript") el.remove();
+  return clean(rest.textContent) || [...rest.querySelectorAll("br")].length ? null : images;
+}
+
+/** A caption's text with its links and emphasis, on one line. */
+function captionText(doc: Document, ...captions: Element[]): HTMLElement | null {
+  const line = doc.createElement("p");
+  for (const caption of captions) line.append(" ", ...(caption.cloneNode(true) as Element).childNodes);
+  // Footnote marks would lead to notes that the extraction has numbered anew.
+  for (const el of line.querySelectorAll('script, style, button, sup[class*="reference"]')) el.remove();
+  for (const el of line.querySelectorAll("p, div, ul, ol, li, br, h1, h2, h3, h4, h5, h6")) el.replaceWith(" ", ...el.childNodes, " ");
+  return clean(line.textContent) ? line : null;
+}
+
+/**
+ * Galleries, and images set side by side. The extraction drops those that link to larger
+ * copies, and puts the others under each other. Leaves a line of text in their place, like
+ * `setContentsAside`. What goes back is one paragraph of images, which is a grid in a note,
+ * and the captions below it: numbered when every image has one.
+ */
+function setGalleriesAside(doc: Document, address: string): Map<string, Element[]> {
+  const aside = new Map<string, Element[]>();
+  for (const box of doc.querySelectorAll("figure, [class], [style]")) {
+    if (!box.isConnected || !isSideBySide(box) || box.closest("body, table, aside, header, footer, nav, a, p, h1, h2, h3, h4, h5, h6") !== doc.body) continue;
+    const images = galleryImages(box, address.split("#")[0]);
+    if (!images) continue;
+
+    const texts = [...box.querySelectorAll(CAPTION)].filter((el) => !el.querySelector("img"));
+    const left = new Set(texts.filter((el) => !texts.some((other) => other !== el && other.contains(el))));
+    const own = images.map((img) => {
+      // All around this image that isn't around another one.
+      let item: Element = img;
+      while (item.parentElement !== box && !images.some((other) => other !== img && item.parentElement!.contains(other))) item = item.parentElement!;
+      const captions = [...left].filter((el) => item.contains(el));
+      for (const el of captions) left.delete(el);
+      return captionText(doc, ...captions);
+    });
+    // Captions of the whole gallery, or of several images in it.
+    const about = (before: boolean) =>
+      [...left].filter((el) => !!(el.compareDocumentPosition(images[0]) & Node.DOCUMENT_POSITION_FOLLOWING) === before).map((el) => captionText(doc, el));
+
+    const grid = doc.createElement("p");
+    images.forEach((img, i) => {
+      const copy = doc.createElement("img");
+      copy.src = img.getAttribute("src")!;
+      copy.alt = clean(img.getAttribute("alt")) || clean(own[i]?.textContent).replace(/[[\]]/g, "");
+      grid.append(copy, " ");
+    });
+    const said = own.filter((line) => line !== null);
+    const captions = doc.createElement(said.length === images.length ? "ol" : "p");
+    said.forEach((line, i) => {
+      if (captions.localName === "ol") captions.appendChild(doc.createElement("li")).append(...line.childNodes);
+      else captions.append(i ? " · " : "", ...line.childNodes);
+    });
+    const kept = [...about(true), grid, said.length ? captions : null, ...about(false)].filter((el) => el !== null);
+
+    const mark = `glade-gallery-${aside.size}`;
+    const line = doc.createElement("p");
+    line.textContent = mark;
+    box.replaceWith(line);
+    aside.set(mark, kept);
+  }
+  // Other images, each in a box of its own, are under each other. The extraction would put them on one line.
+  const alone = [...doc.querySelectorAll("div > img:only-child")].map((img) => img.parentElement!).filter((box) => !clean(box.textContent));
+  const beside = (box: Element) => [box.previousElementSibling, box.nextElementSibling].some((el) => el && alone.includes(el as HTMLElement));
+  for (const box of alone.filter(beside)) {
+    const line = doc.createElement("p");
+    line.append(...box.childNodes);
+    box.replaceWith(line);
+  }
+  return aside;
 }
 
 /** Files, account pages and a wiki's own pages, which are not articles. */
@@ -370,11 +482,13 @@ export function readWebPage({ Defuddle }: Pick<Converter, "Defuddle">, html: str
   const sections = findSections(doc);
   const original = doc.cloneNode(true) as Document;
   const contents = setContentsAside(doc, address, sections);
+  const galleries = setGalleriesAside(doc, address);
   // `parse`, not `parseAsync`: that one may ask other services for the page's text.
   const result = new Defuddle(doc, { url: address, includeReplies: false }).parse();
 
   const content = new DOMParser().parseFromString(result.content, "text/html").body;
   putContentsBack(content, contents);
+  putBack(content, galleries);
   simplify(content);
   const page = new URL(address);
   return {
@@ -469,7 +583,15 @@ export function pageNote(
     if (local) img.setAttribute("src", placeholder(local));
   }
 
+  // A grid is written like the editor does: one image per line.
+  const nextLine = "gladenextimage";
+  const followers = [...content.querySelectorAll("img + img")].filter(
+    (img) => !img.closest("table") && [...img.parentElement!.childNodes].every((node) => (node as Element).localName === "img" || !node.textContent?.trim()),
+  );
+  for (const img of followers) img.before(nextLine);
+
   const body = createMarkdownContent(content.innerHTML, page.url)
+    .replace(new RegExp(`\\s*${nextLine}\\s*`, "g"), "\n")
     .replace(/https:\/\/glade\.invalid\/(\d+)\//g, (_, i) => targets[Number(i)])
     .trim();
   const properties: PageNote["properties"] = [["source", page.url]];

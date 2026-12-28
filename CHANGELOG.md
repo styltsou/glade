@@ -12,7 +12,7 @@
 
 ### Save web pages
 
-- Paste a web address into an empty note and Glade offers to turn the note into that page. The link shows the page’s title, and a small card below it asks, then shows the progress. “Keep link” leaves just the link. “Save web page as a note” in the command palette starts one too. The article becomes Markdown, with its table of contents but without the site’s menus and ads, and its images are saved with it. The page’s address, author, and date are kept as properties.
+- Paste a web address into an empty note and Glade offers to turn the note into that page. The link shows the page’s title, and a small card below it asks, then shows the progress. “Keep link” leaves just the link. “Save web page as a note” in the command palette starts one too. The article becomes Markdown, with its table of contents but without the site’s menus and ads, and its images are saved with it. Galleries become image grids, with their captions below. The page’s address, author, and date are kept as properties.
 - Save pages it links to on the same site at the same time. They go into a new folder together, and the links between them open the notes. You can read other notes while they are saved.
 - Links to a section, such as `#setup` or `guide.md#setup`, now scroll to that heading.
 
