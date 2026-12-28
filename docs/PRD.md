@@ -17,7 +17,7 @@ The first version was a note-taking app with its own vault (`~/.glade`), import 
 | Before | Now |
 |---|---|
 | Fixed vault at `~/.glade`, notes imported into it | Open any folder or `.md` file in place |
-| App-managed frontmatter (`created`, `updated`, ids) | Frontmatter is yours; Glade adds nothing |
+| App-managed frontmatter (`created`, `updated`, ids) | Frontmatter is yours; Glade never adds to an existing file on its own |
 | Whole document re-serialized on save | Only what you changed is written back |
 | Vaults as a special kind of folder | Folders; "pinned" only affects what Home lists |
 | Git sync built in (planned) | Out of scope; use git yourself, Glade reloads external changes |
@@ -45,6 +45,7 @@ Developers, technical writers and people who keep markdown in folders (repos, Ob
 ### Editor
 - Rich text (TipTap) that reads and writes plain markdown, plus a raw CodeMirror mode.
 - Slash commands, bubble menu, task lists, syntax-highlighted code blocks, Mermaid diagrams, LaTeX math (KaTeX), images (served through a read-only `glade-img://` protocol).
+- [Kanban boards](./specs/kanban-boards.md): a markdown file with the `kanban-plugin` property is shown as columns of draggable cards, compatible with the Obsidian Kanban plugin.
 - Block handles (`+` and drag grip) on any block, including nested list items; tables with add/remove/move/resize controls; preview rail with heading marks.
 - The first H1 is the note title (filename if none); it is shown in the title field and preserved in the file.
 - An untitled note's file is named after its first title. From then on title and file name are independent, and Rename file (F2) changes the file.

@@ -44,10 +44,9 @@ pub async fn export_markdown(
         .unwrap_or_default();
     let title = meta.title.as_deref().unwrap_or(&filename_fallback);
     
-    let mut final_body = body.trim_start().to_string();
-    if !final_body.starts_with("# ") {
-        final_body = format!("# {}\n\n{}", title, final_body);
-    }
+    // A board kept as one gets no heading: it would read as another column.
+    let board = !strip_frontmatter && crate::frontmatter::has_key(&content, "kanban-plugin");
+    let final_body = with_heading(body.trim_start(), title, board);
 
     let output = if strip_frontmatter {
         final_body
@@ -239,4 +238,29 @@ pub async fn write_file(path: String, contents: Vec<u8>) -> Result<(), AppError>
     let dest: PathBuf = path.into();
     fs::write(&dest, contents)?;
     Ok(())
+}
+
+/// The body under the note's title, unless it has one already or is a board.
+fn with_heading(body: &str, title: &str, board: bool) -> String {
+    if board || body.starts_with("# ") {
+        body.to_string()
+    } else {
+        format!("# {}\n\n{}", title, body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_heading;
+
+    #[test]
+    fn adds_the_title_to_a_note_without_a_heading() {
+        assert_eq!(with_heading("Text\n", "Plan", false), "# Plan\n\nText\n");
+        assert_eq!(with_heading("# Mine\n", "Plan", false), "# Mine\n");
+    }
+
+    #[test]
+    fn leaves_a_board_without_one() {
+        assert_eq!(with_heading("## Todo\n", "Plan", true), "## Todo\n");
+    }
 }

@@ -27,6 +27,8 @@ interface UseNoteFindOptions {
   /** The pane, so a shortcut typed in a dialog or the sidebar is left alone. */
   rootRef: RefObject<HTMLElement | null>;
   scrollRef: RefObject<HTMLElement | null>;
+  /** There is no text to search, as on a board. */
+  disabled?: boolean;
 }
 
 export interface NoteFind {
@@ -52,6 +54,7 @@ export function useNoteFind({
   focused,
   rootRef,
   scrollRef,
+  disabled = false,
 }: UseNoteFindOptions): NoteFind {
   const [visible, setVisible] = useState(false);
   const [query, setQuery] = useState("");
@@ -257,7 +260,7 @@ export function useNoteFind({
   latest.current = { open, close, go, setCaseSensitive, setWholeWord, visible };
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!focused || e.isComposing) return;
+      if (!focused || disabled || e.isComposing) return;
       const target = e.target;
       const root = rootRef.current;
       // Not for a dialog, the palette or the sidebar, even while this pane has the focus.
@@ -290,7 +293,13 @@ export function useNoteFind({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [focused, rootRef]);
+  }, [focused, disabled, rootRef]);
+
+  useEffect(() => {
+    if (!disabled) return;
+    setVisible(false);
+    setReplaceOpen(false);
+  }, [disabled]);
 
   const onFindKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLInputElement>) => {

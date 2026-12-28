@@ -10,7 +10,7 @@ vi.mock("@tiptap/suggestion", () => ({
   },
 }));
 
-import { SlashCommands, registerSlashCommandCallbacks, unregisterSlashCommandCallbacks } from "./SlashCommands";
+import { getSlashCommands, SlashCommands, registerSlashCommandCallbacks, unregisterSlashCommandCallbacks } from "./SlashCommands";
 
 describe("slash commands in multiple editors", () => {
   it("routes each editor's events to its own callbacks even after another editor closes", () => {
@@ -39,5 +39,15 @@ describe("slash commands in multiple editors", () => {
     expect(secondExit).toHaveBeenCalledOnce();
     expect(secondStart).toHaveBeenCalledTimes(2);
     unregisterSlashCommandCallbacks(second);
+  });
+});
+
+describe("the board command", () => {
+  it("is offered only in an empty note", () => {
+    const ids = (empty: boolean, query = "") => getSlashCommands(query, empty).map((item) => item.id);
+    expect(ids(true)).toContain("kanban");
+    expect(ids(true, "board")).toContain("kanban");
+    expect(ids(false)).not.toContain("kanban");
+    expect(ids(false, "kanban")).toEqual([]);
   });
 });

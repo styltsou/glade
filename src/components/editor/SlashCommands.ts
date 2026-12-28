@@ -4,6 +4,7 @@ import { Suggestion } from '@tiptap/suggestion';
 import { PluginKey } from 'prosemirror-state';
 import type { SuggestionProps, SuggestionKeyDownProps } from '@tiptap/suggestion';
 import type { Editor } from '@tiptap/react';
+import { useStore } from '@/store';
 import { pickImage } from '@/lib/insertImage';
 import { askAI } from '@/lib/assistant';
 import { insertMathBlock } from './extensions/Math';
@@ -18,6 +19,8 @@ export interface SlashCommandItem {
   markdown?: string;
   /** Other words that find it. */
   keywords?: string;
+  /** Turns the whole note into something else, so only offered while it has no text. */
+  emptyNoteOnly?: boolean;
 }
 
 export const slashCommandsList: SlashCommandItem[] = [
@@ -36,13 +39,15 @@ export const slashCommandsList: SlashCommandItem[] = [
   { id: "hr", label: "Separator", icon: "Minus", command: "horizontalRule", markdown: "---" },
   { id: "diagram", label: "Diagram", icon: "GitBranch", command: "mermaidBlock", markdown: "```mermaid" },
   { id: "math", label: "Math block", icon: "Sigma", command: "mathBlock", markdown: "$$", keywords: "latex equation formula" },
+  { id: "kanban", label: "Kanban board", icon: "Kanban", command: "kanban", keywords: "kanban board", emptyNoteOnly: true },
   { id: "link", label: "Add link", icon: "Link2", command: "link", markdown: "[]()" },
   { id: "image", label: "Image", icon: "Image", command: "image", markdown: "![]()", keywords: "image grid gallery" },
 ];
 
-export function getSlashCommands(query: string): SlashCommandItem[] {
+export function getSlashCommands(query: string, emptyNote = false): SlashCommandItem[] {
+  const offered = slashCommandsList.filter((item) => emptyNote || !item.emptyNoteOnly);
   if (!query) {
-    return slashCommandsList;
+    return offered;
   }
   const normalizedQuery = query.toLowerCase();
   const expandedQueries = [normalizedQuery];
@@ -52,7 +57,7 @@ export function getSlashCommands(query: string): SlashCommandItem[] {
     expandedQueries.push(`heading ${headingMatch[1]}`);
   }
 
-  return slashCommandsList.filter((item) =>
+  return offered.filter((item) =>
     expandedQueries.some((term) => item.label.toLowerCase().includes(term) || item.keywords?.includes(term))
   );
 }
@@ -145,6 +150,11 @@ export function executeSlashCommand(editor: Editor, range: { from: number; to: n
     case "image":
       void pickImage(editor, (editor.storage as any)?.paneNote?.path);
       break;
+    case "kanban": {
+      const path = (editor.storage as any).paneNote?.path;
+      if (path) void useStore.getState().makeBoard(path);
+      break;
+    }
     case "mermaidBlock":
       editor.chain().focus().insertContent({
         type: 'mermaidBlock',
@@ -171,8 +181,11 @@ export const SlashCommands = Extension.create({
         command: ({ editor, range, props }: { editor: Editor; range: { from: number; to: number }; props: SlashCommandItem }) => {
           executeSlashCommand(editor, range, props.command);
         },
-        items: ({ query }: { query: string }) => {
-          return getSlashCommands(query);
+        items: ({ query, editor }: { query: string; editor: Editor }) => {
+          // Nothing but this command being typed: the title is kept apart from the text.
+          const { doc } = editor.state;
+          const empty = doc.childCount === 1 && doc.firstChild!.type.name === "paragraph" && doc.firstChild!.textContent === `/${query}`;
+          return getSlashCommands(query, empty);
         },
         render: () => {
           return {

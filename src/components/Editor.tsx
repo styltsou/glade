@@ -16,6 +16,8 @@ import { TableOfContents, glideToHeading } from "@/components/editor/TableOfCont
 import { ReferencesPanel, useNoteLinks } from "@/components/editor/ReferencesPanel";
 import { SearchHighlight } from "@/components/editor/SearchHighlight";
 import type { RawEditorHandle } from "@/components/editor/RawEditor";
+import { BoardView } from "@/components/board/BoardView";
+import { isBoardNote, parseBoard } from "@/lib/board";
 import { useNoteFind } from "@/hooks/useNoteFind";
 import { toast } from "sonner";
 import { useStore } from "@/store";
@@ -92,6 +94,19 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       setNoteEditMode(activeNote.path, false);
     }
   }, [activeNote, setNoteEditMode]);
+
+  // A board is shown in place of the text while the file reads as one. Otherwise the note
+  // stays a note, and says why.
+  const isBoard = isBoardNote(activeNote);
+  const isBoardRef = useRef(isBoard);
+  isBoardRef.current = isBoard;
+  const [boardBody, setBoardBody] = useState("");
+  const boardCheck = useMemo(() => (isBoard ? parseBoard(boardBody) : null), [isBoard, boardBody]);
+  const showBoard = !isRawMode && boardCheck?.ok === true;
+  const showBoardRef = useRef(showBoard);
+  showBoardRef.current = showBoard;
+  /** The rich editor isn't what is on screen, so nothing may be written through it. */
+  const richHidden = isRawMode || showBoard;
 
   const [rawContent, setRawContent] = useState("");
   const [rawLoad, setRawLoad] = useState(0);
@@ -215,7 +230,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       }
     },
     onUpdate: (update) => {
-      if (!activeNote || isLoadingRef.current) return;
+      // Behind a board, the editor holds what was loaded, not what the file says now.
+      if (!activeNote || isLoadingRef.current || showBoardRef.current) return;
 
       if (!isDocumentEdit(update)) return;
 
@@ -265,7 +281,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         pathChanged,
         storedBody: activeNote.body || "",
         lastSaved: lastSavedContentRef.current,
-        editorMarkdown: currentMarkdown,
+        // A board's changes don't pass through the editor.
+        editorMarkdown: isBoardRef.current ? latestContentRef.current : currentMarkdown,
       });
       if (!reset) return;
       isLoadingRef.current = true;
@@ -327,6 +344,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         snapshotFidelity(editor, activeNote.body || "");
         rawTitleRef.current = title;
         setRawContent(title.body);
+        setBoardBody(activeNote.body || "");
         if (pathChanged) setRawLoad((n) => n + 1);
 
         // Manually trigger TOC update since emitUpdate: false skips the event
@@ -392,6 +410,26 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     noteScrollPositions,
   ]);
 
+  // The board property was added or removed: show what the other view was last told.
+  const boardModeRef = useRef({ path: "", isBoard: false });
+  useLayoutEffect(() => {
+    const previous = boardModeRef.current;
+    boardModeRef.current = { path: activeNote?.path ?? "", isBoard };
+    if (!editor || !activeNote || previous.path !== activeNote.path || previous.isBoard === isBoard) return;
+    const source = latestContentRef.current;
+    if (isBoard) {
+      setBoardBody(source);
+    } else if (!isRawMode) {
+      isLoadingRef.current = true;
+      const title = splitNoteTitle(source);
+      editor.commands.setContent(title.body, { emitUpdate: false });
+      snapshotFidelity(editor, source);
+      rawTitleRef.current = title;
+      setRawContent(title.body);
+      isLoadingRef.current = false;
+    }
+  }, [isBoard, activeNote?.path, editor]);
+
   // Switching tabs or closing a pane unmounts this editor: never lose unsaved edits.
   useEffect(() => {
     return () => {
@@ -431,6 +469,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       latestContentRef.current = source;
       editor.commands.setContent(splitNoteTitle(source).body, { emitUpdate: false });
       snapshotFidelity(editor, source);
+      setBoardBody(source);
       toggleRawModeFromStore(activeNote.path);
       if (source !== lastSavedContentRef.current) {
         setSaveStatusWithRef("unsaved");
@@ -438,7 +477,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       }
       setTimeout(() => { isLoadingRef.current = false; }, 100);
     } else {
-      const title = splitNoteTitle(getMarkdown(editor));
+      const title = splitNoteTitle(showBoardRef.current ? latestContentRef.current : getMarkdown(editor));
       rawTitleRef.current = title;
       setRawContent(title.body);
       toggleRawModeFromStore(activeNote.path);
@@ -501,7 +540,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
    * way a title typed there would, and a file still called untitled is named.
    */
   const promoteTitle = () => {
-    if (!editor || !activeNote || isLoadingRef.current || isRawMode || conflictRef.current) return;
+    if (!editor || !activeNote || isLoadingRef.current || richHidden || conflictRef.current) return;
     if (hasTitle() || editor.view.composing) return;
     const first = editor.state.doc.firstChild;
     if (!first || first.type.name !== "heading" || first.attrs.level !== 1 || !first.textContent.trim()) return;
@@ -563,7 +602,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
    */
   const applySourceRef = useRef<(source: string) => boolean>(() => false);
   applySourceRef.current = (source: string) => {
-    if (!editor || !activeNote || isRawMode || conflictRef.current) return false;
+    if (!editor || !activeNote || richHidden || conflictRef.current) return false;
     const before = editor.state.doc;
     const cursor = editor.state.selection.from;
     const title = splitNoteTitle(source);
@@ -596,7 +635,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   useEffect(() => {
     const onWebPage = (e: Event) => {
       const detail = (e as CustomEvent<WebPageDetail>).detail;
-      if (detail.handled || !editor || isRawMode || detail.path !== activeNote?.path) return;
+      if (detail.handled || !editor || richHidden || detail.path !== activeNote?.path) return;
       // The card's own address may be a second try, with the first link still here.
       const link = useStore.getState().webPages[detail.path]?.link;
       if (!isEmptyNote() && latestContentRef.current !== link) return;
@@ -605,7 +644,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     };
     const onTitle = (e: Event) => {
       const detail = (e as CustomEvent<WebPageTitleDetail>).detail;
-      if (detail.changed || !editor || isRawMode || conflictRef.current || detail.path !== activeNote?.path) return;
+      if (detail.changed || !editor || richHidden || conflictRef.current || detail.path !== activeNote?.path) return;
       const from = latestContentRef.current;
       const { tr, doc, schema } = editor.state;
       doc.descendants((node, pos) => {
@@ -624,10 +663,10 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       window.removeEventListener(WEB_PAGE_EVENT, onWebPage);
       window.removeEventListener(WEB_PAGE_TITLE_EVENT, onTitle);
     };
-  }, [editor, isRawMode, activeNote?.path]);
+  }, [editor, richHidden, activeNote?.path]);
 
   pasteNoteRef.current = (event: ClipboardEvent) => {
-    if (isRawMode || !isEmptyNote()) return false;
+    if (richHidden || !isEmptyNote()) return false;
     const text = event.clipboardData?.getData("text/plain") ?? "";
     const url = activeNote && pastedWebPage(text, activeNote.path);
     if (url) {
@@ -645,7 +684,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   useEffect(() => {
     const onPaste = (e: Event) => {
       const detail = (e as CustomEvent<PasteNoteDetail>).detail;
-      if (detail.handled || !editor || isRawMode || detail.path !== activeNote?.path) return;
+      if (detail.handled || !editor || richHidden || detail.path !== activeNote?.path) return;
       if (isEmptyNote()) {
         detail.handled = "whole";
         // With no title in it, the title field keeps the keyboard.
@@ -657,7 +696,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     };
     window.addEventListener(PASTE_NOTE_EVENT, onPaste);
     return () => window.removeEventListener(PASTE_NOTE_EVENT, onPaste);
-  }, [editor, isRawMode, activeNote?.path]);
+  }, [editor, richHidden, activeNote?.path]);
 
   // Raw markdown is toggled from the command palette or its shortcut.
   const toggleRawRef = useRef(handleToggleRawMode);
@@ -673,10 +712,10 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     return () => window.removeEventListener("glade:toggle-raw", onToggle);
   }, [activeNote?.path]);
 
-  const onRawChange = useCallback(
-    (value: string) => {
-      setRawContent(value);
-      latestContentRef.current = restoreNoteTitle(rawTitleRef.current, value);
+  /** The text was changed outside the rich editor: save it as typing is saved. */
+  const changed = useCallback(
+    (source: string) => {
+      latestContentRef.current = source;
       if (activeNote && latestContentRef.current !== lastSavedContentRef.current) {
         if (savedTimeoutRef.current) {
           clearTimeout(savedTimeoutRef.current);
@@ -687,6 +726,22 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       }
     },
     [activeNote, setSaveStatusWithRef, scheduleAutosave],
+  );
+
+  const onRawChange = useCallback(
+    (value: string) => {
+      setRawContent(value);
+      changed(restoreNoteTitle(rawTitleRef.current, value));
+    },
+    [changed],
+  );
+
+  const onBoardChange = useCallback(
+    (body: string) => {
+      setBoardBody(body);
+      changed(body);
+    },
+    [changed],
   );
 
   // Keep TOC headings updated whenever editor changes
@@ -730,7 +785,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   useEffect(() => {
     if (!pendingSection || !focused || !editor || !hasCachedNote || pendingSection.path !== activeNote?.path) return;
     useStore.getState().showSection(pendingSection.path, null);
-    if (isRawMode) return;
+    if (richHidden) return;
     const headings: { text: string; pos: number }[] = [];
     editor.state.doc.descendants((node, pos) => {
       if (node.type.name === "heading") headings.push({ text: node.textContent, pos });
@@ -747,12 +802,12 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       if (node instanceof HTMLElement) glideToHeading(node);
       else if (scrollRef.current) scrollRef.current.scrollTop = 0;
     });
-  }, [pendingSection, focused, editor, hasCachedNote, activeNote?.path, activeNote?.title, isRawMode]);
+  }, [pendingSection, focused, editor, hasCachedNote, activeNote?.path, activeNote?.title, richHidden]);
 
   const noteLinks = useNoteLinks(activeNote?.path, activeNote?.updated);
   const hasLinks = noteLinks.referencedIn.length + noteLinks.linksTo.length > 0;
 
-  const isTocOpen = activeNote ? (tocOpen[activeNote.path] ?? false) : false;
+  const isTocOpen = activeNote && !showBoard ? (tocOpen[activeNote.path] ?? false) : false;
 
   const handleToggleToc = useCallback(() => {
     if (activeNote) {
@@ -779,6 +834,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     focused,
     rootRef: paneRef,
     scrollRef,
+    disabled: showBoard,
   });
 
   // Another program changed (or removed) the open file.
@@ -809,7 +865,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
 
   const handleKeepMine = useCallback(async () => {
     if (!editor || !activeNote) return;
-    const markdown = getMarkdown(editor);
+    const markdown = richHidden ? latestContentRef.current : getMarkdown(editor);
     const previous = lastSavedContentRef.current;
     latestContentRef.current = markdown;
     lastSavedContentRef.current = markdown;
@@ -822,7 +878,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       setConflict(conflict);
       toast.error("Couldn't save the note", { description: String(e) });
     }
-  }, [editor, activeNote, getMarkdown, saveNote, conflict]);
+  }, [editor, activeNote, richHidden, getMarkdown, saveNote, conflict]);
 
   const handleLoadTheirs = useCallback(async () => {
     if (!activeNote) return;
@@ -852,9 +908,9 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
       content: latestContentRef.current,
       document: editor ? JSON.stringify(editor.state.doc.toJSON()) : "",
       from, to,
-      selected: editor && !isRawMode ? editor.state.doc.textBetween(from, to, "\n") : "",
+      selected: editor && !richHidden ? editor.state.doc.textBetween(from, to, "\n") : "",
       editable: isEditMode,
-      raw: isRawMode,
+      raw: richHidden,
       blocked: conflictRef.current,
     };
   }
@@ -894,8 +950,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
           notePath={activeNote.path}
         noteTitle={activeNote.title}
         saveStatus={saveStatus}
-        isEditMode={isEditMode}
-        hasHeadings={tocHeadings.length > 0}
+        isEditMode={isEditMode || showBoard}
+        hasHeadings={!showBoard && tocHeadings.length > 0}
         isTocOpen={isTocOpen}
         onToggleToc={handleToggleToc}
         hasLinks={hasLinks}
@@ -918,8 +974,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
 
       <div className="flex flex-1 overflow-hidden relative">
         <div ref={setOverlayEl} id={focused ? "note-overlay-portal" : undefined} className="absolute inset-0 pointer-events-none z-40 overflow-hidden" />
-        {editor && !isRawMode && <BlockHandles editor={editor} blockControls={blockControls} />}
-        {editor && !isRawMode && activeNote && (
+        {editor && !richHidden && <BlockHandles editor={editor} blockControls={blockControls} />}
+        {editor && !richHidden && activeNote && (
           <PreviewRail editor={editor} scrollContainerRef={scrollRef} noteKey={activeNote.path} host={overlayEl} />
         )}
         <NoteEditor
@@ -938,8 +994,12 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
           rawEditorRef={rawEditorRef}
           isEditMode={isEditMode}
           onExitEditMode={handleExitEditMode}
+          board={showBoard && (
+            <BoardView key={activeNote.path} body={boardBody} notePath={activeNote.path} onChange={onBoardChange} focused={focused} />
+          )}
+          notice={!isRawMode && boardCheck?.ok === false ? `Shown as a note: ${boardCheck.reason}.` : null}
         />
-        {AI_ENABLED && editor && <InlineAssistant key={`${assistantScope}:${path}`} editor={editor} scope={assistantScope} path={path} snapshot={assistantSnapshot} applySource={(source) => applySourceRef.current(source)} />}
+        {AI_ENABLED && editor && !showBoard && <InlineAssistant key={`${assistantScope}:${path}`} editor={editor} scope={assistantScope} path={path} snapshot={assistantSnapshot} applySource={(source) => applySourceRef.current(source)} />}
       </div>
       </div>
       {/* Opens like a drawer: the clip reveals the card from its right edge while it fades in.

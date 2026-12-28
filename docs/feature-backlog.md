@@ -15,6 +15,7 @@
 - [x] Save web pages as notes, with linked pages of the same site — [details](./web-pages.md)
 - [x] Links to sections (`#heading`, `note.md#heading`)
 - [x] Light/dark themes, local Linux install with launcher icon
+- [x] Kanban boards compatible with the Obsidian Kanban plugin — [details](./specs/kanban-boards.md)
 
 ## Next
 

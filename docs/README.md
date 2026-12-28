@@ -23,5 +23,6 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 ## Specifications
 
 - **[Note Export](./specs/note-export.md)** — Export to PDF, Markdown and PNG.
+- **[Kanban boards](./specs/kanban-boards.md)** — Markdown files shown as boards you can drag, in the Obsidian Kanban plugin's format; what is left to check.
 - **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Linux agent integrations, setup, inline writing and side chat, architecture and future proposals.
 - Change proposals and specs live in `openspec/` (see `openspec/changes/file-first-folders/` for the pivot).

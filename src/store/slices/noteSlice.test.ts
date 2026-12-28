@@ -12,6 +12,8 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: toastError }) 
 import { confirmDialog as ask } from "@/components/ConfirmDialog";
 import { useStore } from "@/store";
 
+import { NEW_BOARD, NEW_BOARD_BODY } from "@/lib/board";
+
 const initial = useStore.getState();
 const note = (path: string) => ({
 	id: path, path, title: path, body: "", preview: "", tags: [], properties: [], created: null, updated: null,
@@ -31,6 +33,61 @@ beforeEach(() => {
 			case "preview_link_updates": return { links: 0, files: 0 };
 			default: return [];
 		}
+	});
+});
+
+describe("boards", () => {
+	const property = { key: "kanban-plugin", value: "board", raw: "kanban-plugin: board", editable: true };
+	const board = (path: string, body = "\n## Todo\n") => ({ ...note(path), body, properties: { status: "ok", yaml: "", entries: [property] } });
+	const commands = () => invoke.mock.calls.map(([cmd]) => cmd);
+	const reads = (body: string, other: (cmd: string, args: any) => unknown = () => undefined) => {
+		const base = invoke.getMockImplementation()!;
+		invoke.mockImplementation(async (cmd: string, args: any) => {
+			const answer = other(cmd, args);
+			if (answer !== undefined) return answer;
+			return cmd === "read_note" ? board(args.path, body) : base(cmd, args);
+		});
+	};
+
+	it("creates one with its property and columns", async () => {
+		await useStore.getState().createBoard();
+		expect(invoke).toHaveBeenCalledWith("write_note", { path: "untitled.md", content: NEW_BOARD, force: false });
+	});
+
+	it("renames the file for a title, rather than adding a heading", async () => {
+		reads("\n## Todo\n");
+		expect(await useStore.getState().commitTitle("untitled.md", "Release plan")).toBe(true);
+		expect(invoke).toHaveBeenCalledWith("rename_note_file", { path: "untitled.md", name: "Release plan" });
+		expect(commands()).not.toContain("set_note_title");
+	});
+
+	it("edits the heading of a board that has one", async () => {
+		reads("# Sprint\n\n## Todo\n");
+		await useStore.getState().commitTitle("plan.md", "Next sprint");
+		expect(invoke).toHaveBeenCalledWith("set_note_title", { path: "plan.md", title: "Next sprint" });
+		expect(commands()).not.toContain("rename_note_file");
+	});
+
+	it("turns an empty titled note into a board named after the title", async () => {
+		reads("# Sprint\n");
+		await useStore.getState().makeBoard("untitled.md");
+		expect(invoke).toHaveBeenCalledWith("rename_note_file", { path: "untitled.md", name: "Sprint" });
+		expect(invoke).toHaveBeenCalledWith("write_note", { path: "Renamed.md", content: NEW_BOARD_BODY, force: false });
+		expect(invoke).toHaveBeenCalledWith("set_property", { path: "Renamed.md", key: "kanban-plugin", value: { kind: "scalar", value: "board" } });
+	});
+
+	it("leaves the note as it was when the file can't take the title", async () => {
+		reads("# Sprint\n", (cmd) => (cmd === "rename_note_file" ? Promise.reject("That name is taken") : undefined));
+		await useStore.getState().makeBoard("untitled.md");
+		expect(commands()).not.toContain("write_note");
+		expect(toastError).toHaveBeenCalled();
+	});
+
+	it("never replaces a note that has text", async () => {
+		reads("# Sprint\n\nNotes\n");
+		await useStore.getState().makeBoard("untitled.md");
+		expect(commands()).not.toContain("write_note");
+		expect(commands()).not.toContain("rename_note_file");
 	});
 });
 

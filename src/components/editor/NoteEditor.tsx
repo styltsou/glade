@@ -88,6 +88,10 @@ interface NoteEditorProps {
 	rawEditorRef?: React.Ref<RawEditorHandle>;
 	isEditMode?: boolean;
 	onExitEditMode?: () => void;
+	/** Shown in place of the text, across the pane. */
+	board?: React.ReactNode;
+	/** Why a file that says it is a board isn't shown as one. */
+	notice?: string | null;
 }
 
 const blockTypes = [
@@ -212,6 +216,8 @@ export function NoteEditor({
 	wholeWord,
 	rawEditorRef,
 	isEditMode = false,
+	board,
+	notice,
 }: NoteEditorProps) {
 	const [blockPopoverOpen, setBlockPopoverOpen] = useState(false);
 	const [blockPopoverSide, setBlockPopoverSide] = useState<"top" | "bottom">("bottom");
@@ -483,7 +489,7 @@ export function NoteEditor({
 			onScroll={onScroll}
 			className="flex-1 overflow-auto px-16 @[46rem]/pane:px-24 py-8 note-scroll"
 		>
-			<div className="max-w-215 mx-auto">
+			<div className={board ? "flex min-h-full flex-col" : "max-w-215 mx-auto"}>
 				{editor && scroller && (
 					<BubbleMenu
 						editor={editor}
@@ -662,7 +668,7 @@ export function NoteEditor({
 					path={activeNote.path}
 					created={activeNote.created}
 					onDone={() => {
-						if (editor && isEditMode && !isRawMode) editor.commands.focus("start");
+						if (editor && isEditMode && !isRawMode && !board) editor.commands.focus("start");
 					}}
 				/>
 
@@ -680,6 +686,19 @@ export function NoteEditor({
 
 				<WebPageCard path={activeNote.path} place="above" />
 
+				{notice && (
+					<p role="status" className="mb-4 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+						{notice}
+					</p>
+				)}
+
+				{board && (
+					// Its own box, so columns can scroll inside the height the pane has left.
+					<div className="relative min-h-88 flex-1">
+						<div className="absolute inset-0">{board}</div>
+					</div>
+				)}
+
 				{isRawMode ? (
 					<RawEditor
 						ref={rawEditorRef}
@@ -693,12 +712,13 @@ export function NoteEditor({
 						readOnly={false}
 					/>
 				) : (
-					<EditorContent editor={editor} className="tiptap-editor-host" />
+					// Mounted but hidden behind a board: the rest of the pane needs the editor's view.
+					<EditorContent editor={editor} className={board ? "hidden" : "tiptap-editor-host"} />
 				)}
 
 				<WebPageCard path={activeNote.path} place="below" />
 
-				{editor && isEditMode && !isRawMode && <TableControls editor={editor} />}
+				{editor && isEditMode && !isRawMode && !board && <TableControls editor={editor} />}
 
 				{suggestionVisible && suggestionPosition && (
 					<MentionList

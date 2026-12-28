@@ -9,6 +9,8 @@ import { isAbsolutePath } from "@/lib/links";
 import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
 import type { PageNote } from "@/lib/webPage";
 import { splitNoteTitle } from "@/lib/noteTitle";
+import { headingText } from "@/lib/pastedNote";
+import { BOARD_KEY, isBoardNote, NEW_BOARD, NEW_BOARD_BODY } from "@/lib/board";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
 
@@ -38,7 +40,10 @@ export interface NoteSlice {
   /** Re-read a note from disk and replace what is shown (body included). */
   reloadNote: (path: string) => Promise<void>;
   /** Resolves to where the note is, or null when it couldn't be made. */
-  createNote: (folder?: string) => Promise<string | null>;
+  createNote: (folder?: string, content?: string) => Promise<string | null>;
+  createBoard: (folder?: string) => Promise<string | null>;
+  /** Turn an empty note into a board. A title it has becomes the file name. */
+  makeBoard: (path: string) => Promise<void>;
   /** A note's text without its properties, with what is typed but not saved yet; null when it can't be read. */
   noteText: (path: string) => Promise<string | null>;
   /**
@@ -355,9 +360,36 @@ const noteActions = (
       }
     }),
 
-  createNote: async (folder?: string) => {
+  createBoard: (folder?: string) => get().createNote(folder, NEW_BOARD),
+
+  makeBoard: async (path: string) => {
+    const body = await get().noteText(path);
+    if (body === null) return;
+    const title = splitNoteTitle(body);
+    if (title.body.trim()) return;
+    let to = path;
     try {
-      const note = await invoke<NoteData>("create_note", { folder: folder ?? null });
+      if (title.heading) {
+        const failed = await get().renameFile(path, headingText(title.heading), (renamed) => { to = renamed; });
+        if (failed) throw failed;
+      }
+      await changeOpenFiles(to, async () => {
+        await invoke("write_note", { path: to, content: NEW_BOARD_BODY, force: false });
+        await invoke("set_property", { path: to, key: BOARD_KEY, value: { kind: "scalar", value: "board" } });
+        return to;
+      });
+    } catch (e) {
+      toast.error("Couldn't make a board", { description: errorText(e) });
+    }
+  },
+
+  createNote: async (folder?: string, content?: string) => {
+    try {
+      let note = await invoke<NoteData>("create_note", { folder: folder ?? null });
+      if (content) {
+        await invoke("write_note", { path: note.path, content, force: false });
+        note = await invoke<NoteData>("read_note", { path: note.path });
+      }
       // A loose file's window has that file's folder as its backend root, but it
       // shows absolute paths: the note made there is addressed the same way.
       const target = get().target;
@@ -459,6 +491,15 @@ const noteActions = (
   clearFocusTitle: () => set({ focusTitlePath: null }),
 
   commitTitle: async (path: string, title: string | null, onRenamed?: (to: string) => void) => {
+    // A board's name is its file name: an H1 would be another column in Obsidian.
+    if (title !== null) {
+      const note = get().noteCache[path] ?? (await invoke<NoteData>("read_note", { path }).catch(() => null));
+      if (isBoardNote(note) && !splitNoteTitle(note!.body).heading) {
+        const failed = await get().renameFile(path, title, onRenamed);
+        if (failed) toast.error("Couldn't change the title", { description: failed });
+        return !failed;
+      }
+    }
     if (title !== null) {
       set({ entries: updateEntryInTree(get().entries, path, { name: title }) });
       try {

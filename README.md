@@ -13,7 +13,7 @@ A fast, quiet markdown viewer and editor for the files you already have, built w
 Glade opens markdown where it already lives — in a notes folder, inside a codebase, anywhere on disk — and gives you a clean way to read and edit it. Your files stay yours: Glade keeps its own bookkeeping (recent folders, pins, window state) in its app data directory and never writes anything into your folders except the `.md` files you edit.
 
 - **Open anything**: Open a folder, or a single Markdown or PDF file. `glade .`, `glade notes/plan.md`, drag and drop, or "Open with Glade".
-- **Files stay clean**: Saving only changes what you edited — untouched blocks, frontmatter keys, comments and formatting are written back byte for byte. No ids, timestamps or other app-specific keys are added to your notes.
+- **Files stay clean**: Saving only changes what you edited — untouched blocks, frontmatter keys, comments and formatting are written back byte for byte. Glade never adds ids, timestamps or other app-specific keys to your files on its own; a board you create gets the one property that marks it as a board.
 - **Git-friendly**: Notes are plain files in ordinary folders, so use git however you like; Glade picks up external changes automatically. Glade does not sync for you.
 - **Folders, not vaults**: Nothing to import or convert. Pin the folders you use and they appear on Home.
 - **Markdown-native**: Write raw markdown or use the rich text toolbar — both produce the same clean output.
@@ -24,6 +24,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 
 - **Rich Text Editing** — Powered by [TipTap 3](https://tiptap.dev/) with real-time markdown rendering, slash commands (`/`), and a floating bubble menu for quick formatting.
 - **Math** — LaTeX is typeset with KaTeX: `$x^2$` inside a line, and `$$` blocks on their own. Type it as you would in Markdown, or pick **Math block** from the `/` menu. Click a formula (or select it and press Enter) to edit its source with a live preview. Prices such as `$5 and $10` stay text, and `\$` is always a plain dollar.
+- **Kanban boards** — A Markdown file shown as columns of cards you can drag, with the pointer or the keyboard. Make one with **New board** in the command palette, or type `/kanban` in an empty note. The file is plain Markdown in the [Obsidian Kanban plugin](https://github.com/community-archive/obsidian-kanban)'s format, and only the lines you change are rewritten.
 - **Mermaid Diagrams** — Write ```` ```mermaid ```` code blocks to render flowcharts, sequence diagrams, Gantt charts, and more. Click a diagram to open it full screen: it stays sharp at any zoom (wheel to zoom, drag to pan, double-click to fit), the code editor is one click away, and **PNG export** renders at 3×.
 - **Tables** — Rounded, scrollable tables with hover controls: click or drag the bars at the right and bottom edge to add or remove columns and rows, and drag the grip above a column or beside a row to move it (arrow keys work too).
 - **Block handles** — Hover any block, including list items and other nested blocks, for a `+` (click to add below, Alt-click to add above) and a grip to drag it to a new place.

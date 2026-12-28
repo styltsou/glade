@@ -1,3 +1,5 @@
+import { isBoardNote, parseBoard } from "@/lib/board";
+import type { NoteData } from "@/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -25,6 +27,7 @@ import {
   Globe as GlobeIcon,
   FilePen as FilePenIcon,
   FilePlus as FilePlusIcon,
+  SquareKanban as SquareKanbanIcon,
   FileText as FileTextIcon,
   FolderOpen as FolderOpenIcon,
   FolderPlus as FolderPlusIcon,
@@ -79,6 +82,7 @@ type CommandId =
   | Exclude<GlobalCommand, "toggle-command-palette">
   | "duplicate-note"
   | "save-web-page"
+  | "new-board"
   | "pdf-to-note"
   | "add-property"
   | "export-note"
@@ -121,6 +125,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
     heading: "Create",
     items: [
       { id: "new-note", label: "New note", icon: FilePlusIcon },
+      { id: "new-board", label: "New board", icon: SquareKanbanIcon },
       { id: "new-folder", label: "New folder", icon: FolderPlusIcon },
       { id: "save-web-page", label: "Save web page as a note", icon: GlobeIcon },
       { id: "rename-file", label: "Rename file", icon: PencilLineIcon },
@@ -166,6 +171,8 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
 ];
 
 
+const shownAsBoard = (note: NoteData) => isBoardNote(note) && parseBoard(note.body).ok;
+
 /** Where the window is, as far as commands care. */
 function commandContext() {
   const s = useStore.getState();
@@ -182,6 +189,7 @@ function isAvailable(id: CommandId): boolean {
   const { s, inFolder, inWorkspace, note, pdfPath, group } = commandContext();
   switch (id) {
     case "new-note":
+    case "new-board":
     case "new-folder":
     case "save-web-page":
       return inFolder;
@@ -190,9 +198,11 @@ function isAvailable(id: CommandId): boolean {
     case "export-note":
     case "toggle-toc":
     case "toggle-references":
-    case "toggle-edit-mode":
     case "toggle-raw-mode":
       return !!note;
+    case "toggle-edit-mode":
+      // A board has no reading mode.
+      return !!note && !(shownAsBoard(note) && !s.isRawMode[note.path]);
     case "delete":
     case "rename-file":
       return !!note || !!pdfPath || (inWorkspace && inFolder && !!s.currentFolder);
@@ -244,7 +254,8 @@ function liveLabel(def: CommandDef): string {
     case "toggle-edit-mode":
       return note && (s.noteEditMode[note.path] ?? false) ? "Switch to reading mode" : "Switch to editing mode";
     case "toggle-raw-mode":
-      return note && s.isRawMode[note.path] ? "Show rich text" : "Show raw markdown";
+      if (!note || !s.isRawMode[note.path]) return "Show raw markdown";
+      return shownAsBoard(note) ? "Show board" : "Show rich text";
     case "toggle-appearance":
       return s.resolvedMode === "dark" ? "Switch to light mode" : "Switch to dark mode";
     case "toggle-home":
@@ -275,6 +286,9 @@ function runCommand(id: CommandId): boolean {
       break;
     case "new-folder":
       s.openCreateFolder(s.currentFolder || undefined);
+      break;
+    case "new-board":
+      void s.createBoard(s.currentFolder || undefined);
       break;
     case "save-web-page":
       void s.askWebPage(s.currentFolder || undefined);
