@@ -57,6 +57,7 @@ import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
 import { rankFiles, searchTerms } from "@/lib/fileSearch";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
+import { FILE_TYPES, parseTypeQuery, type FileType } from "@/lib/typeQuery";
 import { baseName, isPdfPath } from "@/lib/paths";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import {
@@ -458,12 +459,17 @@ type NoteRow = NoteSearchResult & { recent?: boolean };
 
 const MAX_RECENT_ROWS = 8;
 
-/** The icon and name of a file's kind. A loaded copy knows better than the last folder scan. */
-function fileKind(file: NoteSearchResult): { icon: Icon; label: string } {
-  if (isPdfPath(file.path)) return { icon: FileTypeIcon, label: "PDF" };
+const FILE_KINDS: Record<FileType, { icon: Icon; label: string; plural: string }> = {
+  note: { icon: FileTextIcon, label: "Note", plural: "Notes" },
+  board: { icon: SquareKanbanIcon, label: "Board", plural: "Boards" },
+  pdf: { icon: FileTypeIcon, label: "PDF", plural: "PDFs" },
+};
+
+/** What kind of file this is. A loaded copy knows better than the last folder scan. */
+function fileType(file: NoteSearchResult): FileType {
+  if (isPdfPath(file.path)) return "pdf";
   const loaded = useStore.getState().noteCache[file.path];
-  if (loaded ? isBoardNote(loaded) : file.board) return { icon: SquareKanbanIcon, label: "Board" };
-  return { icon: FileTextIcon, label: "Note" };
+  return (loaded ? isBoardNote(loaded) : file.board) ? "board" : "note";
 }
 
 export function CommandPalette() {
@@ -605,12 +611,13 @@ export function CommandPalette() {
   // Full-text search for longer queries.
   useEffect(() => {
     if (!open || mode !== "search") return;
-    const q = parseTagQuery(query).rest;
+    const q = parseTagQuery(parseTypeQuery(query).rest).rest;
     const timer = setTimeout(() => (q.length >= 3 ? searchNotes(q) : clearSearch()), 120);
     return () => clearTimeout(timer);
   }, [open, mode, query, searchNotes, clearSearch, filesVersion]);
 
-  const tagQuery = useMemo(() => parseTagQuery(query), [query]);
+  const typeQuery = useMemo(() => parseTypeQuery(query), [query]);
+  const tagQuery = useMemo(() => parseTagQuery(typeQuery.rest), [typeQuery]);
   const allTags = useStore((s) => s.tags);
 
   // While a tag is being typed after `tag:`, offer the matching tags, most used first.
@@ -631,10 +638,23 @@ export function CommandPalette() {
 
   const allNotes = useMemo(() => (entries ? flattenNotes(entries) : []), [entries]);
 
+  // The same for the types, while one is being typed after `type:`.
+  const typeSuggestions = useMemo(() => {
+    const p = typeQuery.partial;
+    if (mode !== "search" || p === null) return [];
+    return FILE_TYPES
+      .filter((type) => type.startsWith(p))
+      .map((type) => ({ type, count: allNotes.filter((n) => fileType(n) === type).length }));
+  }, [mode, typeQuery, allNotes]);
+
+  function pickType(type: FileType) {
+    setQuery(`${query.slice(0, query.toLowerCase().lastIndexOf("type:"))}type:${type} `);
+  }
+
   const noteRows: NoteRow[] = useMemo(() => {
-    const tagged = isTagQuery(tagQuery);
+    const { types } = typeQuery;
     const q = tagQuery.rest;
-    if (!q && !tagged) {
+    if (!q && !isTagQuery(tagQuery) && !types) {
       // Recent files from this folder first, then the rest.
       const prefix = rootPath ? `${rootPath.replace(/\/$/, "")}/` : null;
       const fromOutside = (recentFiles ?? [])
@@ -649,11 +669,11 @@ export function CommandPalette() {
       return [...recent, ...allNotes.filter((n) => !seen.has(n.path))].slice(0, 50);
     }
     const byPath = new Map(allNotes.map((n) => [n.path, n]));
-    const tagMatches = (n: NoteSearchResult) => matchesTagQuery(n.tags, tagQuery);
+    const passes = (n: NoteSearchResult) => matchesTagQuery(n.tags, tagQuery) && (!types || types.includes(fileType(n)));
     // Nothing is searched for once the text is gone, but the last results may still be here.
-    const inText = q ? searchResults.filter(tagMatches).map((n) => ({ ...byPath.get(n.path), id: n.id, title: n.title, path: n.path, tags: n.tags, preview: n.preview })) : [];
-    return rankFiles<NoteRow>(allNotes.filter(tagMatches), inText, q, recentPaths).slice(0, 50);
-  }, [tagQuery, allNotes, recentPaths, shownPath, recentFiles, rootPath, searchResults]);
+    const inText = q ? searchResults.map((n) => ({ ...byPath.get(n.path), id: n.id, title: n.title, path: n.path, tags: n.tags, preview: n.preview })).filter(passes) : [];
+    return rankFiles<NoteRow>(allNotes.filter(passes), inText, q, recentPaths).slice(0, 50);
+  }, [typeQuery, tagQuery, allNotes, recentPaths, shownPath, recentFiles, rootPath, searchResults]);
   const recentRows = noteRows.filter((n) => n.recent);
   const otherRows = noteRows.filter((n) => !n.recent);
   const rowGroups = [
@@ -811,7 +831,7 @@ export function CommandPalette() {
                   if (first) previewTheme(first);
                 }
               }}
-              placeholder={mode === "search" ? "Search files, or tag: to filter…" : mode === "themes" ? "Pick a theme…" : mode === "modes" ? "Light, dark or system…" : "Search actions…"}
+              placeholder={mode === "search" ? "Search files, or filter with tag: and type:" : mode === "themes" ? "Pick a theme…" : mode === "modes" ? "Light, dark or system…" : "Search actions…"}
               className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
               onKeyDown={(event) => {
                 if (mode !== "search" || event.key !== "Enter") return;
@@ -829,12 +849,31 @@ export function CommandPalette() {
 
           <CommandPrimitive.List className="max-h-[min(30rem,58vh)] scroll-py-20 overflow-y-auto overscroll-contain p-2 [&::-webkit-scrollbar]:hidden">
             {mode === "search" ? (
-              noteRows.length === 0 && tagSuggestions.length === 0 ? (
+              noteRows.length === 0 && tagSuggestions.length === 0 && typeSuggestions.length === 0 ? (
                 <p className="px-3 py-10 text-center text-[14px] text-muted-foreground">
                   {query.trim() ? "No files match." : "No files in this folder yet."}
                 </p>
               ) : (
                 <>
+                {typeSuggestions.length > 0 ? (
+                  <CommandPrimitive.Group heading="Types" className={groupClass}>
+                    {typeSuggestions.map(({ type, count }) => {
+                      const { icon: TypeIcon, plural } = FILE_KINDS[type];
+                      return (
+                        <CommandPrimitive.Item
+                          key={type}
+                          value={`type:${type}`}
+                          onSelect={() => pickType(type)}
+                          className={cn(itemClass, "py-2")}
+                        >
+                          <TypeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{plural}</span>
+                          <span className="ml-auto shrink-0 text-[13px] text-muted-foreground/75">{count}</span>
+                        </CommandPrimitive.Item>
+                      );
+                    })}
+                  </CommandPrimitive.Group>
+                ) : null}
                 {tagSuggestions.length > 0 ? (
                   <CommandPrimitive.Group heading="Tags" className={groupClass}>
                     {tagSuggestions.map((tag) => (
@@ -854,7 +893,7 @@ export function CommandPalette() {
                 <CommandPrimitive.Group key={group.heading} heading={group.heading} className={groupClass}>
                   {group.rows.map((note) => {
                     const folder = note.path.includes("/") ? note.path.split("/").slice(0, -1).join("/") : "";
-                    const kind = fileKind(note);
+                    const kind = FILE_KINDS[fileType(note)];
                     return (
                       <CommandPrimitive.Item
                         key={note.path}

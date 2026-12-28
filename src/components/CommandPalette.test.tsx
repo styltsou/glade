@@ -355,7 +355,7 @@ describe("CommandPalette recent files", () => {
       homeOpen: false,
       entries: ["a.md", "board.md", "paper.pdf", "outside.md", "z.md"].map(file),
       recentPaths: ["a.md", "paper.pdf", "gone.md", "board.md"],
-      home: { pinned_folders: [], recent_folders: [], recent_files: ["/notes/outside.md", "/notes/paper.pdf"].map((path) => ({ path, name: path, exists: true })) },
+      home: { pinned_folders: [], recent_folders: [], recent_files: ["/elsewhere/z.md", "/notes-old/z.md", "/notes/outside.md", "/notes/paper.pdf"].map((path) => ({ path, name: path, exists: true })) },
       tabsState: openInActive(initialTabs(), "a.md"),
     });
     await act(async () => root.render(<CommandPalette />));
@@ -376,5 +376,48 @@ describe("CommandPalette recent files", () => {
     await act(async () => typeRaw("roadmap"));
     expect(paths("Results")).toEqual(["roadmap.md", "the_roadmap.pdf", "roadmap/ideas.md"]);
     expect(items().map((el) => el.querySelector("svg")?.getAttribute("aria-label"))).toEqual(["Board", "PDF", "Note"]);
+  });
+
+  it("filters by file type, offering the types while one is typed", async () => {
+    const searchNotes = vi.fn(async () => {});
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      entries: [file("plan.md"), { ...file("plan-board.md"), board: true }, file("plan.pdf"), file("paper.pdf")],
+      searchNotes,
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    await act(async () => typeRaw("type:"));
+    expect(items().slice(0, 3).map((el) => el.textContent)).toEqual(["Notes1", "Boards1", "PDFs2"]);
+    await act(async () => typeRaw("type:p"));
+    expect(selected()).toEqual(["PDFs2"]);
+    await key({ key: "Enter" });
+    expect(input().value).toBe("type:pdf ");
+    expect(paths("Results")).toEqual(["paper.pdf", "plan.pdf"]);
+    await act(async () => typeRaw("type:board plan"));
+    expect(paths("Results")).toEqual(["plan-board.md"]);
+    // The text search gets the words, not the filter.
+    await vi.waitFor(() => expect(searchNotes).toHaveBeenCalledWith("plan"));
+    await act(async () => typeRaw("type:video plan"));
+    expect(document.body.textContent).toContain("No files match.");
+  });
+
+  it("applies the type filter to matches in the text", async () => {
+    const hit = (path: string): NoteData => ({
+      id: path, path, title: path, tags: [], created: null, updated: null, body: "", preview: "about leeks",
+      properties: { status: "none", yaml: "", entries: [] },
+    });
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      entries: [file("a.md"), { ...file("b.md"), board: true }],
+      searchNotes: vi.fn(async () => {}),
+      searchResults: [hit("a.md"), hit("b.md")],
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    await act(async () => typeRaw("leeks type:board"));
+    expect(paths("Results")).toEqual(["b.md"]);
   });
 });
