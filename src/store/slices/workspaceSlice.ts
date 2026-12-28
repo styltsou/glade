@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { HomeData, Target } from "@/types";
 import * as T from "@/lib/tabs";
 import { relativeTo } from "@/lib/paths";
+import { mergeRecent } from "@/lib/recentFiles";
 import { flushOpenEditors, openEditorsFor } from "@/lib/fileChanges";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 import type { StoreState } from "../index";
@@ -121,6 +122,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
         active_tabs?: number[];
         split_ratio?: number;
         closed_tabs?: string[];
+        recent_files?: string[];
       }>("get_workspace_ui");
       // The window may have moved on to another folder while this loaded.
       if (get().target?.path !== root) return;
@@ -128,6 +130,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
         expandedFolders: ui.expanded_folders,
         noteEditMode: ui.edit_mode,
         noteScrollPositions: ui.scroll,
+        recentPaths: mergeRecent(get().recentPaths, ui.recent_files ?? []),
         uiLoadedFor: root,
       });
       const idToPath = get().idToPath;
@@ -175,6 +178,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
         closed_tabs: get()
           .closedTabs.map(T.encodeClosed)
           .filter((p): p is string => !!p && !p.startsWith("/")),
+        recent_files: get().recentPaths,
         tab_layout_version: 3,
         active_tabs: saved.activeIndex,
         pinned_tabs: saved.pinned,
@@ -279,6 +283,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       activeNote: keptNote,
       tabsState: target?.kind === "folder" ? (kept ? T.renamePath(before.tabsState, kept.file, kept.rel) : T.rootTabs()) : T.initialTabs(),
       closedTabs: [],
+      recentPaths: [],
       tabDropTarget: null,
       currentFolder: null,
       pinnedNotes: [],

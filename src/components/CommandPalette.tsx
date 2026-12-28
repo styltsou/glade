@@ -29,6 +29,7 @@ import {
   FilePlus as FilePlusIcon,
   SquareKanban as SquareKanbanIcon,
   FileText as FileTextIcon,
+  FileType as FileTypeIcon,
   FolderOpen as FolderOpenIcon,
   FolderPlus as FolderPlusIcon,
   History as HistoryIcon,
@@ -54,6 +55,7 @@ import { AI_ENABLED } from "@/lib/features";
 import { useShallow } from "zustand/react/shallow";
 import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
+import { rankFiles, searchTerms } from "@/lib/fileSearch";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
 import { baseName, isPdfPath } from "@/lib/paths";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -454,6 +456,16 @@ function otherModalOpen(): boolean {
 
 type NoteRow = NoteSearchResult & { recent?: boolean };
 
+const MAX_RECENT_ROWS = 8;
+
+/** The icon and name of a file's kind. A loaded copy knows better than the last folder scan. */
+function fileKind(file: NoteSearchResult): { icon: Icon; label: string } {
+  if (isPdfPath(file.path)) return { icon: FileTypeIcon, label: "PDF" };
+  const loaded = useStore.getState().noteCache[file.path];
+  if (loaded ? isBoardNote(loaded) : file.board) return { icon: SquareKanbanIcon, label: "Board" };
+  return { icon: FileTextIcon, label: "Note" };
+}
+
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<PaletteMode>("search");
@@ -480,6 +492,10 @@ export function CommandPalette() {
   useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
 
   const entries = useStore((s) => s.entries);
+  const recentPaths = useStore((s) => s.recentPaths);
+  // The file already on screen is not worth offering; under Home it is.
+  const shownPath = useStore((s) => (s.homeOpen ? null : activeTab(s.tabsState).path));
+  // Files opened from outside Glade, which this folder's own list may not have.
   const recentFiles = useStore((s) => s.home?.recent_files);
   const rootPath = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const searchResults = useStore((s) => s.searchResults);
@@ -617,26 +633,33 @@ export function CommandPalette() {
 
   const noteRows: NoteRow[] = useMemo(() => {
     const tagged = isTagQuery(tagQuery);
-    const q = tagQuery.rest.toLowerCase();
+    const q = tagQuery.rest;
     if (!q && !tagged) {
       // Recent files from this folder first, then the rest.
       const prefix = rootPath ? `${rootPath.replace(/\/$/, "")}/` : null;
-      const recentPaths = (recentFiles ?? [])
+      const fromOutside = (recentFiles ?? [])
         .filter((f) => prefix && f.path.startsWith(prefix))
         .map((f) => f.path.slice(prefix!.length));
       const byPath = new Map(allNotes.map((n) => [n.path, n]));
-      const recent = recentPaths.flatMap((p) => (byPath.has(p) ? [{ ...byPath.get(p)!, recent: true }] : []));
+      const recent = [...new Set([...recentPaths, ...fromOutside])]
+        .filter((p) => p !== shownPath)
+        .flatMap((p) => (byPath.has(p) ? [{ ...byPath.get(p)!, recent: true }] : []))
+        .slice(0, MAX_RECENT_ROWS);
       const seen = new Set(recent.map((n) => n.path));
       return [...recent, ...allNotes.filter((n) => !seen.has(n.path))].slice(0, 50);
     }
-    const local = allNotes.filter(
-      (n) =>
-        matchesTagQuery(n.tags, tagQuery) &&
-        (!q || n.title.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || (n.tags ?? []).some((t) => t.toLowerCase().includes(q))),
-    );
-    const seen = new Set(local.map((n) => n.path));
-    return [...local, ...searchResults.filter((n) => !seen.has(n.path) && matchesTagQuery(n.tags, tagQuery))].slice(0, 50);
-  }, [tagQuery, allNotes, recentFiles, rootPath, searchResults]);
+    const byPath = new Map(allNotes.map((n) => [n.path, n]));
+    const tagMatches = (n: NoteSearchResult) => matchesTagQuery(n.tags, tagQuery);
+    // Nothing is searched for once the text is gone, but the last results may still be here.
+    const inText = q ? searchResults.filter(tagMatches).map((n) => ({ ...byPath.get(n.path), id: n.id, title: n.title, path: n.path, tags: n.tags, preview: n.preview })) : [];
+    return rankFiles<NoteRow>(allNotes.filter(tagMatches), inText, q, recentPaths).slice(0, 50);
+  }, [tagQuery, allNotes, recentPaths, shownPath, recentFiles, rootPath, searchResults]);
+  const recentRows = noteRows.filter((n) => n.recent);
+  const otherRows = noteRows.filter((n) => !n.recent);
+  const rowGroups = [
+    { heading: "Recent", rows: recentRows },
+    { heading: query.trim() ? "Results" : recentRows.length > 0 ? "Other files" : "Files", rows: otherRows },
+  ].filter((g) => g.rows.length > 0);
 
   const { note: commandNote, pdfPath: commandPdf } = commandContext();
   const availableGroups = COMMAND_GROUPS.map((g) => ({
@@ -720,9 +743,9 @@ export function CommandPalette() {
         }}
         className="top-[13vh] w-[min(44rem,calc(100%-2rem))] max-w-none translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-none data-[state=open]:animate-none"
       >
-        <DialogTitle className="sr-only">{mode === "search" ? "Search notes" : mode === "themes" ? "Theme" : mode === "modes" ? "Mode" : "Actions"}</DialogTitle>
+        <DialogTitle className="sr-only">{mode === "search" ? "Search files" : mode === "themes" ? "Theme" : mode === "modes" ? "Mode" : "Actions"}</DialogTitle>
         <DialogDescription className="sr-only">
-          {mode === "search" ? "Search notes in this folder." : mode === "themes" ? "Pick a theme. Moving through the list previews it." : mode === "modes" ? "Pick light, dark or system. Moving through the list previews it." : "Search app actions."}
+          {mode === "search" ? "Search files in this folder." : mode === "themes" ? "Pick a theme. Moving through the list previews it." : mode === "modes" ? "Pick light, dark or system. Moving through the list previews it." : "Search app actions."}
         </DialogDescription>
         <CommandPrimitive
           key={mode}
@@ -764,7 +787,7 @@ export function CommandPalette() {
           <div className="flex h-14 items-center gap-2.5 border-b border-border/50 px-4">
             {mode !== "search" ? (
               <span
-                aria-label={isPicker(mode) ? "Picker. Press Backspace with an empty query to go back to actions." : "Actions mode. Press Backspace with an empty query to search notes."}
+                aria-label={isPicker(mode) ? "Picker. Press Backspace with an empty query to go back to actions." : "Actions mode. Press Backspace with an empty query to search files."}
                 className="inline-flex h-7 shrink-0 items-center rounded-md border border-border/70 bg-muted/70 px-2.5 text-[13px] font-medium text-foreground"
               >
                 {mode === "themes" ? "Theme" : mode === "modes" ? "Mode" : "Actions"}
@@ -788,7 +811,7 @@ export function CommandPalette() {
                   if (first) previewTheme(first);
                 }
               }}
-              placeholder={mode === "search" ? "Search notes, or tag: to filter…" : mode === "themes" ? "Pick a theme…" : mode === "modes" ? "Light, dark or system…" : "Search actions…"}
+              placeholder={mode === "search" ? "Search files, or tag: to filter…" : mode === "themes" ? "Pick a theme…" : mode === "modes" ? "Light, dark or system…" : "Search actions…"}
               className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
               onKeyDown={(event) => {
                 if (mode !== "search" || event.key !== "Enter") return;
@@ -808,7 +831,7 @@ export function CommandPalette() {
             {mode === "search" ? (
               noteRows.length === 0 && tagSuggestions.length === 0 ? (
                 <p className="px-3 py-10 text-center text-[14px] text-muted-foreground">
-                  {query.trim() ? "No notes match." : "No notes in this folder yet."}
+                  {query.trim() ? "No files match." : "No files in this folder yet."}
                 </p>
               ) : (
                 <>
@@ -827,21 +850,23 @@ export function CommandPalette() {
                     ))}
                   </CommandPrimitive.Group>
                 ) : null}
-                {noteRows.length > 0 ? (
-                <CommandPrimitive.Group heading={query.trim() ? "Results" : noteRows[0]?.recent ? "Recent" : "Notes"} className={groupClass}>
-                  {noteRows.map((note) => {
+                {rowGroups.map((group) => (
+                <CommandPrimitive.Group key={group.heading} heading={group.heading} className={groupClass}>
+                  {group.rows.map((note) => {
                     const folder = note.path.includes("/") ? note.path.split("/").slice(0, -1).join("/") : "";
+                    const kind = fileKind(note);
                     return (
                       <CommandPrimitive.Item
                         key={note.path}
                         value={note.path}
                         data-path={note.path}
                         onSelect={() => openNoteFrom(note.path, "active")}
-                        className={cn(itemClass, "gap-4 py-2")}
+                        className={cn(itemClass, "py-2")}
                       >
+                        <kind.icon role="img" aria-label={kind.label} className="size-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[14px] font-medium">
-                            <HighlightedText text={note.title} query={tagQuery.rest} />
+                            <HighlightedText text={note.title} query={searchTerms(tagQuery.rest).join(" ")} />
                           </span>
                           {tagQuery.rest && note.preview ? (
                             <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
@@ -856,7 +881,7 @@ export function CommandPalette() {
                     );
                   })}
                 </CommandPrimitive.Group>
-                ) : null}
+                ))}
                 </>
               )
             ) : mode === "modes" ? (

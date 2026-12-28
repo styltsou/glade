@@ -224,3 +224,40 @@ describe("disk cache refresh", () => {
     expect(useStore.getState().searchResults[0].path).toBe("recent.md");
   });
 });
+
+describe("recent files", () => {
+  const saved = { expanded_folders: [], last_file: null, edit_mode: {}, scroll: {}, tabs: [], active_tab: 0, focused_pane: 0 };
+
+  it("remembers every file shown in the folder, PDFs included, newest first", async () => {
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, uiLoadedFor: "/notes" });
+    const s = useStore.getState();
+    await s.openNote("a.md");
+    await s.openNote("paper.pdf", "tab");
+    await s.openNote("b.md", "tab");
+    await s.openNote("/elsewhere/loose.md", "tab");
+    expect(useStore.getState().recentPaths).toEqual(["b.md", "paper.pdf", "a.md"]);
+
+    // Going back to a tab counts too.
+    const { tabsState } = useStore.getState();
+    s.activateTab(0, tabsState.groups[0].tabs.find((t) => t.path === "paper.pdf")!.id);
+    expect(useStore.getState().recentPaths).toEqual(["paper.pdf", "b.md", "a.md"]);
+
+    await s.saveWorkspaceUi();
+    expect(invoke).toHaveBeenCalledWith("save_workspace_ui", {
+      ui: expect.objectContaining({ recent_files: ["paper.pdf", "b.md", "a.md"] }),
+    });
+  });
+
+  it("puts files opened while the folder loads ahead of the saved ones", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "get_workspace_ui" ? { ...saved, recent_files: ["a.md", "b.md"] } : []));
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, recentPaths: ["b.md"] });
+    await useStore.getState().restoreWorkspaceUi("/notes");
+    expect(useStore.getState().recentPaths).toEqual(["b.md", "a.md"]);
+  });
+
+  it("follows a renamed folder", async () => {
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, recentPaths: ["old/a.md", "b.md"] });
+    await useStore.getState().followExternalMove("old", "new");
+    expect(useStore.getState().recentPaths).toEqual(["new/a.md", "b.md"]);
+  });
+});

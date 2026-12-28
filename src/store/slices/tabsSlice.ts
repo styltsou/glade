@@ -1,4 +1,5 @@
 import { isPdfPath } from "@/lib/paths";
+import { pushRecent } from "@/lib/recentFiles";
 import { readNote } from "@/lib/readNote";
 import { StateCreator } from "zustand";
 import type { NoteData } from "@/types";
@@ -42,6 +43,8 @@ export interface TabsSlice {
   /** Recently closed tabs, newest last (capped). */
   closedTabs: T.ClosedTab[];
   setClosedTabs: (list: T.ClosedTab[]) => void;
+  /** Files shown in this folder, most recent first: notes, boards and PDFs alike. */
+  recentPaths: string[];
   /** Bring back the most recently closed tab that is not already open. Returns whether one came back. */
   reopenClosedTab: () => boolean;
   closePathTab: (path: string) => void;
@@ -72,12 +75,13 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
 
   return {
     tabsState: T.initialTabs(),
+    recentPaths: [],
 
     openNote: async (path, mode = "active", partial) => {
       const state = get().tabsState;
       const next =
         mode === "tab" ? T.openInNewTab(state, path) : mode === "side" ? T.openToTheSide(state, path) : T.openInActive(state, path);
-      set({ tabsState: next });
+      set({ tabsState: next, recentPaths: pushRecent(get().recentPaths, path) });
       await get().loadNote(path, partial);
     },
 
@@ -90,7 +94,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
         return;
       }
       const cached = get().noteCache[tab.path];
-      set({ activeNote: cached ?? null, currentFolder: null });
+      set({ activeNote: cached ?? null, currentFolder: null, recentPaths: pushRecent(get().recentPaths, tab.path) });
       await get().loadNote(tab.path);
     },
 

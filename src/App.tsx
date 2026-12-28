@@ -208,6 +208,7 @@ function App() {
         s.noteScrollPositions === prev.noteScrollPositions &&
         s.tabsState === prev.tabsState &&
         s.closedTabs === prev.closedTabs &&
+        s.recentPaths === prev.recentPaths &&
         s.activeNote?.path === prev.activeNote?.path
       ) {
         return;

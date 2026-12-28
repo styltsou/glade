@@ -50,6 +50,9 @@ pub struct WorkspaceState {
     /// How many tabs at the start of each pane are pinned.
     #[serde(default)]
     pub pinned_tabs: Vec<usize>,
+    /// Files opened in this folder, most recent first (relative paths).
+    #[serde(default)]
+    pub recent_files: Vec<String>,
 }
 
 /// The parts of a folder's state the UI owns and saves as a whole. Pins are
@@ -82,6 +85,9 @@ pub struct UiState {
     /// How many tabs at the start of each pane are pinned.
     #[serde(default)]
     pub pinned_tabs: Vec<usize>,
+    /// Files opened in this folder, most recent first (relative paths).
+    #[serde(default)]
+    pub recent_files: Vec<String>,
 }
 
 impl WorkspaceState {
@@ -99,6 +105,7 @@ impl WorkspaceState {
             split_ratio: self.split_ratio,
             closed_tabs: self.closed_tabs.clone(),
             pinned_tabs: self.pinned_tabs.clone(),
+            recent_files: self.recent_files.clone(),
         }
     }
 
@@ -115,6 +122,7 @@ impl WorkspaceState {
         self.split_ratio = ui.split_ratio;
         self.closed_tabs = ui.closed_tabs;
         self.pinned_tabs = ui.pinned_tabs;
+        self.recent_files = ui.recent_files;
     }
 }
 
@@ -294,6 +302,7 @@ mod tests {
             split_ratio: 0.5,
             closed_tabs: vec!["old.md".into(), "docs/".into()],
             pinned_tabs: vec![1, 0],
+            recent_files: vec!["paper.pdf".into(), "docs/a.md".into()],
         });
         save_in(base.path(), root.path(), &st).unwrap();
 
@@ -310,6 +319,7 @@ mod tests {
         assert_eq!(back.ui().closed_tabs, vec!["old.md", "docs/"]);
         assert_eq!(back.ui().split_ratio, 0.5);
         assert_eq!(back.ui().pinned_tabs, vec![1, 0]);
+        assert_eq!(back.ui().recent_files, vec!["paper.pdf", "docs/a.md"]);
         // Older state files without these fields still load.
         let old = r#"{"root":"/x","pinned":["p.md"]}"#;
         let parsed: WorkspaceState = serde_json::from_str(old).unwrap();

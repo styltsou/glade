@@ -35,6 +35,9 @@ pub struct VaultEntry {
     pub created_at: Option<String>,
     /// Tags from frontmatter (only populated for notes)
     pub tags: Vec<String>,
+    /// A Kanban board: a note whose frontmatter says so.
+    #[serde(default)]
+    pub board: bool,
 }
 
 /// Full note data including parsed frontmatter and body.

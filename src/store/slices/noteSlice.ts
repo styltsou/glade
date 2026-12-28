@@ -152,6 +152,7 @@ function movedState(s: StoreState, from: string, to: string): Partial<StoreState
     renamePath: s.renamePath === null ? null : move(s.renamePath),
     tabsState: T.renamePath(s.tabsState, from, to),
     closedTabs: T.renameClosed(s.closedTabs, from, to),
+    recentPaths: s.recentPaths.map(move),
     expandedFolders: s.expandedFolders.map(move),
     pinnedNotePaths: s.pinnedNotePaths.map(move),
     currentFolder: s.currentFolder === null ? null : move(s.currentFolder),

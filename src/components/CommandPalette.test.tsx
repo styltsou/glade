@@ -6,7 +6,7 @@ import { CommandPalette } from "./CommandPalette";
 import { PropertiesPanel } from "./editor/PropertiesPanel";
 import { PaneProvider } from "./editor/PaneContext";
 import { TooltipProvider } from "./ui/tooltip";
-import { initialTabs, openToTheSide } from "@/lib/tabs";
+import { initialTabs, openInActive, openToTheSide } from "@/lib/tabs";
 import type { NoteData } from "@/types";
 
 const initial = useStore.getState();
@@ -340,4 +340,41 @@ it("offers file actions for a PDF and handles its rename and delete shortcuts", 
   expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
   expect(items().some((el) => el.getAttribute("data-value") === "Duplicate note")).toBe(false);
   expect(items().some((el) => el.getAttribute("data-value") === "Export note")).toBe(false);
+});
+
+describe("CommandPalette recent files", () => {
+  const file = (path: string) => ({ id: path, name: path, path, is_dir: false, children: [], modified: null, created_at: null, tags: [] });
+  const paths = (heading: string) => {
+    const group = [...document.querySelectorAll("[cmdk-group]")].find((g) => g.querySelector("[cmdk-group-heading]")?.textContent === heading);
+    return [...(group?.querySelectorAll("[data-path]") ?? [])].map((el) => el.getAttribute("data-path"));
+  };
+
+  it("lists notes, boards and PDFs opened in the folder, without the one on screen or missing ones", async () => {
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      entries: ["a.md", "board.md", "paper.pdf", "outside.md", "z.md"].map(file),
+      recentPaths: ["a.md", "paper.pdf", "gone.md", "board.md"],
+      home: { pinned_folders: [], recent_folders: [], recent_files: ["/notes/outside.md", "/notes/paper.pdf"].map((path) => ({ path, name: path, exists: true })) },
+      tabsState: openInActive(initialTabs(), "a.md"),
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    expect(paths("Recent")).toEqual(["paper.pdf", "board.md", "outside.md"]);
+    expect(paths("Other files")).toEqual(["a.md", "z.md"]);
+  });
+
+  it("ranks an exact title over a folder match and marks what each file is", async () => {
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      entries: [{ ...file("roadmap/ideas.md"), name: "ideas" }, { ...file("roadmap.md"), name: "Roadmap", board: true }, file("the_roadmap.pdf")],
+      searchNotes: vi.fn(async () => {}),
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    await act(async () => typeRaw("roadmap"));
+    expect(paths("Results")).toEqual(["roadmap.md", "the_roadmap.pdf", "roadmap/ideas.md"]);
+    expect(items().map((el) => el.querySelector("svg")?.getAttribute("aria-label"))).toEqual(["Board", "PDF", "Note"]);
+  });
 });

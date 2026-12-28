@@ -17,7 +17,9 @@ export function flattenNotes(
         id: entry.id,
         title: entry.name, 
         path: entry.path, 
-        tags: entry.tags 
+        tags: entry.tags,
+        modified: entry.modified,
+        board: entry.board,
       });
     }
   }

@@ -41,7 +41,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Table of Contents** — Auto-generated from headings (H1–H4), clickable with scroll tracking.
 - **Full-Text Search** — Blazing fast search across all notes, powered by the Rust backend.
 - **Find & Replace** — `Cmd/Ctrl+F` with support for case-sensitive, whole-word, and regex matching.
-- **Command Palette** — `Cmd/Ctrl+K` searches notes (recent first, full text for longer queries); `Tab` switches to grouped actions with their shortcuts, `Backspace` on an empty query switches back. `Cmd/Ctrl+Enter` opens a note in a new tab, `Alt+Enter` beside the current one.
+- **Command Palette** — `Cmd/Ctrl+K` searches notes, boards and PDF names, with the files you last opened in the folder first. Words match in any order, title matches come before folder, tag and text ones, and an icon marks notes, boards and PDFs (longer queries also search the text of notes and boards); `Tab` switches to grouped actions with their shortcuts, `Backspace` on an empty query switches back. `Cmd/Ctrl+Enter` opens a note in a new tab, `Alt+Enter` beside the current one.
 - **@-Mentions** — Type `@` to search and link any note; click mentions in read mode to navigate.
 - **Breadcrumbs** — `Folder > Note` path at the top of the editor; loose files show their real path as a read-only trail, with their folder and repository root in the file's menu.
 - **Home** — A keyboard-first start screen listing pinned folders, recent folders and recent files (`Cmd/Ctrl+Shift+H`); `Cmd/Ctrl+O` switches between them.

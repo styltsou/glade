@@ -26,6 +26,8 @@ export interface VaultEntry {
   created_at: string | null;
   /** Tags from frontmatter (only populated for notes) */
   tags: string[];
+  /** A Kanban board. Missing on an entry added since the folder was last read. */
+  board?: boolean;
 }
 
 /** Full note data including parsed frontmatter and body. */
@@ -96,6 +98,8 @@ export interface NoteSearchResult {
   path: string;
   preview?: string;
   tags: string[];
+  modified?: string | null;
+  board?: boolean;
 }
 
 /** What a window shows: an opened folder or a single loose file (null = Home). */

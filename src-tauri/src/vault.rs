@@ -197,6 +197,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                     modified: None,
                     created_at: None,
                     tags: vec![],
+                    board: false,
                 });
             } else {
                 let full = root.join(&rel);
@@ -220,6 +221,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                     modified,
                     created_at: created,
                     tags: meta.tags,
+                    board: is_board(&content),
                 });
             }
         }
@@ -227,6 +229,11 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
     }
 
     Ok(build(vault_root, Path::new(""), &children))
+}
+
+/// Whether a file's frontmatter makes it a Kanban board.
+pub fn is_board(content: &str) -> bool {
+    frontmatter::get_scalar_string(content, &["kanban-plugin"]).is_some()
 }
 
 /// Read a note's metadata and body. The body is everything after the
@@ -396,6 +403,7 @@ mod tests {
         let pdf = &tree.iter().find(|e| e.is_dir).unwrap().children[0];
         assert_eq!(pdf.name, "Report.PDF");
         assert!(pdf.tags.is_empty());
+        assert!(!pdf.board);
         let card = note_card(root, &pdf.path, true).unwrap();
         assert_eq!(card.title, "Report.PDF");
         assert_eq!(card.preview, "PDF document");
