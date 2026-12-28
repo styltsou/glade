@@ -1,0 +1,66 @@
+/* ── Math ── */
+
+.math-inline {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.math-block {
+  margin-top: 1em;
+  margin-bottom: 1em;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius);
+  text-align: center;
+  cursor: pointer;
+  /* A wide equation scrolls inside its block. */
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.math-inline .katex-display,
+.math-block .katex-display {
+  margin: 0;
+  padding: 0.25rem 0;
+}
+
+.math-inline:hover,
+.math-block:hover {
+  background: hsl(var(--muted) / 40%);
+}
+
+.math-inline[data-selected],
+.math-block[data-selected] {
+  background: hsl(var(--primary) / 14%);
+}
+
+.math-source {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.875em;
+  white-space: pre-wrap;
+  color: hsl(var(--muted-foreground));
+}
+
+.math-error {
+  color: hsl(var(--destructive));
+}
+
+.math-field {
+  display: block;
+  width: 100%;
+  max-height: 16rem;
+  field-sizing: content;
+  resize: vertical;
+  background: transparent;
+  outline: none;
+  padding: 0.25rem;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8125rem;
+}
+
+.math-hint {
+  padding: 0.25rem 0.25rem 0;
+  font-size: 0.6875rem;
+  color: hsl(var(--muted-foreground));
+}

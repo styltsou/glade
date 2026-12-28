@@ -1,7 +1,10 @@
 import MarkdownIt from "markdown-it";
+import { parseMath } from "./math";
 import { joinSource, splitSource } from "./markdownFidelity";
 
 const markdown = new MarkdownIt({ html: true });
+// A `$$` block is one block here too, whatever its lines look like.
+parseMath(markdown);
 
 export interface NoteTitle {
   source: string;

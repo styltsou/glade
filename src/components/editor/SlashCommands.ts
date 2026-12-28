@@ -6,6 +6,7 @@ import type { SuggestionProps, SuggestionKeyDownProps } from '@tiptap/suggestion
 import type { Editor } from '@tiptap/react';
 import { pickImage } from '@/lib/insertImage';
 import { askAI } from '@/lib/assistant';
+import { insertMathBlock } from './extensions/Math';
 import { AI_ENABLED } from '@/lib/features';
 
 export interface SlashCommandItem {
@@ -34,6 +35,7 @@ export const slashCommandsList: SlashCommandItem[] = [
   { id: "table", label: "Table", icon: "Table", command: "table", markdown: "| |" },
   { id: "hr", label: "Separator", icon: "Minus", command: "horizontalRule", markdown: "---" },
   { id: "diagram", label: "Diagram", icon: "GitBranch", command: "mermaidBlock", markdown: "```mermaid" },
+  { id: "math", label: "Math block", icon: "Sigma", command: "mathBlock", markdown: "$$", keywords: "latex equation formula" },
   { id: "link", label: "Add link", icon: "Link2", command: "link", markdown: "[]()" },
   { id: "image", label: "Image", icon: "Image", command: "image", markdown: "![]()", keywords: "image grid gallery" },
 ];
@@ -148,6 +150,9 @@ export function executeSlashCommand(editor: Editor, range: { from: number; to: n
         type: 'mermaidBlock',
         attrs: { source: 'graph TD\n  A[Start] --> B[End]' },
       }).run();
+      break;
+    case "mathBlock":
+      insertMathBlock(editor);
       break;
     default:
       break;

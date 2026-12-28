@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import { parseMath } from "./math";
 
 /**
  * Source-preserving markdown saves.
@@ -73,6 +74,8 @@ export interface Region {
 }
 
 const md = new MarkdownIt({ html: true });
+// A `$$` block is one block here too, whatever its lines look like.
+parseMath(md);
 
 /** Split markdown into top-level block source slices. Lossless by construction. */
 export function splitSource(source: string): SourceMap {

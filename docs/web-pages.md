@@ -49,7 +49,7 @@ The note with the link is only replaced through `replaceNote`, which saves what 
 ## Limits
 
 - Pages that need a sign-in, refuse automated requests, or load their text with scripts can't be read. Copy the text in the browser and paste it instead.
-- Footnotes (`[^1]`) and math (`$x$`) are written as Markdown, but Glade's editor shows them as plain text.
+- Footnotes (`[^1]`) are written as Markdown, but Glade's editor shows them as plain text.
 - Images set side by side only by a stylesheet, under a name that doesn't say so, may come out under each other.
 - Footnote marks in a gallery's captions are left out.
 - A page saved later is not linked from ones saved before.

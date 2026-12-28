@@ -55,10 +55,12 @@ export default defineConfig(async () => ({
           // Only loads when a web page is saved.
           if (/\/(defuddle|temml|mathml-to-latex)\//.test(id)) return "web-page";
           if (/\/(sigma|graphology[^/]*)\//.test(id)) return "graph";
+          // Loads with the first formula; Mermaid shares it.
+          if (/\/katex\//.test(id)) return "math";
           if (/lowlight|highlight\.js/.test(id)) return "syntax";
           if (/codemirror|@lezer|@uiw\//.test(id)) return "codemirror";
           if (/prosemirror|@tiptap|tiptap-markdown|markdown-it/.test(id)) return "editor-core";
-          if (/mermaid|cytoscape|katex|d3|dagre|elkjs|langium|chevrotain/.test(id)) return "diagrams";
+          if (/mermaid|cytoscape|d3|dagre|elkjs|langium|chevrotain/.test(id)) return "diagrams";
           // Everything else (React, Radix, zustand…) goes in one shared chunk.
           // Left unassigned, Rollup would place shared modules inside whichever
           // heavy chunk uses them first, pulling that chunk into startup.

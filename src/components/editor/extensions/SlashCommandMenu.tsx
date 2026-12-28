@@ -22,6 +22,7 @@ import {
 	Table,
 	Type,
 	GitBranch,
+	Sigma,
 	Sparkles,
 	Image as ImageIcon,
 } from "lucide-react";
@@ -76,6 +77,7 @@ const iconMap: Record<string, React.ReactNode> = {
 	Minus: <Minus className="h-4 w-4" />,
 	Link2: <Link2 className="h-4 w-4" />,
 	GitBranch: <GitBranch className="h-4 w-4" />,
+	Sigma: <Sigma className="h-4 w-4" />,
 	Image: <ImageIcon className="h-4 w-4" />,
 };
 

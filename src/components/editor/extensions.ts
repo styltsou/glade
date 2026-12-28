@@ -16,6 +16,7 @@ import { TableRow } from "@tiptap/extension-table-row";
 import { TableCell } from "@tiptap/extension-table-cell";
 import { TableHeader } from "@tiptap/extension-table-header";
 import { MermaidBlock } from "./extensions/MermaidBlock";
+import { MathSupport } from "./extensions/Math";
 import { LinkBehavior } from "./extensions/LinkBehavior";
 import { PaneNote } from "./extensions/PaneNote";
 import { NoteTableView } from "./tables/tableView";
@@ -48,6 +49,8 @@ export const extensions = [
     codeBlock: false,
     // Configured below. StarterKit's copy would also window.open() every clicked link.
     link: false,
+    // MathSupport's copy, which leaves formulas unescaped.
+    text: false,
   }),
   CustomCodeBlock.configure({
     lowlight,
@@ -110,5 +113,6 @@ export const extensions = [
   }),
   SlashCommands,
   MermaidBlock,
+  MathSupport,
   HorizontalRule,
 ];
