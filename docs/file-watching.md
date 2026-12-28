@@ -33,7 +33,7 @@ Some cases are not followed:
 - **Glade's own moves:** Glade records them, so they aren't reported back.
 - **Ignored places:** moves into or out of ignored places are treated as a deletion or a new file.
 - **Other files:** only Markdown files and folders are followed.
-- **Links:** links inside other notes aren't rewritten after an outside rename. That is left to whichever tool made it.
+- **Links:** links inside other notes aren't rewritten after an outside rename. That is left to whichever tool made it; [`glade mv`](./command-line.md) does it.
 - **Single-file windows:** renames are followed in folder windows only, not in a window showing one file.
 
 ## App writes and filesystem rules

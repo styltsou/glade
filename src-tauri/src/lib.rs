@@ -1,4 +1,5 @@
 mod app_icon;
+mod cli;
 mod commands;
 mod assistant;
 #[cfg(test)]
@@ -45,6 +46,9 @@ use commands::{
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Some(status) = cli::run() {
+        std::process::exit(status);
+    }
     tauri::Builder::default()
         .manage(workspace::Workspaces::default())
         .manage(watch::Watchers::default())

@@ -10,6 +10,10 @@
 - Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it.
 - Open a different folder or file in the current window. Open Recent now uses the same layout as the command palette.
 
+### Use Glade from the terminal
+
+- `glade mv` moves or renames notes, folders, and images, and updates the links to and from them. `glade backlinks` lists the notes that link to a file, and `glade check` lists broken links. They run without opening a window.
+
 ### Save web pages
 
 - Paste a web address into an empty note and Glade offers to turn the note into that page. The link shows the page’s title, and a small card below it asks, then shows the progress. “Keep link” leaves just the link. “Save web page as a note” in the command palette starts one too. The article becomes Markdown, with its table of contents but without the site’s menus and ads, and its images are saved with it. Galleries become image grids, with their captions below. The page’s address, author, and date are kept as properties.
@@ -33,6 +37,7 @@
 - Dialogs, the command palette, and the image preview no longer cover the title bar. You can still move, minimize, maximize, or close the window while one is open.
 - The floating sidebar stays open while the pointer travels from the toggle to it, instead of closing in the gap.
 - Nested bullet markers vary with indentation depth. Tag lists show how many tags are hidden when space runs out.
+- Backlinks and link updates are much faster in large folders with many wiki links.
 - Undo stays within the note you are in. It could bring back the note shown before it, or empty a note you had just opened, and save that.
 - Editing a title keeps accent marks visible, and saving a note keeps the editor in place.
 - PDFs open with a single loading state and open faster, especially the second time and when you switch back to one. Switching back to a PDF tab returns to the page and zoom you left. A loose PDF no longer reloads every time its window regains focus.

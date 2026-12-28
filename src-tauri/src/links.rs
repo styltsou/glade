@@ -4,6 +4,8 @@
 //! support root-relative paths and unique note names within the workspace.
 
 use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -114,7 +116,8 @@ pub fn resolve_link(root: &Path, base_dir: &Path, href: &str) -> Option<PathBuf>
 /// Share one lazy workspace scan across a batch of wiki name lookups.
 pub struct LinkResolver<'a> {
     root: &'a Path,
-    files: OnceCell<Vec<PathBuf>>,
+    /// The notes by file name, so that a link doesn't have to be compared with all of them.
+    files: OnceCell<HashMap<OsString, Vec<PathBuf>>>,
 }
 
 impl<'a> LinkResolver<'a> {
@@ -150,9 +153,21 @@ impl<'a> LinkResolver<'a> {
             if explicit { break; }
         }
         if !explicit {
-            let files = self.files.get_or_init(|| vault::scan_root(root).map(|scan| scan.files).unwrap_or_default());
-            let mut matches = files.iter().filter_map(|rel| {
-                let current = root.join(rel);
+            let files = self.files.get_or_init(|| {
+                let mut files: HashMap<OsString, Vec<PathBuf>> = HashMap::new();
+                for rel in vault::scan_root(root).map(|scan| scan.files).unwrap_or_default() {
+                    if let Some(name) = rel.file_name() { files.entry(name.to_os_string()).or_default().push(root.join(&rel)); }
+                }
+                files
+            });
+            // A note that was renamed is listed under its new name.
+            let renamed = moved.filter(|(old, new)| old.file_name() != new.file_name()).and_then(|(_, new)| files.get(new.file_name()?));
+            let named = names.iter().filter_map(|name| files.get(Path::new(name).file_name()?));
+            let mut candidates: Vec<&PathBuf> = named.chain(renamed).flatten().collect();
+            candidates.sort();
+            candidates.dedup();
+            let mut matches = candidates.into_iter().filter_map(|current| {
+                let current = current.clone();
                 let original = moved.and_then(|(old, new)| relocate(&current, new, old)).unwrap_or(current);
                 names.iter().any(|name| original.ends_with(name)).then_some(original)
             });
@@ -612,6 +627,30 @@ mod tests {
         assert_eq!(inbound_counts_after_move(root, &old, &new).unwrap(), (1, 1));
         apply_inbound(root, &old, &new).unwrap();
         assert_eq!(fs::read_to_string(root.join("Top.md")).unwrap(), "[[new/a|A]]");
+    }
+
+    #[test]
+    fn links_by_name_alone_follow_a_moved_note_and_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("from/deep")).unwrap();
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("from/deep/Unique.md"), "").unwrap();
+        fs::write(root.join("notes/a.md"), "[[Unique]] [[deep/Unique|u]]").unwrap();
+        for (old, new, expected) in [
+            ("from", "to", "[[../to/deep/Unique]] [[../to/deep/Unique|u]]"),
+            ("to/deep/Unique.md", "to/deep/Other.md", "[[../to/deep/Other]] [[../to/deep/Other|u]]"),
+        ] {
+            let (old, new) = (root.join(old), root.join(new));
+            fs::rename(&old, &new).unwrap();
+            apply_inbound(root, &old, &new).unwrap();
+            assert_eq!(fs::read_to_string(root.join("notes/a.md")).unwrap(), expected);
+        }
+        // Renamed at once, with links that still go by the name alone.
+        fs::write(root.join("notes/a.md"), "[[Other]]").unwrap();
+        fs::rename(root.join("to/deep/Other.md"), root.join("Last.md")).unwrap();
+        apply_inbound(root, &root.join("to/deep/Other.md"), &root.join("Last.md")).unwrap();
+        assert_eq!(fs::read_to_string(root.join("notes/a.md")).unwrap(), "[[../Last]]");
     }
 
     #[test]

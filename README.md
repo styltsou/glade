@@ -105,6 +105,18 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 | `Alt + W` | Search: whole-word toggle |
 | `Alt + R` | Search: regex toggle |
 
+## Command Line
+
+`glade notes/` opens a folder, note or PDF. These run in the terminal, without opening a window:
+
+| Command | What it does |
+|---|---|
+| `glade mv old.md new.md` | Moves or renames notes, folders or images, and updates the links to and from them |
+| `glade backlinks note.md` | Lists the notes that link to a file |
+| `glade check` | Lists broken links in the current folder |
+
+See [Command line](docs/command-line.md) for the details.
+
 ## How It Works (Architecture)
 
 Glade leverages the power of **Tauri v2** to combine a performant Rust backend with a flexible React frontend.
