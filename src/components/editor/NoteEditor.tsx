@@ -487,7 +487,8 @@ export function NoteEditor({
 		<div
 			ref={scrollRef as React.RefObject<HTMLDivElement>}
 			onScroll={onScroll}
-			className="flex-1 overflow-auto px-16 @[46rem]/pane:px-24 py-8 note-scroll"
+			// A board takes the width: its columns scroll to the pane's edges.
+			className={cn("flex-1 overflow-auto py-8 note-scroll", board ? "px-8" : "px-16 @[46rem]/pane:px-24")}
 		>
 			<div className={board ? "flex min-h-full flex-col" : "max-w-215 mx-auto"}>
 				{editor && scroller && (
@@ -679,7 +680,7 @@ export function NoteEditor({
 					</div>
 				)}
 
-				<div className="mb-8">
+				<div className={board ? "mb-5" : "mb-8"}>
 					<TagInput />
 					<PropertiesPanel />
 				</div>
@@ -694,7 +695,7 @@ export function NoteEditor({
 
 				{board && (
 					// Its own box, so columns can scroll inside the height the pane has left.
-					<div className="relative min-h-88 flex-1">
+					<div className="relative -mx-8 -mb-8 min-h-88 flex-1">
 						<div className="absolute inset-0">{board}</div>
 					</div>
 				)}

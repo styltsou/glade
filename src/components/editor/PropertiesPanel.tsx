@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { isBoardNote } from "@/lib/board";
 import { ChevronRight, List, Plus, Type, X } from "lucide-react";
 import MarkdownIt from "markdown-it";
 import { useStore } from "@/store";
@@ -344,6 +345,12 @@ export function PropertiesPanel() {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => setAdding(false), [notePath]);
+
+  // A board starts with them folded away, leaving the height to its columns.
+  const board = !!paneNote && isBoardNote(paneNote);
+  useLayoutEffect(() => {
+    if (board && notePath && useStore.getState().propertiesCollapsed[notePath] === undefined) toggle(notePath);
+  }, [board, notePath, toggle]);
 
   // "Add property" from the command palette opens the section with a fresh row.
   useEffect(() => {

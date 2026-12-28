@@ -3,7 +3,8 @@ import { AI_ENABLED } from "@/lib/features";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HIDDEN, SHOWN, SWAP } from "@/components/ui/icon-swap";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { FileText, FileType, Folder, Network, Pin, PinOff, Plus, X } from "lucide-react";
+import { FileIcon } from "@/components/FileIcon";
+import { Folder, Network, Pin, PinOff, Plus, X } from "lucide-react";
 import { useStore } from "@/store";
 import { baseName } from "@/lib/paths";
 import { useNoteLabel } from "@/lib/noteLabel";
@@ -233,7 +234,7 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
         const from = indexOf();
         if (from >= 0 && next.index !== from) store().reorderTabs(index, from, next.index);
       } else {
-        dragGhost.set({ label, folder: !tab.path, graph: tab.graph, x: ev.clientX, y: ev.clientY });
+        dragGhost.set({ label, path: tab.path, folder: !tab.path, graph: tab.graph, x: ev.clientX, y: ev.clientY });
       }
       const shown = live ? null : next;
       if (!sameDrop(shown, target)) store().setTabDropTarget(shown);
@@ -284,7 +285,7 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
                 // When the close button shows, it takes the icon's place on a tiny tab.
                 const iconClass = cn("size-3.5 shrink-0 opacity-60", active ? "@max-[60px]/tab:hidden" : "@max-[60px]/tab:group-hover:hidden");
                 if (tab.graph) return <Network className={iconClass} />;
-                return !tab.path ? <Folder className={iconClass} /> : isPdfPath(tab.path) ? <FileType className={iconClass} /> : <FileText className={iconClass} />;
+                return !tab.path ? <Folder className={iconClass} /> : <FileIcon path={tab.path} className={iconClass} />;
               })()}<span className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left @max-[60px]/tab:hidden",
                 // Like Chrome, a long name is clipped and fades out at the end
                 // (no ellipsis). On a narrow tab the close button sits over the

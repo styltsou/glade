@@ -1,6 +1,7 @@
 import { useStore } from "@/store";
+import { FileIcon } from "@/components/FileIcon";
 import { useState, useRef, useCallback, useEffect } from "react";
-import { FolderPlus, Plus as PlusIcon, FileText, FolderOpen } from "lucide-react";
+import { FolderPlus, Plus as PlusIcon, FolderOpen } from "lucide-react";
 import { sortEntries, filterByTags } from "./file-tree-helpers";
 import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -55,7 +56,7 @@ function FileTreeSkeleton() {
   );
 }
 
-function DragGhost({ label, type, pos }: { label: string; type: string; pos: { x: number; y: number } | null }) {
+function DragGhost({ label, path, type, pos }: { label: string; path: string; type: string; pos: { x: number; y: number } | null }) {
   if (!pos) return null;
   return (
     <div
@@ -81,7 +82,7 @@ function DragGhost({ label, type, pos }: { label: string; type: string; pos: { x
         whiteSpace: "nowrap",
       }}
     >
-      {type === "folder" ? <FolderOpen className="h-3.5 w-3.5 shrink-0" /> : <FileText className="h-3.5 w-3.5 shrink-0" />}
+      {type === "folder" ? <FolderOpen className="h-3.5 w-3.5 shrink-0" /> : <FileIcon path={path} className="h-3.5 w-3.5 shrink-0" />}
       <span className="truncate">{label}</span>
     </div>
   );
@@ -376,6 +377,7 @@ export function FileTree() {
 
       <DragGhost
         label={dragState?.name ?? ""}
+        path={dragState?.id ?? ""}
         type={dragState?.type ?? "note"}
         pos={ghostPos}
       />

@@ -41,6 +41,8 @@ interface CardAt extends BoardCard {
   marker: string;
   /** What further lines are indented with. */
   unit: string;
+  /** Lines above the text: a card can start on the line after its bullet. */
+  skip: number;
 }
 
 export interface ColumnAt extends BoardColumn {
@@ -66,15 +68,15 @@ export type ParseResult = { ok: true; board: Board } | { ok: false; reason: stri
 export type BoardAction =
   | { type: "addCard"; column: number; text: string }
   | { type: "editCard"; column: number; card: number; text: string }
-  | { type: "checkCard"; column: number; card: number; checked: boolean }
+  /** Tick or untick the checklist item on this line of the card's text. */
+  | { type: "toggleTask"; column: number; card: number; line: number }
   | { type: "deleteCard"; column: number; card: number }
   /** `toCard` is its place in the target column once it has left where it was. */
   | { type: "moveCard"; column: number; card: number; toColumn: number; toCard: number }
   | { type: "addColumn"; name: string }
   | { type: "renameColumn"; column: number; name: string }
   | { type: "moveColumn"; column: number; to: number }
-  | { type: "deleteColumn"; column: number }
-  | { type: "setDone"; column: number; done: boolean };
+  | { type: "deleteColumn"; column: number };
 
 export type ActionResult = { ok: true; body: string } | { ok: false; reason: string };
 
@@ -95,6 +97,11 @@ export function normalizeText(text: string): string {
   return lines.join("\n");
 }
 
+/** A checklist item in a card's text: what is before the character in its box, and that character. */
+const TASK = /^([\s>]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([ xX])(?=\](?:\s|$))/;
+
+const toggled = (line: string) => line.replace(TASK, (_, before: string, box: string) => before + (box === " " ? "x" : " "));
+
 const normalizeName = (name: string) => name.trim().replace(/\s*[\r\n]+\s*/g, " ");
 
 function readCard(lines: string[], start: number, end: number): CardAt {
@@ -114,9 +121,11 @@ function readCard(lines: string[], start: number, end: number): CardAt {
   const dedented = more.map((line) =>
     tabs && line.startsWith("\t") ? line.slice(1) : line.slice(Math.min(/^ */.exec(line)![0].length, depth)),
   );
+  const whole = [rest, ...dedented];
 
   return {
-    text: normalizeText([rest, ...dedented].join("\n")),
+    text: normalizeText(whole.join("\n")),
+    skip: Math.max(whole.findIndex((line) => line.trim()), 0),
     check: box ? box[1] : null,
     blockId: id ? id[1] : null,
     start,
@@ -255,10 +264,13 @@ function intend(current: Model, action: BoardAction): Model | null {
       card!.text = text;
       break;
     }
-    case "checkCard":
-      if (isChecked(card!) === action.checked) return null;
-      card!.check = action.checked ? "x" : " ";
+    case "toggleTask": {
+      const lines = card!.text.split("\n");
+      if (!TASK.test(lines[action.line] ?? "")) return null;
+      lines[action.line] = toggled(lines[action.line]);
+      card!.text = lines.join("\n");
       break;
+    }
     case "deleteCard":
       column!.cards.splice(action.card, 1);
       break;
@@ -289,10 +301,6 @@ function intend(current: Model, action: BoardAction): Model | null {
       break;
     case "deleteColumn":
       next.columns.splice(action.column, 1);
-      break;
-    case "setDone":
-      if (column!.done === action.done) return null;
-      column!.done = action.done;
       break;
   }
   return next;
@@ -382,8 +390,15 @@ function edit(board: Board, action: BoardAction, next: Model, body: string, eol:
     }
     case "editCard":
       return replace(card!.start, card!.end, ...writeCard(card!, next.columns[action.column].cards[action.card]));
-    case "checkCard":
-      return replace(card!.start, card!.start + 1, setCheck(content(lines[card!.start]), action.checked ? "x" : " "));
+    case "toggleTask": {
+      // That one character, so the card's indentation and spacing stay as they are.
+      const at = card!.start + card!.skip + action.line;
+      const whole = content(lines[at]);
+      // On the first line the item follows the card's own bullet and box.
+      const from = at === card!.start ? whole.indexOf(card!.text.split("\n")[0]) : 0;
+      lines[at] = whole.slice(0, from) + toggled(whole.slice(from)) + lines[at].slice(whole.length);
+      return lines;
+    }
     case "deleteCard":
       return removeCard(board, column!, action.card);
     case "moveCard": {
@@ -423,23 +438,6 @@ function edit(board: Board, action: BoardAction, next: Model, body: string, eol:
         return [...text.map((line) => (line.endsWith("\n") ? line : line + eol)), ...gap];
       });
       return [...lines.slice(0, board.columns[0].start), ...sections, ...lines.slice(board.tail)];
-    }
-    case "setDone": {
-      if (column!.doneLine !== null) {
-        const at = column!.doneLine;
-        lines.splice(at, 1);
-        if (blank(lines[at - 1]) && blank(lines[at])) lines.splice(at, 1);
-        return lines;
-      }
-      let at = column!.headingEnd;
-      const added = [`**Complete**${eol}`];
-      if (blank(lines[at])) at++;
-      else added.unshift(eol);
-      // Not run into the next heading or divider.
-      if (lines[at] !== undefined && /^(#|\*\*\*|---|___|%%)/.test(content(lines[at]))) added.push(eol);
-      if (at > 0 && !lines[at - 1].endsWith("\n")) lines[at - 1] += eol;
-      lines.splice(at, 0, ...added);
-      return lines;
     }
   }
 }

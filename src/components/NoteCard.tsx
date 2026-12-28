@@ -2,6 +2,7 @@ import { isPdfPath } from "@/lib/paths";
 import { useState, useCallback, useLayoutEffect, useRef } from "react";
 import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, FilePen as FilePenIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
 import { useStore } from "@/store";
+import { FileIcon } from "@/components/FileIcon";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -127,6 +128,7 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
             {showPin && card.pinned && (
               <DrawingPinFilledIcon className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary rotate-45" />
             )}
+            <FileIcon path={card.path} plain={false} className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground" />
             <span className="text-sm font-semibold text-foreground leading-snug line-clamp-2 pr-2">
               {label}
             </span>

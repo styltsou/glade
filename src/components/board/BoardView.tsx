@@ -5,6 +5,7 @@ import {
   closestCorners,
   DndContext,
   DragOverlay,
+  defaultDropAnimationSideEffects,
   KeyboardSensor,
   PointerSensor,
   pointerWithin,
@@ -24,24 +25,38 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { MoreHorizontal, Plus, X } from "lucide-react";
+import { ArrowRight, ListTodo, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuPortal,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { applyBoardAction, isChecked, normalizeText, parseBoard, type BoardCard, type ColumnAt } from "@/lib/board";
+import { applyBoardAction, normalizeText, parseBoard, type BoardCard, type ColumnAt } from "@/lib/board";
 import { isEditableTarget, isMac } from "@/lib/keybindings";
 import { cn } from "@/lib/utils";
+import { CardInput } from "./CardInput";
 import { CardText } from "./CardText";
+import { dropEmptyItems } from "./checklist";
+import { identify, type Identified } from "./ids";
 import { keyboardStep } from "./keyboardMove";
+import { CARD, COLUMN, LIFTED } from "./styles";
 import { useBoardEdits } from "./useBoardEdits";
 
 interface BoardViewProps {
@@ -65,10 +80,6 @@ interface CardEdit {
   recorded: boolean;
 }
 
-const cardId = (column: number, card: number) => `k:${column}:${card}`;
-const columnId = (column: number) => `c:${column}`;
-const indexes = (id: string) => id.split(":").slice(1).map(Number);
-
 /** While a column is dragged only columns are targets; a card goes where the pointer is. */
 const pointerCollisions: CollisionDetection = (args) => {
   const isColumn = (id: unknown) => String(id).startsWith("c:");
@@ -83,9 +94,13 @@ const pointerCollisions: CollisionDetection = (args) => {
 
 export function BoardView({ body, notePath, onChange, focused }: BoardViewProps) {
   const { latest, revision, act, write, remember, forget, undo, redo } = useBoardEdits(body, onChange);
-  const columns = useMemo(() => {
+  const known = useRef<Identified | null>(null);
+  const count = useRef(0);
+  const { columns, ids } = useMemo(() => {
     const parsed = parseBoard(body);
-    return parsed.ok ? parsed.board.columns : [];
+    // Reading the same board again names it the same, so writing the ref here is safe.
+    known.current = identify(known.current, parsed.ok ? parsed.board.columns : [], () => count.current++);
+    return known.current;
   }, [body]);
 
   const [editing, setEditingState] = useState<CardEdit | null>(null);
@@ -95,6 +110,8 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     setEditingState(next);
   };
   const [drag, setDrag] = useState<{ id: string; layout: string[][] } | null>(null);
+  const [carriedByKeys, setCarriedByKeys] = useState(false);
+  const reduceMotion = useReducedMotion();
   // Set by the arrow keys, which say where they are going; a pointer has no such thing.
   const keyTarget = useRef<string | null>(null);
   /** What to focus once a keyboard drag has ended. Ids are places, so not always where it began. */
@@ -111,18 +128,24 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     setDrag(null);
   }, [revision]);
 
-  const arrangement = columns.map((column, i) => column.cards.map((_, j) => cardId(i, j)));
+  const arrangement = ids.cards;
   const layout = drag?.layout ?? arrangement;
+  /** Where a card is in the file: its column and its place there. */
+  const positions = useMemo(
+    () => new Map(ids.cards.flatMap((column, i) => column.map((id, j) => [id, [i, j]] as const))),
+    [ids],
+  );
   const cardOf = (id: string): BoardCard | undefined => {
-    const [column, card] = indexes(id);
-    return columns[column]?.cards[card];
+    const at = positions.get(id);
+    return at && columns[at[0]]?.cards[at[1]];
   };
 
   const newCard = (column: number): CardEdit => ({ column, card: null, isNew: true, draft: "", before: latest.current, recorded: false });
 
-  const startEdit = (column: number, card: number) => {
+  /** With `add`, the card is opened with that after its text, to be written on. */
+  const startEdit = (column: number, card: number, add = "") => {
     const at = columns[column]?.cards[card];
-    if (at) setEditing({ column, card, isNew: false, draft: at.text, before: latest.current, recorded: false });
+    if (at) setEditing({ column, card, isNew: false, draft: at.text + add, before: latest.current, recorded: false });
   };
 
   /** Put what is typed into the board, leaving what can't be written for when it is finished. */
@@ -162,7 +185,7 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     const edit = editingRef.current;
     if (!edit) return;
     setEditing(null);
-    const text = normalizeText(edit.draft);
+    const text = normalizeText(dropEmptyItems(edit.draft));
     if (!text) {
       // An empty card is not written, and an emptied one is left as it was.
       if (edit.recorded) {
@@ -228,6 +251,27 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     return { x: step.x, y: step.y };
   };
 
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const deleteCard = (column: number, card: number) => {
+    act({ type: "deleteCard", column, card });
+    const deleted = latest.current;
+    toast("Card deleted", {
+      id: "board-card-deleted",
+      // Long enough to read and reach.
+      duration: 8000,
+      // Only while the delete is still the last change to this board.
+      action: { label: "Undo", onClick: () => { if (mounted.current && latest.current === deleted) undo(); } },
+    });
+  };
+
+  const moveTo = (column: number, card: number, toColumn: number) =>
+    act({ type: "moveCard", column, card, toColumn, toCard: columns[toColumn].cards.length });
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -238,7 +282,7 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
   );
 
   const columnOf = (cards: string[][], id: string) =>
-    id.startsWith("c:") ? indexes(id)[0] : cards.findIndex((column) => column.includes(id));
+    id.startsWith("c:") ? ids.columns.indexOf(id) : cards.findIndex((column) => column.includes(id));
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
     const id = String(active.id);
@@ -267,9 +311,7 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     if (!current || !over) return;
     if (id.startsWith("c:")) {
       const to = columnOf(current.layout, String(over.id));
-      if (to < 0) return;
-      if (byKeys) refocus.current = columnId(to);
-      act({ type: "moveColumn", column: indexes(id)[0], to });
+      if (to >= 0) act({ type: "moveColumn", column: ids.columns.indexOf(id), to });
       return;
     }
     const toColumn = columnOf(current.layout, id);
@@ -277,17 +319,18 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
     let cards = current.layout[toColumn];
     const target = cards.indexOf(String(over.id));
     if (target >= 0) cards = arrayMove(cards, cards.indexOf(id), target);
-    const [column, card] = indexes(id);
-    if (byKeys) refocus.current = cardId(toColumn, cards.indexOf(id));
+    const at = positions.get(id);
+    if (!at) return;
+    const [column, card] = at;
     act({ type: "moveCard", column, card, toColumn, toCard: cards.indexOf(id) });
   };
 
   const dragged = drag && !drag.id.startsWith("c:") ? cardOf(drag.id) : undefined;
-  const draggedColumn = drag?.id.startsWith("c:") ? columns[indexes(drag.id)[0]] : undefined;
+  const draggedColumn = drag?.id.startsWith("c:") ? columns[ids.columns.indexOf(drag.id)] : undefined;
 
   // Read out while dragging, in place of dnd-kit's messages, which would name ids.
   const named = (id: unknown) => String(id).startsWith("c:")
-    ? `column ${columns[indexes(String(id))[0]]?.name}`
+    ? `column ${columns[ids.columns.indexOf(String(id))]?.name}`
     : cardOf(String(id))?.text.split("\n")[0] ?? "card";
   const place = (id: unknown) => columns[columnOf(layout, String(id))]?.name;
   const announcements: Announcements = {
@@ -303,8 +346,9 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
       sensors={sensors}
       collisionDetection={collisions}
       accessibility={{ announcements, restoreFocus: false }}
-      onDragStart={({ active }) => {
+      onDragStart={({ active, activatorEvent }) => {
         keyTarget.current = null;
+        setCarriedByKeys(activatorEvent instanceof KeyboardEvent);
         setDrag({ id: String(active.id), layout: arrangement });
       }}
       onDragOver={onDragOver}
@@ -314,30 +358,32 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
         setDrag(null);
       }}
     >
-      <div ref={board} data-board className="flex h-full min-h-0 items-start gap-3 overflow-x-auto pb-3">
-        <SortableContext items={columns.map((_, i) => columnId(i))} strategy={horizontalListSortingStrategy}>
+      <div ref={board} data-board className="flex h-full min-h-0 scroll-px-8 items-start gap-3 overflow-x-auto px-8 pb-6 pt-0.5">
+        <SortableContext items={ids.columns} strategy={horizontalListSortingStrategy}>
           {columns.map((column, i) => (
             <Column
-              key={columnId(i)}
-              id={columnId(i)}
+              key={ids.columns[i]}
+              id={ids.columns[i]}
               column={column}
+              // Follows what is carried, before it is written.
+              count={layout[i]?.length ?? column.cards.length}
+              receiving={!!dragged && !!layout[i]?.includes(drag!.id)}
               onRename={(name) => act({ type: "renameColumn", column: i, name })}
-              onDone={(done) => act({ type: "setDone", column: i, done })}
               onDelete={() => void deleteColumn(i)}
               onAdd={() => setEditing(newCard(i))}
               adding={editing?.isNew && editing.column === i ? (
-                <CardInput label="New card" value={editing.draft} onChange={typed} onFinish={finish} />
+                <CardInput label="New card" notePath={notePath} value={editing.draft} onChange={typed} onFinish={finish} />
               ) : null}
             >
               <SortableContext items={layout[i] ?? []} strategy={verticalListSortingStrategy}>
                 {(layout[i] ?? []).map((id) => {
                   const card = cardOf(id);
-                  const [from, index] = indexes(id);
                   if (!card) return null;
+                  const [from, index] = positions.get(id)!;
                   // A new card is written in the box at the bottom until it is finished.
                   if (editing?.isNew && editing.column === from && editing.card === index) return null;
                   return editing && !editing.isNew && editing.column === from && editing.card === index ? (
-                    <CardInput key={id} label="Card" value={editing.draft} onChange={typed} onFinish={() => finish()} />
+                    <CardInput key={id} label="Card" notePath={notePath} value={editing.draft} onChange={typed} onFinish={() => finish()} />
                   ) : (
                     <Card
                       key={id}
@@ -345,9 +391,12 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
                       card={card}
                       notePath={notePath}
                       dragging={!!drag}
+                      elsewhere={columns.flatMap((other, to) => (to === from ? [] : [{ to, name: other.name }]))}
                       onEdit={() => startEdit(from, index)}
-                      onCheck={(checked) => act({ type: "checkCard", column: from, card: index, checked })}
-                      onDelete={() => act({ type: "deleteCard", column: from, card: index })}
+                      onAddChecklist={() => startEdit(from, index, "\n- [ ] ")}
+                      onToggle={(line) => act({ type: "toggleTask", column: from, card: index, line })}
+                      onMove={(to) => moveTo(from, index, to)}
+                      onDelete={() => deleteCard(from, index)}
                     />
                   );
                 })}
@@ -358,18 +407,32 @@ export function BoardView({ body, notePath, onChange, focused }: BoardViewProps)
         <AddColumn onAdd={(name) => act({ type: "addColumn", name })} />
       </div>
       {createPortal(
-        // No drop animation: ids are places, and after a move this one is another card's.
-        <DragOverlay dropAnimation={null}>
+        <DragOverlay
+          // The card settles into its place. Not after keys, which should answer at once.
+          dropAnimation={carriedByKeys || reduceMotion ? null : {
+            duration: 180,
+            easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+            sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: "0" } } }),
+          }}
+        >
           {dragged && (
-            <div className="flex cursor-grabbing items-start gap-2 rounded-md border bg-background p-2 shadow-[var(--elev-pop)]">
-              <Checkbox checked={isChecked(dragged)} className="mt-0.5" />
+            <div className={cn(CARD, LIFTED, "border-input")}>
               <CardText text={dragged.text} notePath={notePath} />
             </div>
           )}
           {draggedColumn && (
-            <div className="cursor-grabbing rounded-lg border bg-muted p-3 text-sm font-semibold shadow-[var(--elev-pop)]">
-              {draggedColumn.name}
-              <span className="ml-2 font-normal text-muted-foreground tabular-nums">{draggedColumn.cards.length}</span>
+            <div className={cn(COLUMN, LIFTED, "overflow-hidden border pb-1.5")}>
+              <div className="flex h-10 shrink-0 items-center gap-2 px-3">
+                <span className="truncate text-[13px] font-semibold">{draggedColumn.name}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{draggedColumn.cards.length}</span>
+              </div>
+              <div className="flex flex-col gap-1.5 px-1.5">
+                {draggedColumn.cards.map((card, i) => (
+                  <div key={i} className={CARD}>
+                    <CardText text={card.text} notePath={notePath} />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </DragOverlay>,
@@ -389,13 +452,15 @@ function useSortableStyle(id: string) {
   return { ...sortable, style };
 }
 
-function Column({ id, column, children, adding, onRename, onDone, onDelete, onAdd }: {
+function Column({ id, column, count, receiving, children, adding, onRename, onDelete, onAdd }: {
   id: string;
   column: ColumnAt;
+  count: number;
+  /** A card is being carried over it. */
+  receiving: boolean;
   children: React.ReactNode;
   adding: React.ReactNode;
   onRename: (name: string) => void;
-  onDone: (done: boolean) => void;
   onDelete: () => void;
   onAdd: () => void;
 }) {
@@ -420,7 +485,12 @@ function Column({ id, column, children, adding, onRename, onDone, onDelete, onAd
       ref={setNodeRef}
       style={style}
       aria-label={column.name}
-      className={cn("flex max-h-full w-72 shrink-0 flex-col rounded-lg border bg-muted/40", isDragging && "opacity-40")}
+      className={cn(
+        COLUMN,
+        "group/column ring-1 ring-transparent transition-[box-shadow] duration-150 ease-out",
+        receiving && "ring-input",
+        isDragging && "opacity-40",
+      )}
     >
       <div
         ref={setActivatorNodeRef}
@@ -435,32 +505,34 @@ function Column({ id, column, children, adding, onRename, onDone, onDelete, onAd
             update(column.name);
           } else listeners?.onKeyDown?.(event);
         }}
-        className="flex shrink-0 cursor-grab items-center gap-2 rounded-t-lg py-2 pr-2 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex h-10 shrink-0 cursor-grab items-center gap-2 rounded-t-xl pr-1.5 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
-        {name === null ? (
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold" onClick={() => update(column.name)}>{column.name}</h2>
-        ) : (
-          <input
-            autoFocus
-            aria-label="Column name"
-            value={name}
-            onChange={(event) => update(event.target.value)}
-            onFocus={(event) => event.target.select()}
-            onBlur={commit}
-            onPointerDown={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
-              event.preventDefault();
-              event.stopPropagation();
-              commit();
-            }}
-            className="min-w-0 flex-1 rounded border bg-background px-1 text-sm font-semibold outline-none focus:border-primary"
-          />
-        )}
-        <span className="text-xs text-muted-foreground tabular-nums">{column.cards.length}</span>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {name === null ? (
+            <h2 className="truncate text-[13px] font-semibold" onClick={() => update(column.name)}>{column.name}</h2>
+          ) : (
+            <input
+              autoFocus
+              aria-label="Column name"
+              value={name}
+              onChange={(event) => update(event.target.value)}
+              onFocus={(event) => event.target.select()}
+              onBlur={commit}
+              onPointerDown={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+                event.preventDefault();
+                event.stopPropagation();
+                commit();
+              }}
+              className="min-w-0 flex-1 rounded border bg-background px-1 text-[13px] font-semibold outline-none focus:border-primary"
+            />
+          )}
+          <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+        </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`Options for ${column.name}`} className="size-6 text-muted-foreground" onPointerDown={(event) => event.stopPropagation()}>
+            <Button variant="ghost" size="icon-sm" aria-label={`Options for ${column.name}`} className="size-7 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/column:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100" onPointerDown={(event) => event.stopPropagation()}>
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -474,48 +546,68 @@ function Column({ id, column, children, adding, onRename, onDone, onDelete, onAd
             }}
           >
             <DropdownMenuItem onSelect={() => { renameNext.current = true; }}>Rename</DropdownMenuItem>
-            <DropdownMenuCheckboxItem checked={column.done} onCheckedChange={(checked) => onDone(checked === true)}>
-              Mark cards as done
-            </DropdownMenuCheckboxItem>
             <DropdownMenuItem variant="destructive" onSelect={onDelete}>Delete column</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto px-2 py-0.5">
+      <div className="flex min-h-0 flex-col gap-1.5 overflow-y-auto px-1.5 py-0.5">
         {children}
         {adding}
       </div>
-      <button
-        type="button"
-        onClick={onAdd}
-        // Keeps the card being written from closing under the click.
-        onMouseDown={(event) => event.preventDefault()}
-        className="m-1 flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <Plus className="size-4" />
-        Add card
-      </button>
+      {adding ? (
+        <div className="h-1.5 shrink-0" />
+      ) : (
+        <button
+          type="button"
+          onClick={onAdd}
+          // Keeps the card being written from closing under the click.
+          onMouseDown={(event) => event.preventDefault()}
+          className="m-1.5 mt-1 flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-[color,background-color,scale] duration-150 ease-out outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.98]"
+        >
+          <Plus className="size-4" />
+          Add card
+        </button>
+      )}
     </section>
   );
 }
 
-function Card({ id, card, notePath, dragging, onEdit, onCheck, onDelete }: {
+function Card({ id, card, notePath, dragging, elsewhere, onEdit, onAddChecklist, onToggle, onMove, onDelete }: {
   id: string;
   card: BoardCard;
   notePath: string;
   dragging: boolean;
+  /** The other columns, to send the card to. */
+  elsewhere: { to: number; name: string }[];
   onEdit: () => void;
-  onCheck: (checked: boolean) => void;
+  onAddChecklist: () => void;
+  onToggle: (line: number) => void;
+  onMove: (column: number) => void;
   onDelete: () => void;
 }) {
   const { setNodeRef, attributes, listeners, style, isDragging } = useSortableStyle(id);
-  const done = isChecked(card);
-  const keep = (event: { stopPropagation: () => void }) => event.stopPropagation();
+  const element = useRef<HTMLDivElement | null>(null);
+  // What to do once the menu has closed: a field opened under it would lose focus at once.
+  const editNext = useRef<(() => void) | null>(null);
+  // A menu opened from the keyboard gives focus back to the card.
+  const byKeys = useRef(false);
+
+  /** Opens the menu a right-click would, at a point or else under the card. */
+  const openMenu = (card: Element, x = 0, y = 0) => {
+    const box = card.getBoundingClientRect();
+    const at = x || y ? { clientX: x, clientY: y } : { clientX: box.left, clientY: box.bottom };
+    card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, ...at }));
+  };
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
     // Not a key meant for something inside the card, or for the card being carried.
     if (event.target !== event.currentTarget || dragging) return;
-    if (event.key === "Enter") {
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      // Not every webview turns these keys into a right-click.
+      event.preventDefault();
+      byKeys.current = true;
+      openMenu(event.currentTarget);
+    } else if (event.key === "Enter") {
       event.preventDefault();
       onEdit();
     } else if (event.key === "Delete" || event.key === "Backspace") {
@@ -525,82 +617,75 @@ function Card({ id, card, notePath, dragging, onEdit, onCheck, onDelete }: {
   };
 
   return (
-    <div
-      ref={setNodeRef}
-      data-drag-id={id}
-      style={style}
-      {...attributes}
-      {...listeners}
-      onKeyDown={onKeyDown}
-      onClick={onEdit}
-      className={cn(
-        "group/card relative flex shrink-0 cursor-pointer items-start gap-2 rounded-md border bg-background p-2 shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        isDragging && "opacity-40",
-      )}
-    >
-      <Checkbox
-        checked={done}
-        aria-label={done ? "Mark as not done" : "Mark as done"}
-        className="mt-0.5"
-        onPointerDown={keep}
-        onClick={keep}
-        onCheckedChange={(checked) => onCheck(checked === true)}
-      />
-      <div className={cn("min-w-0 flex-1", done && "text-muted-foreground")}>
-        <CardText text={card.text} notePath={notePath} />
-      </div>
-      <button
-        type="button"
-        aria-label="Delete card"
-        onPointerDown={keep}
-        onClick={(event) => {
-          keep(event);
-          onDelete();
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          ref={(node) => {
+            setNodeRef(node);
+            element.current = node;
+          }}
+          data-drag-id={id}
+          style={style}
+          {...attributes}
+          {...listeners}
+          aria-haspopup="menu"
+          onKeyDown={onKeyDown}
+          // A click made by assistive technology has no position.
+          onClick={(event) => openMenu(event.currentTarget, event.clientX, event.clientY)}
+          className={cn(
+            CARD,
+            "cursor-pointer outline-none transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-input hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99] data-[state=open]:border-ring",
+            // Where the carried card will land.
+            isDragging && "border-dashed border-input bg-foreground/[0.03] shadow-none *:invisible dark:bg-foreground/[0.03]",
+          )}
+        >
+          <div className="min-w-0 flex-1">
+            <CardText text={card.text} notePath={notePath} onToggle={onToggle} />
+          </div>
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        className="min-w-48"
+        onCloseAutoFocus={() => {
+          if (editNext.current) editNext.current();
+          else if (byKeys.current) element.current?.focus();
+          editNext.current = null;
+          byKeys.current = false;
         }}
-        className="absolute top-1 right-1 rounded bg-background p-0.5 text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 hover:text-foreground focus-visible:opacity-100"
       >
-        <X className="size-3.5" />
-      </button>
-    </div>
-  );
-}
-
-function CardInput({ label, value, onChange, onFinish }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  /** `again` asks for another new card, after Enter. */
-  onFinish: (again?: boolean) => void;
-}) {
-  const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    const field = input.current!;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, []);
-  useLayoutEffect(() => {
-    const field = input.current!;
-    field.style.height = "0";
-    field.style.height = `${field.scrollHeight + 2}px`;
-  }, [value]);
-
-  return (
-    <textarea
-      ref={input}
-      aria-label={label}
-      rows={1}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      onBlur={() => onFinish()}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onFinish(event.key === "Enter");
-      }}
-      className="w-full shrink-0 resize-none overflow-hidden rounded-md border border-primary bg-background p-2 text-sm leading-5 outline-none"
-    />
+        <ContextMenuItem onSelect={() => { editNext.current = onEdit; }}>
+          <Pencil />
+          Edit
+          <ContextMenuShortcut>Enter</ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => { editNext.current = onAddChecklist; }}>
+          <ListTodo />
+          Add checklist
+        </ContextMenuItem>
+        {elsewhere.length > 0 && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger className="gap-2">
+              <ArrowRight />
+              Move to
+            </ContextMenuSubTrigger>
+            {/* Portalled: the menu clips what overflows it. */}
+            <ContextMenuPortal>
+              <ContextMenuSubContent className="max-h-72 min-w-40 overflow-y-auto">
+                {elsewhere.map(({ to, name }) => (
+                  <ContextMenuItem key={to} onSelect={() => onMove(to)}>{name}</ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuPortal>
+          </ContextMenuSub>
+        )}
+        <ContextMenuSeparator />
+        <ContextMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 />
+          Delete
+          <ContextMenuShortcut>Del</ContextMenuShortcut>
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -619,7 +704,8 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
 
   if (name === null) {
     return (
-      <Button variant="ghost" className="shrink-0 justify-start text-muted-foreground" onClick={() => update("")}>
+      // As wide as a column: it stands where the next one goes.
+      <Button variant="ghost" className="h-10 w-68 shrink-0 rounded-xl border border-dashed border-input text-[13px] font-normal text-muted-foreground" onClick={() => update("")}>
         <Plus className="size-4" />
         Add column
       </Button>
@@ -640,7 +726,7 @@ function AddColumn({ onAdd }: { onAdd: (name: string) => void }) {
         if (event.key === "Escape") update(null);
         else commit();
       }}
-      className="w-72 shrink-0 rounded-lg border border-primary bg-background px-3 py-2 text-sm font-semibold outline-none"
+      className="h-10 w-68 shrink-0 rounded-xl border border-primary bg-background px-3 text-[13px] font-semibold outline-none"
     />
   );
 }

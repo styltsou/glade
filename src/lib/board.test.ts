@@ -92,9 +92,15 @@ describe.each([
     return body.replace(/\r\n/g, "\n");
   };
 
-  it("changes one line to check a card", () => {
-    const next = run(source, { type: "checkCard", column: 0, card: 0, checked: true });
-    expect(unix(next)).toBe(SAVED.replace("- [ ] Image captions", "- [x] Image captions"));
+  it("changes one character to tick a checklist item, wherever it is in the card", () => {
+    const board = ["## A", "", "- [ ] Release", "      - [ ] write   ", "    - [x] tag ^id1", "- - [ ] first line", "- [ ]", "    - [ ] below an empty bullet", ""].join(eol);
+    const ticked = run(board, { type: "toggleTask", column: 0, card: 0, line: 1 });
+    expect(ticked).toBe(board.replace("- [ ] write", "- [x] write"));
+    expect(run(ticked, { type: "toggleTask", column: 0, card: 0, line: 1 })).toBe(board);
+    expect(run(board, { type: "toggleTask", column: 0, card: 1, line: 0 })).toBe(board.replace("- - [ ] first", "- - [x] first"));
+    expect(run(board, { type: "toggleTask", column: 0, card: 2, line: 0 })).toBe(board.replace("- [ ] below", "- [x] below"));
+    // Not a checklist line.
+    expect(run(board, { type: "toggleTask", column: 0, card: 0, line: 0 })).toBe(board);
   });
 
   it("changes only a card's lines to edit it, keeping its block id", () => {
@@ -123,7 +129,6 @@ describe.each([
       { type: "moveColumn", column: 3, to: 0 },
       { type: "renameColumn", column: 0, name: "Icebox" },
       { type: "deleteCard", column: 1, card: 0 },
-      { type: "setDone", column: 2, done: true },
       { type: "deleteColumn", column: 3 },
     );
     expect(unix(next).trimEnd().endsWith(tail)).toBe(true);
@@ -160,17 +165,8 @@ describe("adding and removing", () => {
     expect(next).toContain("## B\n\n- [ ] a\n- [ ] b\n");
   });
 
-  it("gives a card without a checkbox one when it is checked or done", () => {
-    expect(run("## A\n\n- a\n", { type: "checkCard", column: 0, card: 0, checked: true })).toBe("## A\n\n- [x] a\n");
+  it("gives a card without a checkbox one when it joins a done column", () => {
     expect(shape(run("## A\n\n- a\n\n## B\n\n**Complete**\n", { type: "moveCard", column: 0, card: 0, toColumn: 1, toCard: 0 }))[1]).toEqual(["B", "x a"]);
-  });
-
-  it("marks a column as done and back to the same file", () => {
-    for (const body of ["## A\n\n- [ ] a\n\n## B\n", "## A\n\n## B\n"]) {
-      const marked = run(body, { type: "setDone", column: 0, done: true });
-      expect(read(marked).columns[0].done).toBe(true);
-      expect(run(marked, { type: "setDone", column: 0, done: false })).toBe(body);
-    }
   });
 
   it("writes text that looks like Markdown inside its card", () => {

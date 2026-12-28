@@ -93,10 +93,10 @@ Boards follow the same rule as notes: only what changed is written, and the rest
 
 | Action | Change to the file |
 |---|---|
-| Move a card | Its lines are cut and pasted at the new place. If the target list uses another bullet or indent, the card's first line takes it, because a different bullet would start a second list. |
+| Move a card | Its lines are cut and pasted at the new place. Into or out of a column with a done marker, its checkbox follows the marker. If the target list uses another bullet or indent, the card's first line takes it, because a different bullet would start a second list. |
 | Add a card | `- [ ] text`, with further lines indented by four spaces, as the plugin does. |
 | Edit a card | Only that card's lines. Its checkbox and any trailing `^block-id` are kept. |
-| Check a card | One character: `[ ]` or `[x]`. A card without a checkbox gets one. |
+| Tick a checklist item in a card | One character: `[ ]` or `[x]`. |
 | Delete a card | Its lines are removed. |
 | Add a column | A `##` heading after the last column, before the archive and settings. |
 | Rename a column | Its heading line. |
@@ -127,31 +127,44 @@ If the note already has a title, the title becomes the file name and its H1 is r
 
 ## The board view
 
-- The board replaces the text area, below the usual title, tags and properties. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit.
+- The board replaces the text area, below the usual title, tags and properties. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit. **Add column** is a dashed slot of the same width after the last one.
+- Properties start collapsed on a board, because the one every board has is plumbing. Opening them is remembered as for any note.
 - **Toggle raw markdown** switches between the board and its Markdown source. The rich text editor isn't offered for a board.
 - When the file can't be shown as a board, it opens in the normal editor with a short notice above it, for example: "Shown as a note: there is text between columns on line 14."
 - Reading mode doesn't apply, so its toggle is hidden.
 
 **Cards**
 - Show rendered Markdown: links, wiki links, inline formatting, nested lists. `<br>` is a line break, as in the plugin. Links open the way they do in notes.
-- Click a card to edit its Markdown in place. Enter finishes, Shift+Enter adds a line. Escape or clicking away also keeps the text, as in the title field.
+- A card shows its text alone, with no done state: the column says where it stands. The file still stores every card with a checkbox, as Obsidian expects, and a card ticked there looks like any other in Glade.
+- A task list inside a card shows checkboxes; clicking one ticks it in the file. A ticked item is muted.
+- Images are shown at the card's width, found as in notes, and open in the lightbox when clicked.
+- Click or right-click a card for its menu: **Edit**, **Add checklist**, **Move to** another column (at its end), and **Delete**.
+- Editing changes the Markdown in place. Enter finishes, Shift+Enter adds a line. Escape or clicking away also keeps the text, as in the title field.
+- On a checklist line, Shift+Enter starts the next item, and on an empty one ends the list. Empty items left at the end of a card are not kept.
+- Typing `[[` offers notes, and picking one writes a link to it. Pasting an image, or dropping one from the file manager, saves it as notes do and writes its link.
+- Deleting shows a notice with **Undo** for eight seconds. The button does nothing once the board has changed again; `Cmd/Ctrl+Z` still works.
 - **Add card** at the bottom of each column stays open after Enter, for adding several in a row. An empty card is not written.
-- Dragging a card into a column with a done marker checks it, and dragging it out unchecks it, as in the plugin.
+- Dragging a card into a column with a done marker ticks its checkbox in the file, and dragging it out unticks it, as in the plugin. Nothing on the card changes.
 
 **Columns**
-- Rename by clicking the name, drag by the header to reorder, delete from a menu. Deleting a column that has cards asks first.
-- The menu has **Mark cards as done**, which adds or removes the done marker for cards moved there later.
+- Rename by clicking the name, drag by the header to reorder, delete from a menu. Deleting a column that has cards asks first. The menu button shows on hover or keyboard focus, and always on touch screens.
+- Done markers are read and kept but not shown or set in Glade. A new board has one on its last column.
 - A name such as `Doing (3)` is shown as written. The plugin reads the number as a card limit; Glade doesn't enforce it.
+
+**Dragging**
+- What is carried is lifted, follows the pointer exactly and settles where it lands. Its landing place shows as a dashed slot, the column it is over is outlined, and the counts follow it.
+- A column is carried with its cards.
+- Nothing animates for a keyboard drag or with reduced motion.
 
 **Keyboard and undo**
 - Cards and columns can be focused, and moved with the keyboard as well as the pointer: Space picks up, the arrow keys move (up and down a column, left and right between columns), Space or Enter drops and Escape cancels. Focus stays with what was moved.
-- On a focused card, Enter edits it and Delete or Backspace removes it. On a focused column header, Enter renames it.
+- On a focused card, Enter edits it, Delete or Backspace removes it, and the menu key or Shift+F10 opens its menu. On a focused column header, Enter renames it.
 - `Cmd/Ctrl+Z` undoes the last board change, and redo works too. History lasts while the board is open.
 
 ## How it fits the code
 
 - **`src/lib/board.ts`** (new, no React): parses the body into parts with their source ranges and applies each action as a text edit. It builds on `markdown-it`, as `markdownFidelity.ts` does. Link reference definitions produce no token there, so uncovered lines must be looked for directly.
-- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardText.tsx` renders a card and `keyboardMove.ts` decides where an arrow key takes what is carried.
+- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardText.tsx` renders a card, `CardInput.tsx` writes one (`checklist.ts` holds what Shift+Enter does) and `keyboardMove.ts` decides where an arrow key takes what is carried.
 - **Board detection** reads `properties`, which `read_note` already returns.
 - **Drag and drop** uses `@dnd-kit/core` and `@dnd-kit/sortable`. They work with pointer events, so they don't depend on native drag and drop.
 - **Undo** is a list of earlier body texts.
@@ -172,24 +185,57 @@ Based on the plugin's source at commit `5134c05` (2026-03-06). Its README says i
 
 - Obsidian rewrites a board on its first save there: spacing, bullets, frontmatter formatting and a settings block. Expect one larger diff, after which its output is stable for Glade to edit.
 - Cards without a checkbox get one from Obsidian.
-- An Obsidian set to another language doesn't recognise `**Complete**`, and drops it on save. The column then no longer checks cards.
+- An Obsidian set to another language doesn't recognise `**Complete**`, and drops it on save. Moving a card there then no longer ticks it.
 - Dates (`@{2026-12-28}`), tags and block ids in cards are plain text in Glade and are kept.
 
-## Not in the first version
+## Finish line
 
-Archiving cards from Glade, due dates, labels and colours, card limits, search or filter within a board, `[[` and `@` pickers while editing a card, images in cards, dragging between two boards, turning a card into a note, the plugin's table and list views, and a board icon in the sidebar.
+The board is finished when this list is. After that it gets bug fixes only. Unticked items are not done yet.
+
+**Built** (not yet tried in the desktop app)
+
+- [x] **No done state on cards.** The column says where a card stands, so the check mark, the muted text and **Mark as done** go, and so does the column menu's **Mark cards as done**. Files keep their checkboxes and done markers: a card moved into or out of a marked column still has its checkbox changed, and new boards still mark their last column, so that Obsidian agrees. A card ticked in Obsidian looks like any other in Glade, and its tick is kept.
+- [x] **Checklists in cards.** A task list inside a card shows real checkboxes, and clicking one changes that one character in the file. **Add checklist** in the card's menu starts one. While editing, Shift+Enter on a checklist line starts the next item.
+- [x] **Images in cards.** An image in a card's Markdown is shown at the card's width, found the same way as in notes. Pasting or dropping one while editing a card saves it as notes do.
+- [x] **A board icon** in the sidebar, tabs, pinned rows, folder cards and the drag preview.
+- [x] **The `[[` picker while editing a card.**
+
+A checklist in a card is stored as an indented task list:
+
+```markdown
+- [ ] Release 0.6
+    - [x] Write the notes
+    - [ ] Tag it
+```
+
+**To check in the desktop app, with real files**
+
+- [ ] Create a board with **New board** and with `/kanban`; the first title names the file.
+- [ ] Add, edit, move, delete and undo cards; restart, and everything is saved.
+- [ ] Rename, reorder and delete columns.
+- [ ] Change the file in another app while the board is open, also while typing a card.
+- [ ] Drag and type smoothly on a board of about 200 cards.
+
+**To check in Obsidian**
+
+- [ ] A Glade board opens with the same columns and cards, checklists and images included.
+- [ ] After Obsidian has saved it, it still opens and edits correctly in Glade.
+
+**Decided against:** swimlanes, card limits, automations, due dates, reminders, labels and colours, assignees, comments, the plugin's table and list views, dragging between two boards, and search or filter within a board.
+
+**Only if missed in real use:** archiving cards from Glade, turning a card into a note, and polish for touch screens.
 
 ## Verification
 
 Checked on 2026-12-28:
 
-- Unit and component tests for parsing, every edit, arrow-key moves, saving, conflicts and creation; the whole suite passes (1,221 tests), as does the Rust suite, with the export change covered.
-- In a browser, with the real editor pane over an in-memory file: the layout in the dark theme, dragging cards and columns by pointer and keyboard, adding, renaming, undo, the delete confirmation, and links in cards.
+- Unit and component tests for parsing, every edit, arrow-key moves, saving, conflicts and creation, and the card menu, its keys and the delete notice; the whole suite passes (1,251 tests). The Rust suite passed with the export change covered. Ticking a checklist item, **Add checklist**, the `[[` picker, a pasted image and the board icon have tests too.
+- In a browser, with the real editor pane over an in-memory file, after the redesign of the board view: in the dark theme, editing, **Move to**, deleting and undoing, adding a card, dragging cards and columns, moving a card by keyboard, the menu keys and a link in a card; in the light theme, the layout and the card menu.
 
 Not checked:
 
 - The desktop app (real files, autosave and the file watcher).
 - Obsidian with the plugin. Compatibility rests on reading the plugin's source and on tests with files shaped like its output.
-- The light theme.
+- Touch screens.
 
 A board made in Glade should open in Obsidian with the same columns and cards, and the reverse.

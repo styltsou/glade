@@ -1,29 +1,98 @@
-import { useMemo, type MouseEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
 import MarkdownIt from "markdown-it";
 import { parseWikiLinks } from "@/components/editor/extensions/wikiLinks";
+import { displayImageSrc } from "@/components/editor/extensions/LocalImage";
+import { openLightbox } from "@/components/Lightbox";
 import { openLink } from "@/lib/openLink";
+import { useStore } from "@/store";
 
-const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).disable("image");
+const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 parseWikiLinks(markdown);
 
+// The plugin writes a line break inside a card's line as <br>. Read here, and not
+// swapped for a newline beforehand, so that every line keeps its number.
+markdown.inline.ruler.before("text", "card_break", (state, silent) => {
+  const match = /^<br\s*\/?>/i.exec(state.src.slice(state.pos, state.pos + 8));
+  if (!match) return false;
+  if (!silent) state.push("hardbreak", "br", 0);
+  state.pos += match[0].length;
+  return true;
+});
+
+// Checklist items, each knowing its line in the card, which is what ticking changes.
+markdown.core.ruler.after("inline", "card_tasks", (state) => {
+  state.tokens.forEach((token, i) => {
+    if (token.type !== "inline" || state.tokens[i - 1]?.type !== "paragraph_open" || state.tokens[i - 2]?.type !== "list_item_open") return;
+    const box = /^\[([ xX])\](?:\s+|$)/.exec(token.content);
+    const first = token.children?.[0];
+    if (!box || first?.type !== "text") return;
+    first.content = first.content.slice(box[0].trimEnd().length).trimStart();
+    const input = new state.Token("html_inline", "", 0);
+    const done = box[1] !== " ";
+    input.content = `<input type="checkbox" data-line="${token.map![0]}" aria-label="${state.md.utils.escapeHtml(token.content.slice(box[0].length).split("\n")[0] || "Checklist item")}"${done ? " checked" : ""}> `;
+    token.children!.unshift(input);
+    state.tokens[i - 2].attrJoin("class", done ? "task done" : "task");
+  });
+});
+
+const image = markdown.renderer.rules.image!;
+markdown.renderer.rules.image = (tokens, index, options, env, self) => {
+  const token = tokens[index];
+  token.attrSet("src", displayImageSrc(token.attrGet("src"), env.notePath) ?? "");
+  // The card is what is dragged, not its picture.
+  token.attrSet("draggable", "false");
+  return image(tokens, index, options, env, self);
+};
+
 /** A card's Markdown. Its links open as they do in a note. */
-export function CardText({ text, notePath }: { text: string; notePath: string }) {
-  // The plugin writes a line break inside a card's line as <br>.
-  const html = useMemo(() => markdown.render(text.replace(/<br\s*\/?>/gi, "\n")), [text]);
+export function CardText({ text, notePath, onToggle }: {
+  text: string;
+  notePath: string;
+  /** Tick or untick the checklist item on a line; without it the boxes only show. */
+  onToggle?: (line: number) => void;
+}) {
+  // A changed picture on disk gets a new address.
+  const assets = useStore((s) => s.assetsVersion);
+  const html = useMemo(() => markdown.render(text, { notePath }), [text, notePath, assets]);
+  const box = useRef<HTMLDivElement>(null);
+  /** Ticking rewrites the text, which would drop the keyboard from the box. */
+  const ticked = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (ticked.current === null) return;
+    box.current?.querySelector<HTMLElement>(`input[data-line="${ticked.current}"]`)?.focus();
+    ticked.current = null;
+  }, [html]);
 
   const follow = (event: MouseEvent) => {
-    const link = (event.target as Element).closest("a");
-    if (!link) return;
-    // Not an edit of the card, and never the window leaving the app.
-    event.preventDefault();
+    const target = event.target as Element;
+    const link = target.closest("a");
+    const line = target.getAttribute("data-line");
+    const picture = target.closest("img");
+    if (!link && line === null && !picture) return;
+    // Not a click on the card, and never the window leaving the app.
     event.stopPropagation();
-    const modifier = event.ctrlKey || event.metaKey;
-    void openLink(link.getAttribute("href") ?? "", modifier, notePath, event.altKey ? "side" : modifier ? "tab" : "active");
+    if (line !== null) {
+      // The file decides what is ticked.
+      event.preventDefault();
+      ticked.current = document.activeElement === target ? line : null;
+      onToggle?.(Number(line));
+      return;
+    }
+    event.preventDefault();
+    if (link) {
+      const modifier = event.ctrlKey || event.metaKey;
+      void openLink(link.getAttribute("href") ?? "", modifier, notePath, event.altKey ? "side" : modifier ? "tab" : "active");
+    } else openLightbox(picture!.src, picture!.alt);
   };
 
   return (
     <div
-      className="min-w-0 break-words text-sm leading-5 [&_a]:cursor-pointer [&_a]:underline [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-4 [&_p+p]:mt-2 [&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-4"
+      ref={box}
+      className="min-w-0 break-words text-sm leading-5 [&_a]:cursor-pointer [&_a]:underline [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_img]:my-1 [&_img]:max-h-64 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-md [&_input]:mr-0.5 [&_input]:size-3.5 [&_input]:cursor-pointer [&_input]:align-[-0.15em] [&_input]:accent-primary [&_ol]:list-decimal [&_ol]:pl-4 [&_p+p]:mt-2 [&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-4 [&_li.task]:list-none [&_li.task]:-ml-4 [&_li.done]:text-muted-foreground"
+      // A press on a box is not the start of a drag.
+      onPointerDown={(event) => {
+        if ((event.target as Element).closest("input")) event.stopPropagation();
+      }}
       onClick={follow}
       dangerouslySetInnerHTML={{ __html: html }}
     />

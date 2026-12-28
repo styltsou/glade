@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { toast } from "sonner";
 import { useStore } from "@/store";
-import { isAbsolutePath, relativeLink } from "@/lib/links";
+import { encodePath, isAbsolutePath, readableHref, relativeLink } from "@/lib/links";
 import { imageCount, isPictureParagraph } from "@/lib/imageGrid";
 import type { ImageSpot } from "@/components/editor/blocks/imagePointerDrag";
 
@@ -30,7 +30,7 @@ const altFor = (path: string) => (path.split("/").pop() ?? "").replace(/\.[^.]+$
  * linked where they are; for files elsewhere the user decides once whether to
  * copy them next to the note (like a paste) or link to the originals.
  */
-async function hrefsFor(notePath: string, files: string[]): Promise<{ src: string; alt: string }[] | null> {
+export async function linkImageFiles(notePath: string, files: string[]): Promise<{ src: string; alt: string }[] | null> {
   const outside = files.filter((f) => !insideOpenFolder(f));
   let copy = false;
   if (outside.length > 0) {
@@ -92,26 +92,37 @@ export async function pickImage(editor: Editor, notePath: string | null | undefi
 /** Files dropped from the file manager (paths from the native drop event). */
 export async function addImageFiles(editor: Editor, notePath: string, files: string[], pos?: number, beside?: ImageSpot | null): Promise<void> {
   try {
-    const images = await hrefsFor(notePath, files);
+    const images = await linkImageFiles(notePath, files);
     if (images?.length) insertImages(editor, images, pos, beside);
   } catch {
     toast.error(files.length === 1 ? "Couldn't add the image" : "Couldn't add the images");
   }
 }
 
+/** An image as Markdown, for text that isn't edited through the rich editor. */
+export function imageMarkdown({ src, alt }: NewImage): string {
+  const destination = readableHref(src).replace(/[\s()]/g, (char) => encodePath(char));
+  return `![${alt.replace(/[\[\]]/g, "\\$&")}](${destination})`;
+}
+
+/** Save image data from the clipboard next to the note, and return the links to it. */
+export async function savePastedImages(notePath: string, files: Blob[]): Promise<NewImage[]> {
+  const images: NewImage[] = [];
+  for (const file of files) {
+    const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const src = await invoke<string>("save_pasted_image", bytes, {
+      headers: { "x-note": encodeURIComponent(notePath), "x-ext": ext },
+    });
+    images.push({ src, alt: "" });
+  }
+  return images;
+}
+
 /** Image data from the clipboard: saved next to the note, then linked. */
 export async function addPastedImages(editor: Editor, notePath: string, files: Blob[]): Promise<void> {
   try {
-    const images: NewImage[] = [];
-    for (const file of files) {
-      const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const src = await invoke<string>("save_pasted_image", bytes, {
-        headers: { "x-note": encodeURIComponent(notePath), "x-ext": ext },
-      });
-      images.push({ src, alt: "" });
-    }
-    insertImages(editor, images);
+    insertImages(editor, await savePastedImages(notePath, files));
   } catch {
     toast.error(files.length === 1 ? "Couldn't save the image" : "Couldn't save the images");
   }

@@ -18,6 +18,7 @@ import {
   ClipboardCopy as ClipboardCopyIcon,
 } from "lucide-react";
 import { useStore } from "@/store";
+import { FileIcon } from "@/components/FileIcon";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -195,6 +196,7 @@ function PinnedItem({
                   : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-sidebar-accent/60 group-data-[state=open]/menu:bg-sidebar-accent group-data-[state=open]/menu:text-foreground"
               )}
             >
+              <FileIcon path={path} plain={false} className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
               <MarqueeText>{label}</MarqueeText>
             </button>
           </Tip>

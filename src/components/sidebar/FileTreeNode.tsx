@@ -5,7 +5,6 @@ import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
 import type { VaultEntry } from "@/types";
 import {
-  FileType,
   Folder,
   FolderOpen,
   Pencil as PencilIcon,
@@ -27,6 +26,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { FileIcon } from "@/components/FileIcon";
 import { sortEntries } from "./file-tree-helpers";
 import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -308,7 +308,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
                   : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
               )}
             >
-              {isPdfPath(entry.path) && <FileType className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+              <FileIcon path={entry.path} plain={false} className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
               <MarqueeText disabled={!!isDraggingId}>{label(entry.path, entry.name)}</MarqueeText>
             </button>
           </Tip>
