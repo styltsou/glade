@@ -69,7 +69,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 
 - **Local-First** — Your notes are plain `.md` files wherever you keep them. No proprietary format, no lock-in.
 - **Safe deletes** — Deleting a note moves it to the system trash.
-- **Export** — Export notes to PDF, Markdown, or PNG (for diagrams). Option to strip YAML frontmatter. Copy clean Markdown to clipboard.
+- **Copy as Markdown** — Copy a note to the clipboard as clean Markdown, without its YAML frontmatter.
 
 ### 🎨 Appearance
 
@@ -97,8 +97,8 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 | `Cmd/Ctrl + T` / `W` | New tab / close tab |
 | `Cmd/Ctrl + \` | Split right |
 | `Cmd/Ctrl + Tab`, `Cmd/Ctrl + 1–9` | Cycle / jump to tabs |
-| `Cmd/Ctrl + O` | Open recent |
-| `Cmd/Ctrl + Shift + O` / `Alt + O` | Open folder / open file |
+| `Cmd/Ctrl + O` | Show recent folders and files |
+| `Cmd/Ctrl + Shift + O` / `Alt + O` | Open folder / open a file |
 | `Cmd/Ctrl + Shift + H` | Home |
 | `Cmd/Ctrl + ,` | Change theme |
 | `Cmd/Ctrl + Shift + ,` | Light, dark or system |

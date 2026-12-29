@@ -9,7 +9,7 @@
 - Hide PDFs with **Show PDFs** in Settings → Notes. They leave the sidebar, folder overviews, search, link suggestions, and recent files, and come back when you turn it on again. Every folder stays listed. Links, pins, and open tabs still open PDFs, and `type:pdf` in the command palette still finds them.
 - Open the note’s actions from the last breadcrumb. Rename, duplicate, pin, reveal the note in your file manager, or copy its path from the menu.
 - Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it.
-- Open a different folder or file in the current window. Open Recent now uses the same layout as the command palette.
+- Open a different folder in the current window. A file from outside the open folder gets its own window, so your folder stays where it is. The list of recent folders and files now uses the same layout as the command palette.
 
 ### Use Glade from the terminal
 
@@ -33,7 +33,10 @@
 
 ### Polish and fixes
 
-- Folders, notes, boards, PDFs, tags, and the graph have new shaded icons in the theme’s color, in the sidebar, tabs, search, and folder overviews. Prefer the outlines? Pick **Minimal** in Settings → Appearance → Icons.
+- Folders, notes, boards, PDFs, tags, and the graph have new shaded icons in the theme’s color, in the sidebar, tabs, search, and folder overviews. Actions in the command palette are drawn to match: a paint palette in the theme’s own colors, a moon for dark mode. Primary and delete buttons and ticked checkboxes have a soft light of their own. Prefer everything flat? Pick **Minimal** in Settings → Appearance → Style.
+- The command palette’s actions are tidier. The first ones are about the file or folder in the focused pane, and say its name. **Create** says which folder new things go in: the one on screen, or the one the open note is in. The shortcuts shown beside them now work while the list is open. **Delete** and the switch between reading and editing are listed right away, while Back, Forward, and Reopen closed tab appear when you search for them. **Export note** is gone: notes are already Markdown files.
+- Opening and closing a folder says what will happen: **Open another folder…** when one is open already, and **Close “Notes”**, with the folder’s own name, in the folder menu.
+- The graph’s search and zoom controls sit in the page instead of floating over it. Search results look like the command palette’s, and the filters use Glade’s own dropdowns and checkboxes, with folders shown as a tree, like in the sidebar. Its notes are softly shaded like the icons, or flat with the **Minimal** style.
 - Glade has a new icon: a handwritten hash. It is light by default; pick the dark one in Settings → Appearance → App icon.
 - Expand the floating sidebar into the docked sidebar without a jump in height. Empty folders show a clear empty state.
 - Settings opens like a plain window on top of your note, with only a light dimming behind it and no blur. It is wider, with a header bar and its sections in a sidebar, and its theme list can be searched and shows each theme on the app as you move through it.
