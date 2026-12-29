@@ -22,6 +22,15 @@ const added = (thing: ReactNode) => <>
   <path stroke="#fff" strokeWidth="2" strokeLinecap="round" d="M18.2 15.5v5.4M15.5 18.2h5.4" />
 </>;
 
+const PIN = (
+  <g transform="rotate(38 12 12)">
+    <path fill={paint("steel")} d="M10.8 14h2.4l-.7 9.4a.5.5 0 0 1-1 0Z" />
+    <path fill={paint("front")} d="M8.7 4h6.6l.8 6.4c1.9.7 3 2 3.2 3.7.1.8-.4 1.4-1.2 1.4H5.9c-.8 0-1.3-.6-1.2-1.4.2-1.7 1.3-3 3.2-3.7Z" />
+    <rect fill={paint("back")} x="7.2" y="1" width="9.6" height="3.8" rx="1.9" />
+    <path stroke="#fff" opacity="0.5" strokeWidth="1.2" strokeLinecap="round" d="m10.3 6.4-.5 4.2" />
+  </g>
+);
+
 const WINDOW = <rect className="page" fill={paint("paper")} x="1.5" y="3" width="21" height="18" rx="3.5" />;
 
 const PENCIL = (
@@ -138,6 +147,20 @@ const ART = {
     <rect fill={paint(color)} x={x} y={y} width="9.9" height="9.9" rx="2.8" />
     <rect fill={paint("light")} x={x} y={y} width="9.9" height="9.9" rx="2.8" />
   </g>),
+  "pin-folder": PIN,
+  "unpin-folder": <>
+    <g mask="url(#kind-corner)">{PIN}</g>
+    <circle fill={paint("steel")} cx="18.2" cy="18.2" r="5.6" />
+    <circle fill={paint("light")} cx="18.2" cy="18.2" r="5.6" />
+    <path stroke="#fff" strokeWidth="2" strokeLinecap="round" d="M15.5 18.2h5.4" />
+  </>,
+  "reveal-folder": <>
+    <g mask="url(#kind-corner)">{SMALL.folder}</g>
+    <path stroke="#737d8a" strokeWidth="3" strokeLinecap="round" d="m20.2 20.2 2.6 2.6" />
+    <circle fill="#d6eaff" stroke="#737d8a" strokeWidth="2" cx="17" cy="17" r="4.4" />
+    <path fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" d="M14.8 16.8a2.3 2.3 0 0 1 2-2.1" />
+  </>,
+  "close-folder": button("m8.2 8.2 7.6 7.6M15.8 8.2l-7.6 7.6"),
   "toggle-home": <>
     <rect fill={paint("back")} x="16" y="2.5" width="3.4" height="7" rx="0.8" />
     <path className="page" fill={paint("paper")} d="M4 10.5 12 4l8 6.5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />

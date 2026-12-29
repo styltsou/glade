@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ShortcutText } from "@/components/ui/kbd";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, ArrowRight, Minus, Square, X, Maximize2 } from "lucide-react";
@@ -179,7 +180,7 @@ function ShortcutLabel({ text, command }: { text: string; command: "go-back" | "
   return (
     <span className="flex items-center gap-2">
       {text}
-      {binding && <span className="opacity-60">{formatShortcut(binding)}</span>}
+      {binding && <span className="opacity-60"><ShortcutText shortcut={binding} /></span>}
     </span>
   );
 }

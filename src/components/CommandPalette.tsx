@@ -82,7 +82,7 @@ import { openSettings } from "@/components/SettingsDialog";
 type PaletteMode = "search" | "commands" | "themes" | "modes";
 const isPicker = (m: PaletteMode) => m === "themes" || m === "modes";
 
-type CommandId =
+export type CommandId =
   | Exclude<GlobalCommand, "toggle-command-palette">
   | "duplicate-note"
   | "save-web-page"
@@ -284,7 +284,7 @@ function liveIcon(def: CommandDef): { line: Icon; action: Action } {
 }
 
 /** Run a command if it applies right now. Returns whether it ran. */
-function runCommand(id: CommandId): boolean {
+export function runCommand(id: CommandId): boolean {
   if (!isAvailable(id)) return false;
   const { s, note, pdfPath, folder, createIn, group } = commandContext();
   switch (id) {
@@ -423,8 +423,24 @@ function createsIn(): string {
 /** The command whose shortcut an action's row shows. */
 const shortcutOf = (id: CommandId) => (id === "change-mode" ? "open-mode-picker" : id) as GlobalCommand;
 
+/** A command as a menu shows it: named for what it will do now, and whether it can. */
+export function menuCommand(id: CommandId) {
+  const def = COMMAND_GROUPS.flatMap((g) => g.items).find((i) => i.id === id);
+  return {
+    // Menus do without the "…".
+    label: def ? liveLabel(def).replace(/…$/, "") : "",
+    enabled: isAvailable(id),
+    /** False for what this build doesn't have at all. */
+    offered: id !== "toggle-assistant" || AI_ENABLED,
+    shortcut: shortcutOf(id),
+  };
+}
+
 /** Set by the mounted palette, so commands can open it in a given mode. */
-const paletteControls = { openThemes: () => {}, openModes: () => {} };
+const paletteControls = { open: () => {}, openThemes: () => {}, openModes: () => {} };
+
+/** Open the palette on its commands and files. */
+export const openCommandPalette = () => paletteControls.open();
 
 /** Open the palette on its theme or mode list (for menus elsewhere in the app). */
 export const openThemePicker = () => paletteControls.openThemes();
@@ -566,6 +582,8 @@ export function CommandPalette() {
   }
   const pickRef = useRef(pick);
   pickRef.current = pick;
+
+  paletteControls.open = () => setOpen(true);
 
   function openThemes() {
     const st = useStore.getState();

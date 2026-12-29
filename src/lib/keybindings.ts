@@ -152,7 +152,7 @@ const CODE_SYMBOLS: Record<string, string> = {
   BracketRight: "]",
 };
 
-/** Named keys shown as their symbol. */
+/** Named keys shown as their symbol, which `ui/kbd` draws as an icon. */
 const KEY_SYMBOLS: Record<string, string> = {
   ArrowLeft: "←",
   ArrowRight: "→",

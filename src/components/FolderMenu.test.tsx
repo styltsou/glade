@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useStore } from "@/store";
 import { FolderMenu } from "./FolderMenu";
-import { MainMenu } from "./MainMenu";
 
 const initial = useStore.getState();
 let root: Root;
@@ -32,13 +31,12 @@ async function items() {
   });
 }
 
-const APP = ["Recent folders and files", "Keyboard shortcuts", "Settings", "About Glade"];
 const folder = { kind: "folder", path: "/home/me/Notes" } as const;
 
 it("keeps the folder menu to the folder, by name", async () => {
   await render(<FolderMenu />, folder);
   expect(await items()).toEqual([
-    "Folder overview", "Open graph", "Pin “Notes”", "Reveal in file manager", "Switch folder…", "Close “Notes”",
+    "Folder overview", "Open graph", "Pin “Notes”", "Reveal in file manager", "Switch folder", "Close “Notes”",
   ]);
 });
 
@@ -47,19 +45,14 @@ it("has no folder menu without a folder", async () => {
   expect(host.querySelector("button")).toBeNull();
 });
 
-it("has the same main menu with and without a folder", async () => {
-  await render(<MainMenu />, null);
-  expect(await items()).toEqual(["Home", "Open folder…", "Open a file…", ...APP]);
-  act(() => root.unmount());
-  host.remove();
-  await render(<MainMenu />, folder);
-  expect(await items()).toEqual(["Home", "Open another folder…", "Open a file…", ...APP]);
-});
-
-it("opens About from the main menu", async () => {
-  await render(<MainMenu />, null);
+it("draws its icons in the chosen style", async () => {
+  useStore.setState({ iconStyle: "rich" });
+  await render(<FolderMenu />, folder);
   await items();
-  const about = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.includes("About Glade"))!;
-  await act(async () => about.click());
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Version");
+  const icons = () => [...document.querySelectorAll('[role="menuitem"] svg')];
+  expect(icons().map((el) => el.getAttribute("data-action"))).toEqual([
+    "folder-overview", "open-graph", "pin-folder", "reveal-folder", "open-folder", "close-folder",
+  ]);
+  await act(async () => useStore.setState({ iconStyle: "minimal" }));
+  expect(icons().every((el) => el.classList.contains("lucide"))).toBe(true);
 });

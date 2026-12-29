@@ -2,6 +2,7 @@ import { ArrowLeftRight, ChevronsUpDown, FolderSearch, LayoutGrid, Network, Pin,
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
+import { ActionIcon } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
 import { baseName } from "@/lib/paths";
 import {
@@ -58,34 +59,34 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
           useStore.getState().hideHome();
           useStore.getState().openFolderTab(null);
         }}>
-          <LayoutGrid className="size-4" /> Folder overview
+          <ActionIcon action="folder-overview" line={LayoutGrid} className="size-4" /> Folder overview
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
-          <Network className="size-4" /> Open graph
+          <ActionIcon action="open-graph" line={Network} className="size-4" /> Open graph
           <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {pinned ? (
           <DropdownMenuItem onSelect={() => unpinFolder(path)}>
-            <PinOff className="size-4" /> <span className="max-w-56 truncate">Unpin “{label}”</span>
+            <ActionIcon action="unpin-folder" line={PinOff} className="size-4" /> <span className="max-w-56 truncate">Unpin “{label}”</span>
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onSelect={() => pinFolder(path)}>
-            <Pin className="size-4" /> <span className="max-w-56 truncate">Pin “{label}”</span>
+            <ActionIcon action="pin-folder" line={Pin} className="size-4" /> <span className="max-w-56 truncate">Pin “{label}”</span>
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => {
           invoke("plugin:opener|reveal_item_in_dir", { paths: [path] }).catch(() => {});
         }}>
-          <FolderSearch className="size-4" /> Reveal in file manager
+          <ActionIcon action="reveal-folder" line={FolderSearch} className="size-4" /> Reveal in file manager
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={openSwitcher}>
-          <ArrowLeftRight className="size-4" /> Switch folder…
+          <ActionIcon action="open-folder" line={ArrowLeftRight} className="size-4" /> Switch folder
           <DropdownMenuShortcut>{formatShortcut(bindingFor("open-recent")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={closeTarget}>
-          <X className="size-4" /> <span className="max-w-56 truncate">Close “{label}”</span>
+          <ActionIcon action="close-folder" line={X} className="size-4" /> <span className="max-w-56 truncate">Close “{label}”</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
