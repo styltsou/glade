@@ -101,8 +101,21 @@ textarea:focus:not([aria-invalid="true"]) {
   --elev-lg: 0 4px 8px -2px rgb(var(--shadow-rgb) / 0.08), 0 16px 32px -8px rgb(var(--shadow-rgb) / 0.16);
   --elev-xl: 0 8px 16px -4px rgb(var(--shadow-rgb) / 0.1), 0 28px 56px -12px rgb(var(--shadow-rgb) / 0.24);
   /* Floating surfaces (menus, palette, dialogs): hairline ring + soft drop. */
-  --elev-pop: 0 0 0 1px hsl(var(--foreground) / 0.07), 0 2px 6px rgb(var(--shadow-rgb) / 0.08),
-    0 12px 28px -6px rgb(var(--shadow-rgb) / 0.2);
+  --elev-pop: 0 0 0 1px hsl(var(--foreground) / 0.1), 0 2px 4px rgb(var(--shadow-rgb) / 0.06),
+    0 12px 32px -6px rgb(var(--shadow-rgb) / 0.26);
+
+  /* Glass: how much of the page's colour is in each surface, and what happens to
+     the page behind it. Light brightens that a little, or the dimmed page and its
+     blurred dark text would leave a gray haze on the glass. */
+  --glass-menu: 0.7;
+  --glass-bubble: 0.85;
+  --glass-palette: 0.55;
+  --glass-filter: blur(16px) saturate(1.8) brightness(1.05);
+  --glass-palette-filter: var(--glass-filter);
+  --glass-edge: hsl(var(--foreground) / 0.1);
+  /* Behind a dialog the page steps back. On paper that takes ink: a wash of the
+     page's own white would only fog it, and leave the dialog no edge. */
+  --scrim: hsl(var(--foreground) / 0.12);
 }
 
 [data-mode="dark"] {
@@ -114,6 +127,13 @@ textarea:focus:not([aria-invalid="true"]) {
   --elev-xl: 0 8px 16px -4px rgb(var(--shadow-rgb) / 0.45), 0 28px 56px -12px rgb(var(--shadow-rgb) / 0.65);
   --elev-pop: 0 0 0 1px hsl(var(--foreground) / 0.1), 0 2px 6px rgb(var(--shadow-rgb) / 0.4),
     0 14px 32px -6px rgb(var(--shadow-rgb) / 0.6);
+  --glass-menu: 0.65;
+  --glass-bubble: 0.8;
+  --glass-palette: 0.88;
+  --glass-filter: blur(24px) saturate(1.5);
+  --glass-palette-filter: blur(20px) saturate(1.3);
+  --glass-edge: hsl(var(--border) / 0.6);
+  --scrim: hsl(var(--background) / 0.55);
 }
 
 @layer base {
@@ -225,10 +245,11 @@ html[data-fullscreen="true"] .app-frame {
 [data-slot="context-menu-content"],
 [data-slot="context-menu-sub-content"],
 [data-slot="select-content"],
-[data-slot="popover-content"][data-menu] {
-  background-color: hsl(var(--background) / 0.65);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
+[data-slot="popover-content"][data-menu],
+.glass-menu {
+  background-color: hsl(var(--background) / var(--glass-menu));
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
 }
 :is([data-slot$="menu-item"], [data-slot$="menu-checkbox-item"], [data-slot$="menu-radio-item"], [data-slot="select-item"])[data-highlighted]:not([data-variant="destructive"]),
 [data-slot$="menu-sub-trigger"]:is([data-highlighted], [data-state="open"]),
@@ -241,9 +262,9 @@ html[data-fullscreen="true"] .app-frame {
    opaque than the menus: they sit right on the text being edited, and the
    bubble's controls are small icons with no label to carry them. */
 .glass-bubble {
-  background-color: hsl(var(--background) / 0.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
+  background-color: hsl(var(--background) / var(--glass-bubble));
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
 }
 
 /* How floating surfaces enter. They stay anchored to their trigger, but the
@@ -279,17 +300,18 @@ html[data-fullscreen="true"] .app-frame {
   --tw-ease: var(--ease-ui);
 }
 
-/* The command palette (and Open recent, which looks the same) is glass too, only quieter than the menus: it holds a lot
-   of text, and the dimmed, blurred page behind it is already soft. */
+/* The command palette (and Open recent, which looks the same) is glass too. The page behind it is already
+   dimmed and blurred, which sets how clear it can be: more so in light, where a nearly solid one looks like plain paper. */
 [data-slot="dialog-content"]:is([data-command-palette], [data-folder-switcher]) {
-  background-color: hsl(var(--background) / 0.88);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-  backdrop-filter: blur(20px) saturate(1.3);
+  background-color: hsl(var(--background) / var(--glass-palette));
+  border-color: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-palette-filter);
+  backdrop-filter: var(--glass-palette-filter);
 }
 
 [data-slot="dialog-overlay"]:not([data-dim]),
 [data-slot="alert-dialog-overlay"] {
-  background: hsl(var(--background) / 0.55) !important;
+  background: var(--scrim) !important;
   backdrop-filter: blur(6px);
 }
 

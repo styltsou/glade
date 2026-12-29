@@ -142,7 +142,7 @@ export const MentionList = forwardRef<MentionListHandle, MentionListProps>(
 				}
 			>
 				<div
-					className="relative flex flex-col overflow-hidden rounded-md border-border/60 border bg-background/65 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl backdrop-saturate-150"
+					className="relative flex flex-col overflow-hidden rounded-md border-border/60 border glass-menu text-popover-foreground shadow-lg ring-1 ring-foreground/10"
 					data-suggestion-menu="true"
 					id={props.id}
 					role="listbox"

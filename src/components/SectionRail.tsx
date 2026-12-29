@@ -277,7 +277,7 @@ export function SectionRail({
               "absolute top-1/2 max-h-[40dvh] w-72 max-w-[calc(100vw-8rem)] origin-left -translate-y-1/2 rounded-md border border-border/60 p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/10 backdrop-blur-xl backdrop-saturate-150",
               // Over a page it doesn't own (a PDF's white, high-contrast page,
               // even in dark mode) the notes' glass lets too much through.
-              glass ? "bg-background/[0.94]" : "bg-background/65",
+              glass ? "bg-background/[0.94]" : "glass-menu",
               // Beside the tab's 6px of right padding, the card lands where
               // the notes card does.
               glass ? "left-[calc(100%+0.125rem)]" : "left-[calc(100%+0.5rem)]",
