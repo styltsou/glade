@@ -20,6 +20,7 @@ interface NoteHeaderProps {
   isEditMode?: boolean;
   hasHeadings?: boolean;
   isTocOpen?: boolean;
+  /** Without it there is no button for the table of contents. */
   onToggleToc?: () => void;
   /** Whether any note links to this one or is linked from it. */
   hasLinks?: boolean;
@@ -153,7 +154,7 @@ export function NoteHeader({
           </span>
         )}
 
-        <Tooltip>
+        {onToggleToc && <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
@@ -171,7 +172,7 @@ export function NoteHeader({
           <TooltipContent side="bottom">
             <p>Table of Contents ({formatShortcut(bindingFor("toggle-toc")!)})</p>
           </TooltipContent>
-        </Tooltip>
+        </Tooltip>}
 
         <Tooltip>
           <TooltipTrigger asChild>

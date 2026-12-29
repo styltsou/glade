@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { Editor } from "@tiptap/react";
 import { useStore } from "@/store";
 import { NEW_BOARD_BODY } from "@/lib/board";
 import { PaneArea } from "./PaneArea";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-// CodeMirror measures text, which there is no layout for here.
-Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+// The editors measure text, which there is no layout for here.
+Range.prototype.getClientRects ??= () => [new DOMRect()] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc: (path: string) => `glade-img://localhost/${encodeURIComponent(path)}` }));
@@ -15,12 +17,6 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success:
 vi.mock("sonner", () => ({ toast, Toaster: () => null }));
 
 // The editor's saving and loading, the board view and the store are real.
-vi.mock("./editor/extensions", async () => {
-  const { default: StarterKit } = await import("@tiptap/starter-kit");
-  const { Markdown } = await import("tiptap-markdown");
-  const { PaneNote } = await import("./editor/extensions/PaneNote");
-  return { extensions: [StarterKit, Markdown, PaneNote] };
-});
 vi.mock("./editor/blocks/blockDragHandle", async () => {
   const { Extension } = await import("@tiptap/core");
   return { createBlockDragHandleExtension: () => ({ extension: Extension.create({ name: "testBlockControls" }) }) };
@@ -103,9 +99,26 @@ const type = async (field: HTMLTextAreaElement, value: string) => {
 const save = () => key(window, "s", { ctrlKey: true, code: "KeyS" });
 const addButton = () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Add card")!;
 const card = () => $('[data-drag-id^="k:"]');
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+const titleField = () => dialog().querySelector<HTMLTextAreaElement>('textarea[aria-label="Title"]')!;
+const description = () => dialog().querySelector<HTMLElement>('[role="textbox"][aria-label="Description"]')!;
+const editor = () => (description() as any).editor as Editor;
+/** Type in the description, where the caret is. */
+const write = async (text: string) => { await act(async () => { editor().commands.insertContent({ type: "text", text }); }); };
+const newItem = () => dialog().querySelector<HTMLTextAreaElement>('textarea[aria-label="New item"]')!;
+const button = (label: string) => [...dialog().querySelectorAll("button")].find((entry) => entry.textContent?.startsWith(label))!;
+const shownTitle = () => dialog().querySelector<HTMLElement>('[aria-label="Edit title"]')!;
+const openTitle = () => click(shownTitle());
+const bigPlan = { id: "/notes/ideas/Big plan.md", name: "Big plan", path: "/notes/ideas/Big plan.md", is_dir: false, children: [], modified: null, created_at: null, tags: [] };
+const list = () => document.querySelector('[role="listbox"]');
+/** The list of notes, once the search for it is done. */
+const listed = async () => {
+  for (let tries = 0; tries < 50 && !list(); tries++) await settle();
+};
+const blur = async (element: HTMLElement) => { await act(async () => { element.blur(); }); };
 /** Open the first card's menu and choose from it. */
 async function choose(label: string) {
-  await click(card());
+  await act(async () => { card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
   const item = [...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent?.startsWith(label))!;
   await click(item);
   // The menu hands over once it has closed.
@@ -113,63 +126,252 @@ async function choose(label: string) {
 }
 
 describe("a board in a pane", () => {
-  it("shows no done state, and ticks a checklist item by one character", async () => {
+  it("shows no done state, and ticks a checklist item in the card by one character", async () => {
     disk = { ...disk, body: "\n## Todo\n\n- [x] First\n    - [ ] step\n\n## Done\n\n**Complete**\n" };
     await openFile();
     expect([...host.querySelectorAll("section")].map((s) => s.getAttribute("aria-label"))).toEqual(["Todo", "Done"]);
-    // Ticked in the file, which only the column says here.
-    expect(card().querySelectorAll("input, button")).toHaveLength(1);
-    expect(document.body.textContent).not.toContain("done");
+    // The front sums the checklist up.
+    expect(card().querySelectorAll("input, button")).toHaveLength(0);
+    expect(card().textContent).toBe("First\n0/1");
 
-    await click(card().querySelector("input")!);
-    expect(card().querySelector("input")!.checked).toBe(true);
-    // Not a click on the card.
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await click(card());
+    await click(dialog().querySelector('[role="checkbox"]')!);
+    expect(dialog().querySelector('[role="checkbox"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(card().textContent).toBe("First\n1/1");
     await save();
     expect(writes).toEqual(["\n## Todo\n\n- [x] First\n    - [x] step\n\n## Done\n\n**Complete**\n"]);
   });
 
-  it("adds a checklist from the menu, and leaves no empty item behind", async () => {
+  it("opens a card to write its title and description", async () => {
     await openFile();
-    await choose("Add checklist");
-    const field = $<HTMLTextAreaElement>('textarea[aria-label="Card"]');
-    expect(field.value).toBe("First\n- [ ] ");
-    await type(field, "First\n- [ ] one");
-    field.setSelectionRange(field.value.length, field.value.length);
-    await key(field, "Enter", { shiftKey: true });
-    expect(field.value).toBe("First\n- [ ] one\n- [ ] ");
+    await click(card());
+    await openTitle();
+    await type(titleField(), "Renamed");
+    await blur(titleField());
+    await click(dialog().querySelector('[aria-label="Add a description"]')!);
+    const field = description();
+    expect(document.activeElement).toBe(field);
+    await write("Some detail");
+    // Enter goes on in a new paragraph, so the field stays. Left empty, it isn't written.
+    await key(field, "Enter");
+    expect(editor().state.doc.childCount).toBe(2);
+    expect(description()).toBe(field);
     await key(field, "Escape");
+    expect(dialog()).not.toBeNull();
+    expect(dialog().textContent).toContain("Some detail");
+    expect(card().querySelector('[aria-label="Has a description"]')).not.toBeNull();
     await save();
-    expect(disk.body).toContain("- [ ] First\n    - [ ] one\n\n## Done");
+    expect(disk.body).toContain("- [ ] Renamed\n    Some detail\n\n## Done");
+  });
+
+  it("shows a description as it is while it is written, and keeps what isn't touched", async () => {
+    const text = ["# Heading", "One", "two **three**", "", "* old bullet", "", "Last"].map((line) => line && `    ${line}`).join("\n");
+    disk = { ...disk, body: `\n## Todo\n\n- [ ] First\n${text}\n\n## Done\n\n**Complete**\n` };
+    await openFile();
+    await click(card());
+    await click(dialog().querySelector('[aria-label="Edit description"]')!);
+    expect(description().querySelector("h1")!.textContent).toBe("Heading");
+    expect(description().querySelector("strong")!.textContent).toBe("three");
+    await write(" words");
+    // A menu or dialog of the editor's own lies beside the app, and is not a way out.
+    const menu = document.createElement("div");
+    document.body.append(menu);
+    menu.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    menu.remove();
+    expect(description()).not.toBeNull();
+    await act(async () => { dialog().dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(description()).toBeNull();
+    await save();
+    expect(disk.body).toBe(`\n## Todo\n\n- [ ] First\n${text} words\n\n## Done\n\n**Complete**\n`);
+  });
+
+  it("keeps the title of a card whose title field is emptied", async () => {
+    await openFile();
+    await click(card());
+    await openTitle();
+    await type(titleField(), "");
+    await blur(titleField());
+    expect(shownTitle().textContent!.trim()).toBe("First");
+    expect(writes).toEqual([]);
+  });
+
+  it("adds checklist items one after another, apart from the description", async () => {
+    disk = { ...disk, body: "\n## Todo\n\n- [ ] First\n    Why it matters\n\n## Done\n\n**Complete**\n" };
+    await openFile();
+    await click(card());
+    await click(button("Add checklist"));
+    const field = newItem();
+    await type(field, "one");
+    await key(field, "Enter");
+    expect(newItem()).toBe(field);
+    expect(field.value).toBe("");
+    await type(field, "two");
+    await key(field, "Enter");
+    await key(field, "Escape");
+    expect(newItem()).toBeNull();
+    expect(dialog()).not.toBeNull();
+    expect(dialog().textContent).toContain("0/2");
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    Why it matters\n    - [ ] one\n    - [ ] two\n\n## Done");
+
+    // The description is written without them, and they stay where they are.
+    await click(dialog().querySelector('[aria-label="Edit description"]')!);
+    expect(description().textContent).toBe("Why it matters");
+    await act(async () => { editor().commands.selectAll(); });
+    await write("Why");
+    await key(description(), "Escape");
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    Why\n    - [ ] one\n    - [ ] two\n\n## Done");
+  });
+
+  it("renames and removes checklist items", async () => {
+    disk = { ...disk, body: "\n## Todo\n\n- [ ] First\n    - [ ] one\n    - [x] two\n\n## Done\n\n**Complete**\n" };
+    await openFile();
+    await click(card());
+    await click(dialog().querySelector('[aria-label="Edit one"]')!);
+    const field = dialog().querySelector<HTMLTextAreaElement>('textarea[aria-label="Checklist item"]')!;
+    await type(field, "uno");
+    await key(field, "Enter");
+    await click(dialog().querySelector('[aria-label="Remove two"]')!);
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    - [ ] uno\n\n## Done");
+  });
+
+  it("stays until it has faded out, and turns around when opened again", async () => {
+    const flights: { onfinish: (() => void) | null; target: Element; waits: boolean }[] = [];
+    (Element.prototype as any).animate = function (this: Element) {
+      const flight = { onfinish: null, cancel: () => {}, target: this, waits: false, pause() { this.waits = true; }, play() { this.waits = false; } };
+      flights.push(flight);
+      return flight;
+    };
+    const land = () => act(async () => { flights.filter((f) => f.target === dialog()).pop()!.onfinish!(); });
+    try {
+      await openFile();
+      await click(card());
+      // It starts once its first frame has been drawn.
+      expect(flights.length > 0 && flights.every((flight) => flight.waits)).toBe(true);
+      await act(async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); });
+      expect(flights.some((flight) => flight.waits)).toBe(false);
+      await land();
+      const opened = dialog();
+
+      await key(opened, "Escape");
+      expect(dialog()).toBe(opened);
+      expect(document.activeElement).toBe(card());
+      await click(card());
+      expect(dialog()).toBe(opened);
+
+      await click(document.querySelector("[data-card-scrim]")!);
+      await land();
+      expect(dialog()).toBeNull();
+    } finally {
+      delete (Element.prototype as any).animate;
+    }
   });
 
   it("links a note picked while typing [[", async () => {
     await openFile();
-    useStore.setState({ target: { kind: "folder", path: "/notes" }, entries: [{ id: "/notes/ideas/Big plan.md", name: "Big plan", path: "/notes/ideas/Big plan.md", is_dir: false, children: [], modified: null, created_at: null, tags: [] }] });
-    await choose("Edit");
-    const field = $<HTMLTextAreaElement>("textarea");
-    await type(field, "See [[big");
-    await settle();
-    expect(document.querySelector('[role="listbox"]')!.textContent).toContain("Big plan");
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, entries: [bigPlan] });
+    await click(card());
+    await click(dialog().querySelector('[aria-label="Add a description"]')!);
+    const field = description();
+    await write("See [[big");
+    await listed();
+    expect(list()!.textContent).toContain("Big plan");
     await key(field, "Enter");
-    expect(field.value).toBe("See [[./ideas/Big plan.md|Big plan]] ");
-    expect(document.querySelector('[role="listbox"]')).toBeNull();
+    expect(field.querySelector("a")!.textContent).toBe("Big plan");
+    expect(list()).toBeNull();
+
+    // Escape closes the list, and only the next one finishes the description.
+    await write("[[big");
+    await listed();
+    await key(field, "Escape");
+    expect(list()).toBeNull();
+    expect(description()).toBe(field);
+    await key(field, "Escape");
+    expect(description()).toBeNull();
+    expect(dialog()).not.toBeNull();
+    expect(document.activeElement!.getAttribute("aria-label")).toBe("Edit description");
+    await save();
+    expect(disk.body).toContain("    See [[./ideas/Big plan.md|Big plan]] ");
   });
 
-  it("saves a pasted image next to the note and shows it", async () => {
+  it("links a note picked while typing @, in a title, a description and an item", async () => {
+    await openFile();
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, entries: [bigPlan] });
+    const link = "[Big plan](ideas/Big%20plan.md)";
+    const mention = async (field: HTMLTextAreaElement) => {
+      await type(field, "See @big");
+      await settle();
+      expect(list()!.textContent).toContain("Big plan");
+      await key(field, "Enter");
+      expect(field.value).toBe(`See ${link} `);
+      expect(list()).toBeNull();
+    };
+    await click(card());
+    await openTitle();
+    await mention(titleField());
+    await key(titleField(), "Enter");
+    // Shown as a link, not as its source.
+    expect(titleField()).toBeNull();
+    expect(shownTitle().textContent!.trim()).toBe("See Big plan");
+    expect(shownTitle().querySelector("a")!.getAttribute("href")).toBe("ideas/Big%20plan.md");
+    expect(document.activeElement).toBe(shownTitle());
+
+    await click(dialog().querySelector('[aria-label="Add a description"]')!);
+    await write("See @big");
+    await listed();
+    expect(list()!.textContent).toContain("Big plan");
+    await key(description(), "Enter");
+    expect(list()).toBeNull();
+    await key(description(), "Enter", { ctrlKey: true });
+    expect(description()).toBeNull();
+    await click(button("Add checklist"));
+    await mention(newItem());
+    await key(newItem(), "Escape");
+    await save();
+    expect(disk.body).toContain(`- [ ] See ${link}\n    See ${link}\n    - [ ] See ${link}\n`);
+  });
+
+  it("leaves an @ that names no note as text", async () => {
+    await openFile();
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, entries: [bigPlan] });
+    await click(card());
+    await openTitle();
+    await type(titleField(), "Ask @maria");
+    await settle();
+    expect(list()).toBeNull();
+    await key(titleField(), "Enter");
+    expect(shownTitle().textContent!.trim()).toBe("Ask @maria");
+  });
+
+  it("writes a picture typed in a title once", async () => {
+    await openFile();
+    await click(card());
+    await openTitle();
+    await type(titleField(), "First ![](a.png)");
+    await type(titleField(), "First ![](a.png) more");
+    await key(titleField(), "Enter");
+    await save();
+    expect(disk.body).toContain("- [ ] First ![](a.png) more\n\n## Done");
+  });
+
+  it("saves a pasted image next to the note and shows it as the cover", async () => {
     await openFile();
     const base = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (command: string, args: any) => command === "save_pasted_image" ? "my%20shot%20(1).png" : base(command, args));
-    await choose("Edit");
-    const field = $<HTMLTextAreaElement>("textarea");
-    field.setSelectionRange(field.value.length, field.value.length);
+    await click(card());
+    await click(dialog().querySelector('[aria-label="Add a description"]')!);
+    const field = description();
     const image = new File(["x"], "shot.png", { type: "image/png" });
     image.arrayBuffer ??= async () => new ArrayBuffer(1);
-    const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [image], types: ["Files"] } });
+    const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [image], items: [], types: ["Files"], getData: () => "" } });
     await act(async () => { field.dispatchEvent(paste); });
     await settle();
-    expect(field.value).toBe("First![](my%20shot%20%281%29.png)");
+    expect(field.querySelector("img")).not.toBeNull();
     await key(field, "Escape");
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    ![](my%20shot%20\\(1\\).png)\n");
     expect(card().querySelector("img")!.getAttribute("src")).toContain("shot");
   });
 
@@ -188,17 +390,13 @@ describe("a board in a pane", () => {
     expect(host.textContent).toContain("Second");
   });
 
-  it("writes no empty card and leaves an emptied one as it was", async () => {
+  it("writes no empty card", async () => {
     await openFile();
     await click(addButton());
     await type($("textarea"), "x");
     await type($("textarea"), "");
     await key($("textarea"), "Escape");
 
-    await choose("Edit");
-    await type($("textarea"), "Fir");
-    await type($("textarea"), "");
-    await key($("textarea"), "Escape");
     await save();
     expect(disk.body).toContain("- [ ] First\n\n## Done");
     expect(host.textContent).toContain("First");
@@ -244,10 +442,211 @@ describe("a board in a pane", () => {
     expect(host.textContent).toContain("Second");
   });
 
+  /** The board, scrollable as far as there is no layout to say. */
+  const scroller = () => {
+    const element = $("[data-board]");
+    Object.defineProperty(element, "scrollLeft", { configurable: true, writable: true, value: 0 });
+    return element;
+  };
+  it("keeps the description's height until a press beside it is let go", async () => {
+    await openFile();
+    await click(card());
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return this.contains(description()) ? 70 : 30; });
+    try {
+      const text = () => dialog().querySelector<HTMLElement>('section[aria-label="Description"] [role="group"]')!;
+      await click(text());
+      await act(async () => { button("Add checklist").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+      await act(async () => { button("Add checklist").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+      expect(text().style.minHeight).toBe("70px");
+      await act(async () => { button("Add checklist").dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
+      await settle();
+      expect(text().style.minHeight).toBe("");
+    } finally {
+      height.mockRestore();
+    }
+  });
+
+  const point = async (element: Element, event: string, clientX = 0) => {
+    await act(async () => { element.dispatchEvent(new MouseEvent(event, { bubbles: true, cancelable: true, clientX })); });
+  };
+  const space = (element: Element) => key(element, " ", { code: "Space" });
+  const release = (element: Element) => act(async () => { element.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); });
+
+  it("shows a board on its way as one, when the folder scan knows it is", async () => {
+    const read = invoke.getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    invoke.mockImplementation(async (command: string, args: any) => {
+      if (command === "read_note") await held;
+      return read(command, args);
+    });
+    await act(async () => {
+      void useStore.getState().applyTarget({ kind: "file", path });
+      useStore.setState({ entries: [{ id: path, name: "board", path, is_dir: false, children: [], modified: null, created_at: null, tags: [], board: true }] });
+      root.render(<TooltipProvider><PaneArea /></TooltipProvider>);
+    });
+    await settle();
+    expect(document.querySelector('[aria-label="Loading board"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Table of contents"]')).toBeNull();
+    await act(async () => { release(); await held; });
+    await vi.waitFor(async () => { await settle(); expect(document.querySelector("[data-board]")).not.toBeNull(); });
+    expect(document.querySelector('[aria-label="Loading board"]')).toBeNull();
+  });
+
+  it("scrolls to the end to name a new column, and again once Enter has added it", async () => {
+    await openFile();
+    const board = document.querySelector<HTMLElement>("[data-board]")!;
+    const scrollTo = vi.fn();
+    board.scrollTo = scrollTo;
+    await click([...board.querySelectorAll("button")].find((element) => element.textContent === "Add column")!);
+    const field = document.querySelector<HTMLInputElement>('[aria-label="New column name"]')!;
+    expect(document.activeElement).toBe(field);
+    expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe("New column");
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Later");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await key(field, "Enter");
+    expect(board.querySelectorAll("section")).toHaveLength(3);
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves a column from its menu, as one change", async () => {
+    disk.body = "\n## Todo\n\n- [ ] First\n\n## Doing\n\n## Done\n\n**Complete**\n";
+    await openFile();
+    const names = () => [...host.querySelectorAll("section")].map((column) => column.getAttribute("aria-label"));
+    const options = (name: string) => $(`[aria-label="Options for ${name}"]`);
+    const items = () => [...document.querySelectorAll('[role="menuitem"]')];
+    const open = async (name: string) => { options(name).focus(); await key(options(name), "Enter"); };
+    const move = async (name: string, label: string) => {
+      await open(name);
+      await click(items().find((item) => item.textContent === label)!);
+      await settle();
+    };
+
+    await open("Todo");
+    expect(items().filter((item) => item.hasAttribute("data-disabled")).map((item) => item.textContent)).toEqual(["Move left", "Move to start"]);
+    await key(document.activeElement!, "Escape");
+    await settle();
+
+    await move("Todo", "Move to end");
+    expect(names()).toEqual(["Doing", "Done", "Todo"]);
+    // The keyboard stays with the column.
+    expect(document.activeElement).toBe(options("Todo"));
+    await move("Todo", "Move left");
+    expect(names()).toEqual(["Doing", "Todo", "Done"]);
+    await move("Doing", "Move right");
+    expect(names()).toEqual(["Todo", "Doing", "Done"]);
+    await move("Done", "Move to start");
+    expect(names()).toEqual(["Done", "Todo", "Doing"]);
+
+    await key(window, "z", { ctrlKey: true, code: "KeyZ" });
+    expect(names()).toEqual(["Todo", "Doing", "Done"]);
+  });
+
+  it("selects cards with Ctrl+click, until one is opened, Escape or a click elsewhere", async () => {
+    disk.body = "\n## Todo\n\n- [ ] First\n- [ ] Second\n\n## Done\n\n**Complete**\n";
+    await openFile();
+    const cards = () => [...document.querySelectorAll<HTMLElement>('[data-drag-id^="k:"]')];
+    const pick = (element: HTMLElement) => act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true })); });
+    const selected = () => cards().filter((element) => element.getAttribute("aria-pressed") === "true").map((element) => element.textContent!.trim());
+
+    await pick(cards()[0]);
+    await pick(cards()[1]);
+    expect(selected()).toEqual(["First", "Second"]);
+    expect(dialog()).toBeNull();
+    await pick(cards()[0]);
+    expect(selected()).toEqual(["Second"]);
+
+    await key(cards()[0], "Escape");
+    expect(selected()).toEqual([]);
+    await pick(cards()[0]);
+    await click(document.querySelector("[data-board]")!);
+    expect(selected()).toEqual([]);
+
+    await pick(cards()[0]);
+    await click(cards()[1]);
+    expect(dialog()).not.toBeNull();
+    expect(selected()).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  it("scrolls sideways when its empty space is dragged, but not when a card is", async () => {
+    await openFile();
+    const board = scroller();
+    await point(board, "pointerdown", 200);
+    await point(board, "pointermove", 140);
+    expect(board.scrollLeft).toBe(60);
+    await point(board, "pointerup", 140);
+    await point(board, "pointermove", 100);
+    expect(board.scrollLeft).toBe(60);
+
+    await point(card(), "pointerdown", 200);
+    await point(card(), "pointermove", 140);
+    expect(board.scrollLeft).toBe(60);
+    await point(card(), "pointerup", 140);
+  });
+
+  it("scrolls from a card while Space is held, without opening it", async () => {
+    await openFile();
+    const board = scroller();
+    await point(card(), "pointermove");
+    await space(card());
+    expect(board.getAttribute("data-pan")).toBe("ready");
+    await point(card(), "pointerdown", 200);
+    await point(card(), "pointermove", 150);
+    await point(card(), "pointerup", 150);
+    await click(card());
+    expect(board.scrollLeft).toBe(50);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await release(card());
+    expect(board.hasAttribute("data-pan")).toBe(false);
+  });
+
+  it("marks the board while Ctrl is held over it, but not while writing", async () => {
+    await openFile();
+    const board = scroller();
+    const control = (target: EventTarget, type = "keydown") => act(async () => { target.dispatchEvent(new KeyboardEvent(type, { key: "Control", bubbles: true, cancelable: true })); });
+    await control(window);
+    expect(board.hasAttribute("data-mod")).toBe(false);
+    await point(board, "pointermove");
+    await control(window);
+    expect(board.hasAttribute("data-mod")).toBe(true);
+    await control(window, "keyup");
+    expect(board.hasAttribute("data-mod")).toBe(false);
+
+    // Let go in another window, it isn't left behind.
+    await control(window);
+    await act(async () => { window.dispatchEvent(new Event("blur")); });
+    expect(board.hasAttribute("data-mod")).toBe(false);
+
+    await click(addButton());
+    await control($("textarea"));
+    expect(board.hasAttribute("data-mod")).toBe(false);
+  });
+
+  it("leaves Space to a card reached with the keyboard, and to a field being written", async () => {
+    await openFile();
+    const board = scroller();
+    await click(addButton());
+    await point(board, "pointermove");
+    await space($("textarea"));
+    expect(board.hasAttribute("data-pan")).toBe(false);
+    await key($("textarea"), "Escape");
+
+    await key(window, "Tab");
+    await space(card());
+    expect(board.hasAttribute("data-pan")).toBe(false);
+  });
+
   it("shows its Markdown, with board changes in it, and comes back", async () => {
     disk = { ...disk, body: "\n## Todo\n\n- [ ] First\n    - [ ] step\n" };
     await openFile();
-    await click(card().querySelector("input")!);
+    await click(card());
+    await click(dialog().querySelector('[role="checkbox"]')!);
+    await key(dialog(), "Escape");
+    expect(dialog()).toBeNull();
     await act(async () => { window.dispatchEvent(new CustomEvent("glade:toggle-raw", { detail: { path, handled: false } })); });
     await settle();
     expect(host.querySelector("section")).toBeNull();
@@ -255,7 +654,35 @@ describe("a board in a pane", () => {
 
     await act(async () => { window.dispatchEvent(new CustomEvent("glade:toggle-raw", { detail: { path, handled: false } })); });
     await settle();
-    expect(card().querySelector("input")!.checked).toBe(true);
+    expect(card().textContent).toContain("1/1");
+  });
+
+  it("moves an open card to another column, and closes when the file changes on disk", async () => {
+    await openFile();
+    await click(card());
+    await act(async () => { button("Todo").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((entry) => entry.textContent === "Done")!);
+    await settle();
+    expect(button("Done")).toBeDefined();
+    await save();
+    expect(writes).toEqual(["\n## Todo\n\n## Done\n\n**Complete**\n- [x] First\n"]);
+
+    disk = { ...disk, body: "\n## Elsewhere\n\n- [ ] Theirs\n" };
+    await act(async () => { await useStore.getState().reloadNote(path); });
+    await settle();
+    expect(dialog()).toBeNull();
+  });
+
+  it("gets out of the way of a conflict, keeping what was written", async () => {
+    await openFile();
+    await click(card());
+    await openTitle();
+    await type(titleField(), "Mine");
+    await act(async () => { useStore.getState().handleExternalChange({ path, kind: "modified" }); });
+    expect(dialog()).toBeNull();
+    const keep = [...host.querySelectorAll("button")].find((entry) => entry.textContent?.includes("Keep mine"))!;
+    await click(keep);
+    expect(writes[writes.length - 1]).toContain("- [ ] Mine\n");
   });
 
   it("follows a change made on disk, ending what was being written", async () => {

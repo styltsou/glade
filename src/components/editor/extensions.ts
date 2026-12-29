@@ -78,7 +78,7 @@ export const extensions = [
         return "Heading " + node.attrs.level;
       }
       if (node.type.name === "paragraph" && !node.textContent) {
-        return "Type '/' for commands";
+        return "Type '/' for blocks";
       }
       return "";
     },

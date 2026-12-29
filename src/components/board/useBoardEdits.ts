@@ -33,16 +33,21 @@ export function useBoardEdits(body: string, onChange: (body: string) => void) {
     future.current = [];
   }, []);
 
-  const act = useCallback((action: BoardAction) => {
+  /** Several actions are one change: all of them are made, or none. */
+  const act = useCallback((actions: BoardAction | BoardAction[]) => {
     const before = latest.current;
-    const result = applyBoardAction(before, action);
-    if (!result.ok) {
-      toast.error("Couldn't change the board", { description: result.reason });
-      return false;
+    let body = before;
+    for (const action of [actions].flat()) {
+      const result = applyBoardAction(body, action);
+      if (!result.ok) {
+        toast.error("Couldn't change the board", { description: result.reason });
+        return false;
+      }
+      body = result.body;
     }
-    if (result.body !== before) {
+    if (body !== before) {
       remember(before);
-      write(result.body);
+      write(body);
     }
     return true;
   }, [remember, write]);

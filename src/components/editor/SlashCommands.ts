@@ -169,10 +169,16 @@ export function executeSlashCommand(editor: Editor, range: { from: number; to: n
   }
 }
 
-export const SlashCommands = Extension.create({
+export const SlashCommands = Extension.create<{ omit: string[] }>({
   name: 'slashCommands',
 
+  /** Commands that make no sense where this editor is, by id. */
+  addOptions() {
+    return { omit: [] };
+  },
+
   addProseMirrorPlugins() {
+    const { omit } = this.options;
     return [
       Suggestion({
         pluginKey: slashCommandsPluginKey,
@@ -185,7 +191,7 @@ export const SlashCommands = Extension.create({
           // Nothing but this command being typed: the title is kept apart from the text.
           const { doc } = editor.state;
           const empty = doc.childCount === 1 && doc.firstChild!.type.name === "paragraph" && doc.firstChild!.textContent === `/${query}`;
-          return getSlashCommands(query, empty);
+          return getSlashCommands(query, empty).filter((item) => !omit.includes(item.id));
         },
         render: () => {
           return {

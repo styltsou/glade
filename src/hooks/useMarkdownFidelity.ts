@@ -7,14 +7,15 @@ import { blockLayout } from "@/lib/blockLayout";
 import { splitNoteTitle, restoreNoteTitle, withNoteTitle, type NoteTitle } from "@/lib/noteTitle";
 import { appendTrailingBlanks, baselineOf, countTrailingEmpties, isEmptyParagraph, topLevelNodes } from "@/lib/trailingBlanks";
 
-export function useMarkdownFidelity() {
+/** `titled`: a first H1 is the note's title, shown apart from the text. */
+export function useMarkdownFidelity(titled = true) {
   const fidelityRef = useRef<Fidelity | null>(null);
   const loadedRef = useRef<{ source: string; nodes: Node[] }>({ source: "", nodes: [] });
   const titleRef = useRef<{ title: NoteTitle; heading: Node; original: Node[]; index: number } | null>(null);
 
   /** The editor contains only the body; the source retains the protected H1. */
   const snapshot = useCallback((editor: Editor, source: string) => {
-    const title = splitNoteTitle(source);
+    const title = titled ? splitNoteTitle(source) : { source, body: source, heading: "", index: -1 };
     appendTrailingBlanks(editor, title.body);
     const nodes = topLevelNodes(editor) as Node[];
     loadedRef.current = { source, nodes };
@@ -27,7 +28,7 @@ export function useMarkdownFidelity() {
     fidelityRef.current = layout && createFidelity(source, all, isEmptyParagraph,
       (content) => baselineOf(content.filter((node) => node !== hidden)),
       layout.regions);
-  }, []);
+  }, [titled]);
 
   const getMarkdown = useCallback((editor: Editor): string => {
     const storage = (editor.storage as any).markdown;

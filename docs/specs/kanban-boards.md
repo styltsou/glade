@@ -127,44 +127,67 @@ If the note already has a title, the title becomes the file name and its H1 is r
 
 ## The board view
 
-- The board replaces the text area, below the usual title, tags and properties. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit. **Add column** is a dashed slot of the same width after the last one.
+- The board replaces the text area, below the usual title, tags and properties. The toolbar has no table of contents button, as a board has no headings to list. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit. **Add column** is a dashed slot of the same width after the last one.
 - Properties start collapsed on a board, because the one every board has is plumbing. Opening them is remembered as for any note.
-- **Toggle raw markdown** switches between the board and its Markdown source. The rich text editor isn't offered for a board.
+- **Toggle raw markdown** switches between the board and its Markdown source. The rich text editor isn't offered for a board as a whole, only for a card's description.
 - When the file can't be shown as a board, it opens in the normal editor with a short notice above it, for example: "Shown as a note: there is text between columns on line 14."
 - Reading mode doesn't apply, so its toggle is hidden.
 
 **Cards**
-- Show rendered Markdown: links, wiki links, inline formatting, nested lists. `<br>` is a line break, as in the plugin. Links open the way they do in notes.
-- A card shows its text alone, with no done state: the column says where it stands. The file still stores every card with a checkbox, as Obsidian expects, and a card ticked there looks like any other in Glade.
-- A task list inside a card shows checkboxes; clicking one ticks it in the file. A ticked item is muted.
-- Images are shown at the card's width, found as in notes, and open in the lightbox when clicked.
-- Click or right-click a card for its menu: **Edit**, **Add checklist**, **Move to** another column (at its end), and **Delete**.
-- Editing changes the Markdown in place. Enter finishes, Shift+Enter adds a line. Escape or clicking away also keeps the text, as in the title field.
-- On a checklist line, Shift+Enter starts the next item, and on an empty one ends the list. Empty items left at the end of a card are not kept.
-- Typing `[[` offers notes, and picking one writes a link to it. Pasting an image, or dropping one from the file manager, saves it as notes do and writes its link.
-- Deleting shows a notice with **Undo** for eight seconds. The button does nothing once the board has changed again; `Cmd/Ctrl+Z` still works.
-- **Add card** at the bottom of each column stays open after Enter, for adding several in a row. An empty card is not written.
+
+A card is one Markdown list item, read as two things: its first line is the **title**, and the rest is the **description**. Obsidian shows both as the card's text. A card whose first line is a checklist item, a list, a quote, a code block or only pictures has no title. A picture written beside the title is shown with the description, and moves to its own line when the card is next written.
+
+On the board, a card shows its front:
+- Its first picture as a cover, the title with its links, a mark if it has a description, and its checklist count (`2/5`). No done state: the column says where it stands. The file still stores every card with a checkbox, as Obsidian expects.
+- Clicking it, or Enter, opens it. Right-click gives **Open**, **Move to** another column (at its end) and **Delete**.
+
+Opened, a card lies over **its own pane**, not the window: other panes and the sidebar stay usable. A click beside it, the close button or Escape closes it. The board behind it is blurred. It is up to 672px wide, and its top is where the command palette's is. Its title is 22px, its description 16px, and its checklist the size of text on the board (15px). The card fades in while growing from 98% (120 ms) and out again faster (80 ms), and can be turned around halfway. It starts only once its first frame is drawn, or a slow first frame would swallow it. With reduced motion it only fades. It holds:
+- **Its column**, which is also how to move it from here, with **Delete** and close beside it. Deleting shows a notice with **Undo** for eight seconds. The button does nothing once the board has changed again; `Cmd/Ctrl+Z` still works.
+- **The title**, shown rendered, so its links read and open as links. Click it, or press Enter on it, to write it in the same place. Enter or Escape finishes. An emptied title goes back to what it was.
+- **The description**, shown rendered and written rendered, in the notes' own editor: the same shortcuts, selection bar, `/` commands (without the assistant, board, table, diagram and math), link popovers and pasted pictures. Click it, or press Enter on it, to write in the same place, with the caret where the click was. Nothing moves when it does: the shown text and the field share their styles (`.card-notes`). The field is at least three lines high, and eases to that and back in 150 ms. Ended by a press beside it, it keeps its height until the press is let go, so that what was pressed stays under the pointer. Enter starts a paragraph and Shift+Enter breaks the line; `Cmd/Ctrl+Enter`, Escape or clicking away finishes. Escape closes an open list first. There is no button for it, as in the other fields: what is typed is already in the board.
+  - Blocks that aren't touched are written back as they were. In an edited one, a line break stays a plain line break, as the plugin shows it, and not a note's backslash; markers are written as in notes (`*` becomes `-`).
+  - There is no switch to its Markdown: **Toggle raw markdown** shows the whole board's.
+- **The checklist**, once one is added with **Add checklist**: a progress bar and one row for each item, to tick, rewrite in place or remove, with the checkboxes notes have. **Add an item** stays open after Enter. An item left empty is removed, and a checklist with no items goes.
+- `[[` and `@` offer notes in the title, the description and items, and while adding a card. As in notes, `[[` writes a wiki link and `@` a Markdown one. The list hangs from the `[[` or `@` itself, above it where there is no room below, and follows it as the card scrolls. References have the link color they have in notes. An `@` that names no note is just text and shows no list, and neither does one in code or in one of the plugin's dates (`@{`). Pasting a picture, or dropping one from the file manager, saves it as notes do and writes its link.
+
+The checklist is the task list at the end of the card's text, so the file needs nothing new and Obsidian shows it as tasks. A task list with other text after it stays part of the description, where it can still be ticked.
+
+What is typed goes into the board as it is typed, so it saves like a note. Each field written is one step of undo. The card closes when the file is changed by something else, or a conflict has to be answered.
+
+- **Add card** at the bottom of each column writes a title in place and stays open after Enter, for adding several in a row. An empty card is not written.
 - Dragging a card into a column with a done marker ticks its checkbox in the file, and dragging it out unticks it, as in the plugin. Nothing on the card changes.
 
 **Columns**
-- Rename by clicking the name, drag by the header to reorder, delete from a menu. Deleting a column that has cards asks first. The menu button shows on hover or keyboard focus, and always on touch screens.
+- Rename by clicking the name, drag by the header to reorder, delete from a menu. The menu also has **Move left**, **Move right**, **Move to start** and **Move to end**, off where there is nowhere to go and left out for an only column. The columns slide to their new places in 220 ms, from where they are on screen, with the board scrolled so that the moved one is in view. Deleting a column that has cards asks first. The menu button shows on hover or keyboard focus, and always on touch screens.
 - Done markers are read and kept but not shown or set in Glade. A new board has one on its last column.
 - A name such as `Doing (3)` is shown as written. The plugin reads the number as a card limit; Glade doesn't enforce it.
 
+**While it loads**
+- A file the folder scan knows is a board shows a board's outline, with its columns where the real ones will be, instead of a note's. A file opened on its own has not been scanned, so it shows the ordinary loading state.
+
 **Dragging**
-- What is carried is lifted, follows the pointer exactly and settles where it lands. Its landing place shows as a dashed slot, the column it is over is outlined, and the counts follow it.
-- A column is carried with its cards.
+- What is carried is lifted and follows the pointer exactly. A card also tilts by 3° around the point it is held by. Let go, it goes straight and flat into its place in 100 ms. Its landing place shows as a dashed slot, the column it is over is outlined, and the counts follow it.
+- A column is carried with its cards, and doesn't tilt.
+- Ctrl+click (Cmd+click on a Mac) selects cards, in any columns. Dragging one of them takes them all: they gather into a stack under the one that is held, with their number on it, and land together in the order they had on the board, column by column. It is one change to undo. A drop ends the selection, and so do Escape, opening a card and clicking the background; a cancelled drag keeps it. The card menu and Delete are for the one card they are used on.
+- With Ctrl (Cmd) held over the board, an open hand shows on cards and empty space, and a closed one while pressed, as a click then selects and doesn't open. A link in a card keeps its pointer: Ctrl+click opens it in a new tab.
+- When its cards change, a column eases to its new height in 150 ms, and the cards slide to their new places with it. This holds for adding, deleting and **Move to** as well as dragging. A field being typed in grows at once.
 - Nothing animates for a keyboard drag or with reduced motion.
+
+**Moving around**
+- A board wider than the pane scrolls sideways by dragging its empty space, as in Trello, or by holding Space and dragging from anywhere on it, cards included.
+- A new column starts out named “New column”, selected so that typing replaces it. It is named in a column's header, which grows into the column in 150 ms once Enter or a click elsewhere adds it. Escape adds nothing.
+- Naming a new column scrolls the board to its end, and adding it with Enter keeps it in view.
+- Space only pans while the pointer is over the board and nothing is being written. On a card or column header reached with Tab or the arrow keys, it still picks that up.
 
 **Keyboard and undo**
 - Cards and columns can be focused, and moved with the keyboard as well as the pointer: Space picks up, the arrow keys move (up and down a column, left and right between columns), Space or Enter drops and Escape cancels. Focus stays with what was moved.
-- On a focused card, Enter edits it, Delete or Backspace removes it, and the menu key or Shift+F10 opens its menu. On a focused column header, Enter renames it.
+- On a focused card, Enter opens it, Delete or Backspace removes it, and the menu key or Shift+F10 opens its menu. On a focused column header, Enter renames it.
 - `Cmd/Ctrl+Z` undoes the last board change, and redo works too. History lasts while the board is open.
 
 ## How it fits the code
 
 - **`src/lib/board.ts`** (new, no React): parses the body into parts with their source ranges and applies each action as a text edit. It builds on `markdown-it`, as `markdownFidelity.ts` does. Link reference definitions produce no token there, so uncovered lines must be looked for directly.
-- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardText.tsx` renders a card, `CardInput.tsx` writes one (`checklist.ts` holds what Shift+Enter does) and `keyboardMove.ts` decides where an arrow key takes what is carried.
+- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardFront.tsx` is a card on the board and `CardDialog.tsx` an opened one, `parts.ts` splits a card into title, description and checklist, `useCardFade.ts` brings that in and out, `useColumnGlide.ts` slides columns moved from a menu, `caret.ts` finds a click in the Markdown and a character of a field on screen, `CardText.tsx` renders Markdown, `CardInput.tsx` writes it as text (titles, items and new cards), `CardEditor.tsx` writes a description in the rich editor with `cardExtensions.ts` (the notes' extensions, with a card's line breaks) and `keyboardMove.ts` decides where an arrow key takes what is carried.
 - **Board detection** reads `properties`, which `read_note` already returns.
 - **Drag and drop** uses `@dnd-kit/core` and `@dnd-kit/sortable`. They work with pointer events, so they don't depend on native drag and drop.
 - **Undo** is a list of earlier body texts.
@@ -174,7 +197,7 @@ Things that would go wrong if missed (all are handled):
 - `handleToggleRawMode` takes its text from the rich editor. For a board it must come from the board, or changes made there are lost.
 - Raw mode shows the body without frontmatter, so removing the property happens in the properties panel. The view must switch as soon as it is gone.
 - A card being edited counts as unsaved. It must be written when the tab closes or the window loses focus, and must bring up the conflict choice if the file changes on disk meanwhile. A drag in progress is cancelled by such a change.
-- Markdown export adds an H1 to files without one. It must not do that for boards when frontmatter is kept.
+- `editor/EditorTools.tsx` holds the selection bar and the popovers of the rich editor, for notes and descriptions alike.
 - The outline, preview rail, block handles, find bar and inline AI work on the rich editor and must be hidden in the board view. The rich editor stays mounted, hidden, because the rest of the pane needs its view.
 
 Search, backlinks, links in cards, renames, and agents editing the file all work on Markdown files and should need no change.
@@ -195,10 +218,11 @@ The board is finished when this list is. After that it gets bug fixes only. Unti
 **Built** (not yet tried in the desktop app)
 
 - [x] **No done state on cards.** The column says where a card stands, so the check mark, the muted text and **Mark as done** go, and so does the column menu's **Mark cards as done**. Files keep their checkboxes and done markers: a card moved into or out of a marked column still has its checkbox changed, and new boards still mark their last column, so that Obsidian agrees. A card ticked in Obsidian looks like any other in Glade, and its tick is kept.
-- [x] **Checklists in cards.** A task list inside a card shows real checkboxes, and clicking one changes that one character in the file. **Add checklist** in the card's menu starts one. While editing, Shift+Enter on a checklist line starts the next item.
-- [x] **Images in cards.** An image in a card's Markdown is shown at the card's width, found the same way as in notes. Pasting or dropping one while editing a card saves it as notes do.
+- [x] **Cards open in a dialog**, with a title and a description. The front shows a cover, the title, and marks for a description and a checklist.
+- [x] **Checklists in cards.** An opened card has its checklist as a section of its own, with progress. Ticking an item changes one character in the file.
+- [x] **Images in cards.** A card's first picture is its cover; the description shows them all, found the same way as in notes. Pasting or dropping one into an opened card saves it as notes do.
 - [x] **A board icon** in the sidebar, tabs, pinned rows, folder cards and the drag preview.
-- [x] **The `[[` picker while editing a card.**
+- [x] **The `[[` and `@` pickers in every field of a card.**
 
 A checklist in a card is stored as an indented task list:
 
@@ -221,7 +245,7 @@ A checklist in a card is stored as an indented task list:
 - [ ] A Glade board opens with the same columns and cards, checklists and images included.
 - [ ] After Obsidian has saved it, it still opens and edits correctly in Glade.
 
-**Decided against:** swimlanes, card limits, automations, due dates, reminders, labels and colours, assignees, comments, the plugin's table and list views, dragging between two boards, and search or filter within a board.
+**Decided against:** a separate checklist section beside the description, attachments, swimlanes, card limits, automations, due dates, reminders, labels and colours, assignees, comments, the plugin's table and list views, dragging between two boards, and search or filter within a board.
 
 **Only if missed in real use:** archiving cards from Glade, turning a card into a note, and polish for touch screens.
 
@@ -229,7 +253,8 @@ A checklist in a card is stored as an indented task list:
 
 Checked on 2026-12-28:
 
-- Unit and component tests for parsing, every edit, arrow-key moves, saving, conflicts and creation, and the card menu, its keys and the delete notice; the whole suite passes (1,251 tests). The Rust suite passed with the export change covered. Ticking a checklist item, **Add checklist**, the `[[` picker, a pasted image and the board icon have tests too.
+- Unit and component tests for parsing, every edit, title and description, arrow-key moves, saving, conflicts and creation, the card dialog, the menu keys and the delete notice.
+- In a browser, over an in-memory file, in both themes: the card fronts, a card opened inside its pane, single frames of it opening, closing and turning around, adding a checklist item, closing by a click beside the card, the `[[` list and a picture opened from a card.
 - In a browser, with the real editor pane over an in-memory file, after the redesign of the board view: in the dark theme, editing, **Move to**, deleting and undoing, adding a card, dragging cards and columns, moving a card by keyboard, the menu keys and a link in a card; in the light theme, the layout and the card menu.
 
 Not checked:

@@ -5,6 +5,7 @@ import { displayImageSrc } from "@/components/editor/extensions/LocalImage";
 import { openLightbox } from "@/components/Lightbox";
 import { openLink } from "@/lib/openLink";
 import { useStore } from "@/store";
+import { cn } from "@/lib/utils";
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 parseWikiLinks(markdown);
@@ -45,11 +46,12 @@ markdown.renderer.rules.image = (tokens, index, options, env, self) => {
 };
 
 /** A card's Markdown. Its links open as they do in a note. */
-export function CardText({ text, notePath, onToggle }: {
+export function CardText({ text, notePath, onToggle, className }: {
   text: string;
   notePath: string;
   /** Tick or untick the checklist item on a line; without it the boxes only show. */
   onToggle?: (line: number) => void;
+  className?: string;
 }) {
   // A changed picture on disk gets a new address.
   const assets = useStore((s) => s.assetsVersion);
@@ -88,7 +90,7 @@ export function CardText({ text, notePath, onToggle }: {
   return (
     <div
       ref={box}
-      className="min-w-0 break-words text-sm leading-5 [&_a]:cursor-pointer [&_a]:underline [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_img]:my-1 [&_img]:max-h-64 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-md [&_input]:mr-0.5 [&_input]:size-3.5 [&_input]:cursor-pointer [&_input]:align-[-0.15em] [&_input]:accent-primary [&_ol]:list-decimal [&_ol]:pl-4 [&_p+p]:mt-2 [&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-4 [&_li.task]:list-none [&_li.task]:-ml-4 [&_li.done]:text-muted-foreground"
+      className={cn("card-text min-w-0 break-words text-sm leading-5 [&_a]:cursor-pointer [&_a]:underline [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_img]:my-1 [&_img]:max-h-64 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-md [&_ol]:list-decimal [&_ol]:pl-4 [&_p+p]:mt-2 [&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-4 [&_li.task]:list-none [&_li.task]:-ml-4 [&_li.done]:text-muted-foreground [&_li.done]:line-through", className)}
       // A press on a box is not the start of a drag.
       onPointerDown={(event) => {
         if ((event.target as Element).closest("input")) event.stopPropagation();

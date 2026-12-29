@@ -672,16 +672,19 @@
 /* Web links: bold text color, underlined, with a matching link icon. The class is an editor
    decoration, which ProseMirror renders as spans *inside* the <a>; styling the
    <a> through :has() keeps it to one icon when a link has mixed formatting. */
+.card-notes a[href^="http"],
 .tiptap-editor a.editor-link:has(.link-web) {
   color: inherit;
   font-weight: 600;
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
+.card-notes a[href^="http"]:hover,
 .tiptap-editor a.editor-link:has(.link-web):hover {
   text-decoration-color: currentColor;
 }
 
+.card-notes:not(.tiptap-editor) a[href^="http"]::after,
 .tiptap-editor a.editor-link:has(.link-web)::after {
   content: "";
   display: inline-block;
@@ -936,4 +939,249 @@
   .tiptap-editor .toc-flash {
     animation: none;
   }
+}
+
+/* Checkboxes in a board card's text, which is plain HTML: drawn like ui/checkbox. */
+/* References look as they do in notes; web links stay the color of the text. */
+.card-text a:not([href^="http"]) {
+  color: hsl(var(--primary));
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: hsl(var(--primary) / 0.4);
+  transition: text-decoration-color 150ms var(--ease-ui);
+}
+
+.card-text a:not([href^="http"]):hover {
+  text-decoration-color: hsl(var(--primary));
+}
+
+.card-text a:not([href^="http"]) :is(strong, em, s, code) {
+  color: inherit;
+}
+
+.card-text input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0 0.25rem 0 0;
+  vertical-align: -0.2em;
+  border: 1px solid hsl(var(--input));
+  border-radius: calc(var(--radius) - 4px);
+  outline: none;
+}
+
+.card-text input[type="checkbox"]:checked {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary));
+}
+
+.card-text input[type="checkbox"]:checked::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: hsl(var(--primary-foreground));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 1rem no-repeat;
+}
+
+.card-text input[type="checkbox"]:focus-visible {
+  border-color: hsl(var(--ring));
+  box-shadow: 0 0 0 3px hsl(var(--ring) / 0.5);
+}
+
+/* ── A card's description ──────────────────────────────────────────────────
+   Shown (`.card-text`) and written (`.tiptap-editor`) by different means, which
+   must look the same: nothing may move when a click turns one into the other.
+   Tighter than a note, for the little room there is. The class is doubled to win
+   over the note's own rules. */
+.card-notes.card-notes {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  letter-spacing: -0.011em;
+  color: hsl(var(--editor-text));
+  overflow-wrap: anywhere;
+}
+
+.card-notes.ProseMirror {
+  min-height: 4.5rem;
+  /* A space at the end of a line takes no room, as in the shown text, or lines would break elsewhere. */
+  white-space: pre-wrap;
+}
+
+.card-notes.card-notes :where(p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre, table, .code-block, .note-table-scroller),
+.card-notes.card-notes li[data-type="taskItem"],
+.card-notes.card-notes p.image-paragraph {
+  margin: 0;
+}
+
+.card-notes.card-notes > * + *,
+.card-notes.card-notes > p.image-paragraph + *,
+.card-notes.card-notes > * + p.image-paragraph,
+.card-notes.card-notes blockquote > * + * {
+  margin-top: 0.75rem;
+}
+
+.card-notes.card-notes > * + :is(h1, h2, h3) {
+  margin-top: 1rem;
+}
+
+.card-notes.card-notes :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  letter-spacing: -0.011em;
+  color: hsl(var(--foreground));
+}
+
+.card-notes.card-notes h1 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+.card-notes.card-notes h2 {
+  font-size: 1.125rem;
+}
+
+.card-notes.card-notes :is(ul, ol) {
+  padding-left: 1.25rem;
+}
+
+.card-notes.card-notes ul ul {
+  list-style-type: circle;
+}
+
+.card-notes.card-notes ul ul ul {
+  list-style-type: square;
+}
+
+.card-notes.card-notes ::marker {
+  color: hsl(var(--editor-text) / 0.75);
+}
+
+.card-notes.card-notes :is(ul, ol) > * + * {
+  margin-top: 0.25rem;
+}
+
+.card-notes.card-notes li :is(ul, ol) {
+  margin: 0.25rem 0 0;
+}
+
+.card-notes.card-notes li > p + p,
+.card-notes.card-notes li > div > p + p {
+  margin-top: 0.5rem;
+}
+
+/* A box, and the text beside it on every line. */
+.card-notes.card-notes ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.card-notes.card-notes li[data-type="taskItem"] {
+  gap: 0.5rem;
+}
+
+.card-notes.card-notes li[data-type="taskItem"] > label {
+  height: 1.5rem;
+}
+
+.card-notes.card-notes li[data-type="taskItem"] > label [data-slot="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.card-notes.card-notes li.task {
+  position: relative;
+  list-style: none;
+  margin-left: -1.25rem;
+  padding-left: 1.625rem;
+}
+
+.card-notes.card-notes li.task input[type="checkbox"] {
+  position: absolute;
+  top: 0.1875rem;
+  left: 0;
+  margin: 0;
+}
+
+.card-notes.card-notes blockquote {
+  padding-left: 1.1rem;
+  border-left: 3px solid hsl(var(--primary) / 0.45);
+  border-radius: 2px;
+  color: hsl(var(--muted-foreground));
+}
+
+.card-notes.card-notes strong {
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+
+.card-notes.card-notes s {
+  opacity: 0.4;
+}
+
+.card-notes.card-notes :not(pre) > code {
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  background: hsl(var(--foreground) / 0.07);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  letter-spacing: 0;
+}
+
+.card-notes.card-notes:not(.tiptap-editor) pre,
+.card-notes.card-notes .code-block {
+  font-family: "JetBrains Mono", "Fira Code", monospace;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  letter-spacing: -0.011em;
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border) / 0.8);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-xs);
+  overflow-x: auto;
+}
+
+.card-notes.card-notes:not(.tiptap-editor) pre,
+.card-notes.card-notes .code-block-content {
+  padding: 0.75rem 1rem;
+}
+
+.card-notes.card-notes pre code {
+  display: block;
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+
+/* The language and the copy button come up over the code, which stays where it was. */
+.card-notes.card-notes .code-block-header {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  padding: 0.375rem;
+  opacity: 0;
+  transition: opacity 150ms var(--ease-ui);
+}
+
+.card-notes.card-notes .code-block:hover .code-block-header,
+.card-notes.card-notes .code-block-header:focus-within {
+  opacity: 1;
+}
+
+.card-notes.card-notes hr {
+  height: 1px;
+  margin: 1rem 0;
+  border: 0;
+  background: linear-gradient(90deg, transparent, hsl(var(--border)), transparent);
+}
+
+.card-notes.card-notes img:not(.ProseMirror-separator) {
+  display: inline-block;
+  max-width: 100%;
+  max-height: 16rem;
+  margin: 0.25rem 0;
+  border-radius: var(--radius-md);
+  vertical-align: bottom;
 }

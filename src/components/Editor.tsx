@@ -1,4 +1,6 @@
 import { useEditor, type UseEditorOptions } from "@tiptap/react";
+import { useIsBoard } from "@/components/FileIcon";
+import { EditorSkeleton } from "@/components/editor/EditorSkeleton";
 import { KindIcon } from "@/components/KindIcon";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -98,6 +100,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   // A board is shown in place of the text while the file reads as one. Otherwise the note
   // stays a note, and says why.
   const isBoard = isBoardNote(activeNote);
+  // Before it has been read, the folder scan may know.
+  const expectsBoard = useIsBoard(path);
   const isBoardRef = useRef(isBoard);
   isBoardRef.current = isBoard;
   const [boardBody, setBoardBody] = useState("");
@@ -920,6 +924,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   }
 
   if (!activeNote) {
+    if (expectsBoard) return <EditorSkeleton path={path} />;
     return (
       <div className="flex flex-col flex-1 h-full bg-background items-center justify-center select-none">
         <KindIcon kind="note" large className="size-10 text-muted-foreground mb-4" richClassName="size-14" />
@@ -953,7 +958,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         isEditMode={isEditMode || showBoard}
         hasHeadings={!showBoard && tocHeadings.length > 0}
         isTocOpen={isTocOpen}
-        onToggleToc={handleToggleToc}
+        // A board has no contents to list, so no button for them either.
+        onToggleToc={showBoard ? undefined : handleToggleToc}
         hasLinks={hasLinks}
         isReferencesOpen={isReferencesOpen && hasLinks}
         onToggleReferences={handleToggleReferences}
@@ -995,7 +1001,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
           isEditMode={isEditMode}
           onExitEditMode={handleExitEditMode}
           board={showBoard && (
-            <BoardView key={activeNote.path} body={boardBody} notePath={activeNote.path} onChange={onBoardChange} focused={focused} />
+            <BoardView key={activeNote.path} body={boardBody} notePath={activeNote.path} onChange={onBoardChange} focused={focused} blocked={conflict !== null} />
           )}
           notice={!isRawMode && boardCheck?.ok === false ? `Shown as a note: ${boardCheck.reason}.` : null}
         />

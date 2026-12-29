@@ -1,30 +1,47 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { MentionList, type MentionListHandle } from "@/components/editor/MentionList";
-import { createNoteSearch, findWikiLinkQuery, selectedNoteLink, type SuggestionItem } from "@/components/editor/noteLinking";
+import { createNoteSearch, findMentionQuery, findWikiLinkQuery, selectedNoteLink, type SuggestionItem } from "@/components/editor/noteLinking";
 import { imageMarkdown, linkImageFiles, savePastedImages } from "@/lib/insertImage";
-import { nextItem } from "./checklist";
+import { cn } from "@/lib/utils";
+import { characterBox } from "./caret";
 
 /** Images dropped from the file manager onto the card being written. */
 export const DROP_IMAGES = "glade:drop-images";
 
-/** A `[[` being typed, and where its list of notes goes. */
+/** A `[[` or `@` being typed. */
 interface Picker {
   from: number;
+  /** Written as a wiki link; a mention becomes a Markdown link, as in notes. */
+  wiki: boolean;
   query: string;
-  position: { top?: number; bottom?: number; left: number };
 }
 
-export function CardInput({ label, notePath, value, onChange, onFinish }: {
+/** The narrowest its list of notes gets. */
+const LIST_WIDTH = 200;
+
+/** As tall as its text. */
+function fit(field: HTMLTextAreaElement) {
+  field.style.height = "0";
+  field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+}
+
+export function CardInput({ label, notePath, value, onChange, onFinish, placeholder = "Write a card…", caretAt, field: outer, className }: {
   label: string;
   notePath: string;
   value: string;
   onChange: (value: string) => void;
   /** `again` asks for another new card, after Enter. */
   onFinish: (again?: boolean) => void;
+  placeholder?: string;
+  /** Where the caret starts, when the field takes the place of its text; else at the end. */
+  caretAt?: number;
+  /** Holds the field itself while it is there. */
+  field?: MutableRefObject<HTMLElement | null>;
+  className?: string;
 }) {
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<HTMLTextAreaElement | null>(null);
   /** Where the caret goes once a change made here has rendered. */
   const caret = useRef<number | null>(null);
   /** An image is on its way, maybe behind a question: the card stays open for it. */
@@ -33,47 +50,83 @@ export function CardInput({ label, notePath, value, onChange, onFinish }: {
   change.current = onChange;
 
   const [picker, setPicker] = useState<Picker | null>(null);
+  const [position, setPosition] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const [notes, setNotes] = useState<SuggestionItem[] | null>(null);
   const list = useRef<MentionListHandle>(null);
   const search = useRef<ReturnType<typeof createNoteSearch> | null>(null);
+  /** The `[[` or `@` whose list was closed with Escape, so letting the key go doesn't reopen it. */
+  const dismissed = useRef<number | null>(null);
 
   useEffect(() => {
     const field = input.current!;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
+    // In the place of its text it is where the eye is, and nothing should move.
+    field.focus({ preventScroll: caretAt !== undefined });
+    const at = caretAt ?? field.value.length;
+    field.setSelectionRange(at, at);
   }, []);
   useLayoutEffect(() => {
     const field = input.current!;
-    field.style.height = "0";
-    field.style.height = `${field.scrollHeight + 2}px`;
+    fit(field);
     if (caret.current !== null) {
       field.setSelectionRange(caret.current, caret.current);
       caret.current = null;
     }
   }, [value]);
+  useEffect(() => {
+    // Tests have no ResizeObserver.
+    if (typeof ResizeObserver === "undefined") return;
+    const field = input.current!;
+    let width = field.offsetWidth;
+    // Its lines break elsewhere when the pane gets wider or narrower.
+    const observer = new ResizeObserver(() => {
+      if (field.offsetWidth === width) return;
+      width = field.offsetWidth;
+      fit(field);
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, []);
 
   const set = (next: string, at: number) => {
     caret.current = at;
     change.current(next);
   };
 
-  /** Offer notes while the caret is in a `[[`. */
+  /** Offer notes while the caret is in a `[[` or an `@`. */
   const look = () => {
     const field = input.current!;
-    const match = field.selectionStart === field.selectionEnd ? findWikiLinkQuery(field.value.slice(0, field.selectionStart)) : null;
-    if (!match) {
+    const before = field.value.slice(0, field.selectionStart);
+    const wiki = field.selectionStart === field.selectionEnd ? findWikiLinkQuery(before) : null;
+    const match = wiki ?? (field.selectionStart === field.selectionEnd ? findMentionQuery(before) : null);
+    if (!match) dismissed.current = null;
+    if (!match || match.from === dismissed.current) {
       setPicker(null);
       setNotes(null);
       return;
     }
-    const box = field.getBoundingClientRect();
-    const above = window.innerHeight - box.bottom < 340 && box.top > window.innerHeight - box.bottom;
-    setPicker({
-      from: match.from,
-      query: match.query,
-      position: above ? { bottom: window.innerHeight - box.top + 4, left: box.left } : { top: box.bottom + 4, left: box.left },
-    });
+    setPicker({ from: match.from, wiki: wiki !== null, query: match.query });
   };
+
+  // The list hangs from the `[[` or `@` itself, as in notes, and follows it as the card scrolls.
+  const from = picker?.from;
+  useLayoutEffect(() => {
+    if (from === undefined) return;
+    const place = () => {
+      const box = characterBox(input.current!, from);
+      const below = window.innerHeight - box.bottom;
+      const left = Math.max(0, Math.min(box.left, window.innerWidth - LIST_WIDTH));
+      setPosition(below < 340 && box.top > below
+        ? { left, bottom: window.innerHeight - box.top + 4 }
+        : { left, top: box.bottom + 4 });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [from, value]);
 
   const query = picker?.query;
   useEffect(() => {
@@ -87,7 +140,7 @@ export function CardInput({ label, notePath, value, onChange, onFinish }: {
   const link = (note: { id: string; label: string }) => {
     const field = input.current!;
     if (!picker) return;
-    const { label: name, href, wikiAlias } = selectedNoteLink(notePath, note.id, note.label, true);
+    const { label: name, href, wikiAlias } = selectedNoteLink(notePath, note.id, note.label, picker.wiki);
     const text = `${wikiAlias ? `${href.slice(0, -2)}|${name}]]` : `[${name.replace(/[\[\]]/g, "\\$&")}](${href})`} `;
     set(field.value.slice(0, picker.from) + text + field.value.slice(field.selectionStart), picker.from + text.length);
     setPicker(null);
@@ -122,17 +175,20 @@ export function CardInput({ label, notePath, value, onChange, onFinish }: {
   return (
     <>
       <textarea
-        ref={input}
+        ref={(element) => {
+          input.current = element;
+          if (outer && element) outer.current = element;
+        }}
         data-card-input
         aria-label={label}
         rows={1}
-        placeholder="Write a card…"
+        placeholder={placeholder}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
           look();
         }}
-        // The caret can leave a `[[` without typing.
+        // The caret can leave a `[[` or an `@` without typing.
         onSelect={look}
         onPaste={(event) => {
           const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
@@ -150,6 +206,7 @@ export function CardInput({ label, notePath, value, onChange, onFinish }: {
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
+              dismissed.current = picker.from;
               setPicker(null);
               setNotes(null);
               return;
@@ -162,24 +219,18 @@ export function CardInput({ label, notePath, value, onChange, onFinish }: {
               return;
             }
           }
-          if (event.key === "Enter" && event.shiftKey) {
-            const next = nextItem(value, event.currentTarget.selectionStart);
-            if (!next) return;
-            event.preventDefault();
-            set(next.value, next.caret);
-            return;
-          }
           if (event.key !== "Escape" && event.key !== "Enter") return;
           event.preventDefault();
           event.stopPropagation();
           if (!adding.current) onFinish(event.key === "Enter");
         }}
-        className="w-full shrink-0 resize-none overflow-hidden rounded-lg border border-primary bg-background px-3 py-2 text-sm leading-5 shadow-sm outline-none placeholder:text-muted-foreground dark:bg-muted"
+        className={cn("w-full shrink-0 resize-none overflow-hidden rounded-lg border border-primary bg-background px-3 py-2 text-sm leading-5 shadow-sm outline-none placeholder:text-muted-foreground dark:bg-muted", className)}
       />
-      {picker && notes && createPortal(
+      {/* An `@` with no such note is just text, so it says nothing. */}
+      {picker && position && notes && (picker.wiki || notes.length > 0) && createPortal(
         // A click in the list must not finish the card.
         <div onMouseDown={(event) => event.preventDefault()}>
-          <MentionList ref={list} items={notes} command={link} position={picker.position} />
+          <MentionList ref={list} items={notes} command={link} position={position} />
         </div>,
         document.body,
       )}

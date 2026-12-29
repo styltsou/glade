@@ -23,8 +23,8 @@ describe("slash commands in multiple editors", () => {
     registerSlashCommandCallbacks(first, firstStart, vi.fn(), firstExit);
     registerSlashCommandCallbacks(second, secondStart, vi.fn(), secondExit);
     const createPlugins = SlashCommands.config.addProseMirrorPlugins!;
-    createPlugins.call({ editor: first } as any);
-    createPlugins.call({ editor: second } as any);
+    createPlugins.call({ editor: first, options: { omit: [] } } as any);
+    createPlugins.call({ editor: second, options: { omit: [] } } as any);
     const [firstMenu, secondMenu] = suggestions.slice(-2).map((suggestion) => suggestion.render());
     const props = { clientRect: () => ({}) } as unknown as SuggestionProps;
     firstMenu.onStart(props);

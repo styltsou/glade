@@ -28,6 +28,16 @@ export function findWikiLinkQuery(before: string) {
   return { from: match.index, query: match[1], text: match[0] };
 }
 
+/** An `@` being typed in Markdown source: after a space or at a line's start, as in notes, and not in code. `@{` is a date in the Obsidian Kanban plugin. */
+export function findMentionQuery(before: string) {
+  const match = /(?<!\S)@([^\s@{]*)$/.exec(before);
+  if (!match) return null;
+  const fences = before.match(/^[ \t]*(?:```|~~~)/gm)?.length ?? 0;
+  const line = before.slice(before.lastIndexOf('\n') + 1);
+  if (fences % 2 === 1 || (line.match(/`+/g)?.length ?? 0) % 2 === 1) return null;
+  return { from: match.index, query: match[1], text: match[0] };
+}
+
 export function selectedNoteLink(from: string, id: string, title: string | null | undefined, useWiki: boolean) {
   const windows = /^Win/i.test(navigator.platform);
   const relative = windows ? relativeLink(from.replace(/\\/g, '/'), id.replace(/\\/g, '/')) : relativeLink(from, id);
