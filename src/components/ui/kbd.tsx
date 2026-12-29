@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, type LucideIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CornerDownLeftIcon, type LucideIcon } from "lucide-react";
 import { isMac, shortcutKeys, type Shortcut } from "@/lib/keybindings";
 import { cn } from "@/lib/utils";
 
@@ -9,6 +9,7 @@ const KEY_ICONS: Record<string, [icon: LucideIcon, label: string]> = {
   "→": [ArrowRightIcon, "Right arrow"],
   "↑": [ArrowUpIcon, "Up arrow"],
   "↓": [ArrowDownIcon, "Down arrow"],
+  "↵": [CornerDownLeftIcon, "Enter"],
 };
 
 function KeyName({ name, className }: { name: string; className?: string }) {
@@ -41,7 +42,7 @@ export function KbdGroup({ keys, className }: { keys: string[]; className?: stri
   );
 }
 
-/** A shortcut on one line without key caps, for menus and tooltips: `formatShortcut`, with icons for arrows. */
+/** A shortcut on one line without key caps, for menus and tooltips: `formatShortcut`, with icons for arrows and Enter. */
 export function ShortcutText({ shortcut }: { shortcut: Shortcut }) {
   return (
     <span className="whitespace-nowrap">

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { KEYBINDINGS, TAB_DIGITS, matchesShortcut, tabJumpTarget, bindingFor } from "./keybindings";
+import { KEYBINDINGS, TAB_DIGITS, matchesShortcut, tabJumpTarget, bindingFor, shortcutKeys } from "./keybindings";
 
 const press = (init: KeyboardEventInit) => new KeyboardEvent("keydown", init);
+
+it("names Enter and the arrows by the symbols drawn as icons", () => {
+	expect(shortcutKeys({ key: "Enter", shiftKey: true })).toContain("↵");
+	expect(shortcutKeys({ key: "ArrowLeft" })).toEqual(["←"]);
+});
 
 describe("tab jump shortcuts", () => {
 	it("binds Ctrl+1 to Ctrl+9, and 9 means the last tab", () => {

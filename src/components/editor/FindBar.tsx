@@ -3,6 +3,7 @@ import { IconSwap } from "@/components/ui/icon-swap";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowDown, ArrowUp, CaseSensitive, ChevronDown, ChevronRight, Replace, ReplaceAll, WholeWord, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { ShortcutText } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FIND_SHORTCUTS, formatShortcut } from "@/lib/keybindings";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,7 @@ export interface FindBarProps {
 interface BarButtonProps {
   label: string;
   /** Shown after the label, e.g. "Ctrl+Alt+C". */
-  hint?: string;
+  hint?: ReactNode;
   onClick: () => void;
   disabled?: boolean;
   /** Why it is disabled, said in its tooltip. The button gets no pointer events, so its wrapper shows the cursor and the tooltip. */
@@ -123,7 +124,6 @@ export function FindBar({
   const reduceMotion = useReducedMotion();
   const hasMatches = total > 0;
   const status = !query ? "" : hasMatches ? `${current} of ${total}` : "No results";
-  const mod = formatShortcut({ key: "Enter", mod: true });
 
   return (
     <div
@@ -196,10 +196,10 @@ export function FindBar({
         </div>
 
         <div className={BUTTONS}>
-          <BarButton label="Previous match" hint="Shift+Enter" onClick={onPrevious} disabled={!hasMatches}>
+          <BarButton label="Previous match" hint={<ShortcutText shortcut={{ key: "Enter", shiftKey: true }} />} onClick={onPrevious} disabled={!hasMatches}>
             <ArrowUp className="size-4" />
           </BarButton>
-          <BarButton label="Next match" hint="Enter" onClick={onNext} disabled={!hasMatches}>
+          <BarButton label="Next match" hint={<ShortcutText shortcut={{ key: "Enter" }} />} onClick={onNext} disabled={!hasMatches}>
             <ArrowDown className="size-4" />
           </BarButton>
           <BarButton label="Close" hint="Esc" onClick={onClose}>
@@ -232,10 +232,10 @@ export function FindBar({
                 className={cn(FIELD, "pr-2")}
               />
               <div className={BUTTONS}>
-                <BarButton label="Replace" hint="Enter" onClick={replace.onReplace} disabled={!hasMatches}>
+                <BarButton label="Replace" hint={<ShortcutText shortcut={{ key: "Enter" }} />} onClick={replace.onReplace} disabled={!hasMatches}>
                   <Replace className="size-4" />
                 </BarButton>
-                <BarButton label="Replace all" hint={mod} onClick={replace.onReplaceAll} disabled={!hasMatches}>
+                <BarButton label="Replace all" hint={<ShortcutText shortcut={{ key: "Enter", mod: true }} />} onClick={replace.onReplaceAll} disabled={!hasMatches}>
                   <ReplaceAll className="size-4" />
                 </BarButton>
               </div>

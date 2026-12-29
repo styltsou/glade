@@ -52,6 +52,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { applyBoardAction, normalizeText, parseBoard, type BoardCard, type ColumnAt } from "@/lib/board";
 import { isEditableTarget, isMac } from "@/lib/keybindings";
+import { ShortcutText } from "@/components/ui/kbd";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { CardDialog } from "./CardDialog";
@@ -864,7 +865,7 @@ const Card = memo(function Card({ id, card, notePath, selected, column, columns,
         <ContextMenuItem onSelect={() => { openNext.current = true; }}>
           <Maximize2 />
           Open
-          <ContextMenuShortcut>Enter</ContextMenuShortcut>
+          <ContextMenuShortcut><ShortcutText shortcut={{ key: "Enter" }} /></ContextMenuShortcut>
         </ContextMenuItem>
         {elsewhere.length > 0 && (
           <ContextMenuSub>
