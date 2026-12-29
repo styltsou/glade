@@ -44,3 +44,15 @@
   .group:hover .tab-icon { opacity: 0; transition-delay: 350ms; }
   .group:hover > .tab-close { opacity: 1; visibility: visible; transition-delay: 0s, 0s, 350ms, 350ms; }
 }
+
+/* The word that slides in before the name in a tab's tooltip (see TabTip). */
+.tab-tip-action {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  vertical-align: bottom;
+  opacity: 0;
+  transition: grid-template-columns 180ms var(--ease-ui), opacity 140ms ease-out;
+}
+.tab-tip-action > span { min-width: 0; overflow: hidden; white-space: nowrap; }
+.tab-tip-action[data-shown] { grid-template-columns: 1fr; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .tab-tip-action { transition: none; } }

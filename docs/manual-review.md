@@ -117,7 +117,8 @@ Tabs as they narrow (open five or six, then shrink the window):
 - [ ] A long name runs under the × and fades out there. A short one is not faded.
 - [ ] Once tabs are under 140px, only the active one shows its ×, the others when you point at them.
 - [ ] The smallest tabs show only their icon. Point at one and wait a moment: the × takes its place. A quick click switches to the tab and never closes it. Is the wait (0.35s) right?
-- [ ] A pinned tab does the same with its pin.
+- [ ] A pinned tab does the same with its pin, and its tooltip says “Unpin”.
+- [ ] The tooltip stays as the × replaces the icon, and “Close” slides in before the name. On wider tabs it goes away over the ×, as before.
 
 To look at in the code: `src/hooks/useSidebarRoom.ts` (when it closes, the two widths) and `setSidebarCramped` in `src/store/slices/sidebarSlice.ts` (what it goes back to). The tabs are in `src/styles/tabs.css`.
 

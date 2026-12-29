@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { FRAME_GAP, paneBox, tabsStartFlush, useSidebarVisible } from "@/lib/surfaces";
 import { useAssistant, useAssistantWidth } from "@/store/assistant";
 import { Tip } from "@/components/ui/tooltip";
+import { TabTip } from "@/components/TabTip";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
@@ -276,7 +277,22 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
               !focused && "opacity-65 hover:opacity-100 data-[state=open]:opacity-100",
               // The tab being dragged keeps its shape (which also marks where it came from), with a quieter title.
               draggingId === tab.id && "text-muted-foreground")} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(index, tab.id); } }}>
-              <Tip label={draggingId ? null : tab.graph ? `Graph of ${rootName}` : tab.path ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} /> : typeof tab.folder === "string" ? tab.folder : rootName} align="start"><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-1.5 text-[13px] outline-none" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
+              <TabTip
+                action={tab.pinned ? "Unpin" : "Close"}
+                label={draggingId ? null : (action) => tab.path && !tab.graph
+                  ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} before={action} />
+                  : <>{action}{tab.graph ? `Graph of ${rootName}` : typeof tab.folder === "string" ? tab.folder : rootName}</>}
+                close={<button type="button" data-tab-close aria-label={tab.pinned ? `Unpin ${label}` : `Close ${label}`} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onClick={() => (tab.pinned ? setTabPinned(index, tab.id, false) : close(index, tab.id))} className={cn("tab-close group/close absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.12] hover:text-foreground", active && "text-foreground/70")}>
+                {/* A pinned tab shows its pin in the close button's place, turning
+                    into unpin under the pointer; pressing it unpins. The icons
+                    crossfade like every other icon swap. */}
+                <span aria-hidden className="inline-grid place-items-center *:col-start-1 *:row-start-1">
+                  <X className={cn("size-3.5", SWAP, tab.pinned ? HIDDEN : SHOWN)} />
+                  <Pin className={cn("size-3.5", SWAP, tab.pinned ? cn(SHOWN, PIN_HIDES_ON_HOVER) : HIDDEN)} />
+                  <PinOff className={cn("size-3.5", SWAP, tab.pinned ? cn(HIDDEN, UNPIN_SHOWS_ON_HOVER) : HIDDEN)} />
+                </span>
+              </button>}
+              ><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-1.5 text-[13px] outline-none" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
                 if (e.altKey || e.ctrlKey || e.metaKey) return;
                 const at = group.tabs.findIndex((t) => t.id === tab.id);
                 const next = e.key === "ArrowRight" ? group.tabs[(at + 1) % group.tabs.length] : e.key === "ArrowLeft" ? group.tabs[(at - 1 + group.tabs.length) % group.tabs.length] : e.key === "Home" ? group.tabs[0] : e.key === "End" ? group.tabs[group.tabs.length - 1] : null;
@@ -286,17 +302,7 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
                 ? <FileIcon path={tab.path} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />
                 : <KindIcon kind={tab.graph ? "graph" : "folder"} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />}</span>
               {/* Like Chrome, a long name is clipped and fades out at the end (no ellipsis). */}
-              <span className="tab-name min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left">{label}</span></button></Tip>
-              <button type="button" data-tab-close aria-label={tab.pinned ? `Unpin ${label}` : `Close ${label}`} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onClick={() => (tab.pinned ? setTabPinned(index, tab.id, false) : close(index, tab.id))} className={cn("tab-close group/close absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.12] hover:text-foreground", active && "text-foreground/70")}>
-                {/* A pinned tab shows its pin in the close button's place, turning
-                    into unpin under the pointer; pressing it unpins. The icons
-                    crossfade like every other icon swap. */}
-                <span aria-hidden className="inline-grid place-items-center *:col-start-1 *:row-start-1">
-                  <X className={cn("size-3.5", SWAP, tab.pinned ? HIDDEN : SHOWN)} />
-                  <Pin className={cn("size-3.5", SWAP, tab.pinned ? cn(SHOWN, PIN_HIDES_ON_HOVER) : HIDDEN)} />
-                  <PinOff className={cn("size-3.5", SWAP, tab.pinned ? cn(HIDDEN, UNPIN_SHOWS_ON_HOVER) : HIDDEN)} />
-                </span>
-              </button>
+              <span className="tab-name min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left">{label}</span></button></TabTip>
             </div>
           </ContextMenuTrigger><ContextMenuContent
             className="min-w-48"
