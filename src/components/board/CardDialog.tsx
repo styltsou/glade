@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { AlignLeft, ChevronDown, ListTodo, Plus, Trash2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -10,14 +11,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tip } from "@/components/ui/tooltip";
+import { normalizeText } from "@/lib/board";
 import { imageMarkdown, linkImageFiles } from "@/lib/insertImage";
 import { cn } from "@/lib/utils";
 import { sourceCaret, textBefore } from "./caret";
 import { CardEditor, type Point } from "./CardEditor";
 import { CardInput, DROP_IMAGES } from "./CardInput";
 import { CardText } from "./CardText";
+import { coverAt, picturesIn, titleOf, toggleCoverIn, withoutPicture } from "./covers";
 import { dropEmptyItems } from "./checklist";
-import { composeCard, joinChecklist, splitCard, splitChecklist, type ChecklistItem } from "./parts";
+import { composeCard, joinChecklist, splitCard, splitChecklist, withPictures, type ChecklistItem } from "./parts";
+import { PictureTools } from "./PictureTools";
 import { CARD_TEXT, COUNT } from "./styles";
 import { useCardFade } from "./useCardFade";
 import { useGrow } from "./useGrow";
@@ -100,11 +104,13 @@ export function CardDialog({ open, onClose, onLeave, onClosed, container, ...car
   );
 }
 
+const REMOVED = "board-image-removed";
+
 /** A quiet button, whose hover can be told from its rest. */
 const QUIET = "bg-foreground/[0.05] transition-colors duration-150 ease-out hover:bg-foreground/10 data-[state=open]:bg-foreground/10";
 
 /** Text to read and to write takes the same room, so that nothing moves between the two. */
-const FIELD = "-mx-2 w-[calc(100%+1rem)] rounded-md border px-2 py-1 outline-none transition-colors";
+const FIELD = "relative -mx-2 w-[calc(100%+1rem)] rounded-md border px-2 py-1 outline-none transition-colors";
 
 const SHOWN = "cursor-text border-transparent hover:bg-foreground/[0.04] focus-visible:border-primary";
 
@@ -119,7 +125,7 @@ const CHECKBOX = "size-[18px] [&_svg]:size-4";
 
 /** Links, boxes and pictures do their own thing, and selected text is being copied. */
 function isOwnClick(event: MouseEvent) {
-  return !(event.target as Element).closest("a, input, img") && !window.getSelection()?.toString();
+  return !(event.target as Element).closest("a, input, img, button") && !window.getSelection()?.toString();
 }
 
 /** Where a click on some shown Markdown lands in its source; from the keyboard, its end. */
@@ -211,6 +217,8 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
 
   const describe = (point: Point | null) => {
     onSettle();
+    // What is written here is the whole description, so it can't be put back from beside it.
+    toast.dismiss(REMOVED);
     notesPoint.current = point;
     kept.current = list;
     growNotes();
@@ -269,13 +277,37 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
       const added = await linkImageFiles(notePath, (event as CustomEvent<string[]>).detail);
       if (!added?.length) return;
       onSettle();
-      const next = [list.notes, added.map(imageMarkdown).join(" ")].filter(Boolean).join("\n\n");
-      write(parts.title, joinChecklist(next, list.items, list.gap));
+      write(parts.title, withPictures(parts.description, added.map(imageMarkdown).join(" ")));
       onSettle();
     };
     target.addEventListener(DROP_IMAGES, dropped);
     return () => target.removeEventListener(DROP_IMAGES, dropped);
   });
+
+  /** The description's pictures come first in the card, and a title shows none, so both count alike. */
+  const placeOf = (picture: HTMLImageElement) => [...preview.current!.querySelectorAll("img")].indexOf(picture);
+  /** One press, one change. */
+  const change = (next: string) => {
+    onSettle();
+    onWrite(next);
+    // A title still being written goes with the description as it now is.
+    titled.current = { ...splitCard(next), title: titled.current.title };
+    onSettle();
+  };
+  const current = useRef(text);
+  current.current = text;
+  const removePicture = (picture: HTMLImageElement) => {
+    const next = withoutPicture(text, placeOf(picture));
+    change(next);
+    toast("Image removed", {
+      id: REMOVED,
+      duration: 8000,
+      // Only while that is still the last change to the card.
+      action: { label: "Undo", onClick: () => { if (current.current === normalizeText(next)) change(text); } },
+    });
+  };
+  // Its undo is for the open card. On the board, Ctrl+Z does it.
+  useEffect(() => () => void toast.dismiss(REMOVED), []);
 
   const openNotes = (event: MouseEvent<HTMLElement>) => {
     if (isOwnClick(event)) describe(list.notes ? { x: event.clientX, y: event.clientY } : null);
@@ -408,6 +440,16 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
               {list.notes
                 ? <CardText text={list.notes} notePath={notePath} className="card-notes" onToggle={(line) => onToggle(line + parts.offset)} />
                 : <p className={cn(NOTES, "text-muted-foreground")}>Add a description…</p>}
+              <PictureTools
+                box={preview}
+                look={(picture) => {
+                  const pictures = picturesIn(text);
+                  const at = placeOf(picture);
+                  return pictures[at]?.at ? { cover: coverAt(pictures.map(titleOf)) === at, removable: withoutPicture(text, at).trim() !== "" } : null;
+                }}
+                onCover={(picture) => change(toggleCoverIn(text, placeOf(picture)))}
+                onRemove={removePicture}
+              />
             </div>
           )}
         </section>

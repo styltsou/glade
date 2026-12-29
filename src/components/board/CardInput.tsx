@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { MentionList, type MentionListHandle } from "@/components/editor/MentionList";
 import { createNoteSearch, findMentionQuery, findWikiLinkQuery, selectedNoteLink, type SuggestionItem } from "@/components/editor/noteLinking";
-import { imageMarkdown, linkImageFiles, savePastedImages } from "@/lib/insertImage";
+import { imageMarkdown, linkImageFiles, pastedImages, type NewImage } from "@/lib/insertImage";
 import { cn } from "@/lib/utils";
 import { characterBox } from "./caret";
 
@@ -27,7 +27,7 @@ function fit(field: HTMLTextAreaElement) {
   field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
 }
 
-export function CardInput({ label, notePath, value, onChange, onFinish, placeholder = "Write a card…", caretAt, field: outer, className }: {
+export function CardInput({ label, notePath, value, onChange, onFinish, placeholder = "Write a card…", caretAt, field: outer, onImages, className }: {
   label: string;
   notePath: string;
   value: string;
@@ -39,6 +39,8 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
   caretAt?: number;
   /** Holds the field itself while it is there. */
   field?: MutableRefObject<HTMLElement | null>;
+  /** Takes added images, which are otherwise written at the caret. */
+  onImages?: (images: NewImage[]) => void;
   className?: string;
 }) {
   const input = useRef<HTMLTextAreaElement | null>(null);
@@ -48,6 +50,8 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
   const adding = useRef(false);
   const change = useRef(onChange);
   change.current = onChange;
+  const take = useRef(onImages);
+  take.current = onImages;
 
   const [picker, setPicker] = useState<Picker | null>(null);
   const [position, setPosition] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
@@ -148,13 +152,13 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
   };
 
   /** Put the links to newly added images at the caret. */
-  const addImages = async (images: () => Promise<{ src: string; alt: string }[] | null>) => {
-    adding.current = true;
+  const addImages = async (images: Promise<NewImage[] | null>) => {
     try {
-      const added = await images();
+      const added = await images;
       // Gone if the board was changed by something else meanwhile.
       const field = input.current;
       if (!added?.length || !field) return;
+      if (take.current) return take.current(added);
       const text = added.map(imageMarkdown).join(" ");
       set(field.value.slice(0, field.selectionStart) + text + field.value.slice(field.selectionEnd), field.selectionStart + text.length);
     } catch {
@@ -167,7 +171,10 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
 
   useEffect(() => {
     const field = input.current!;
-    const dropped = (event: Event) => void addImages(() => linkImageFiles(notePath, (event as CustomEvent<string[]>).detail));
+    const dropped = (event: Event) => {
+      adding.current = true;
+      void addImages(linkImageFiles(notePath, (event as CustomEvent<string[]>).detail));
+    };
     field.addEventListener(DROP_IMAGES, dropped);
     return () => field.removeEventListener(DROP_IMAGES, dropped);
   }, [notePath]);
@@ -191,11 +198,12 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
         // The caret can leave a `[[` or an `@` without typing.
         onSelect={look}
         onPaste={(event) => {
-          const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
-          // Rich content is pasted as text, as in notes.
-          if (!images.length || event.clipboardData.types.includes("text/html")) return;
-          event.preventDefault();
-          void addImages(() => savePastedImages(notePath, images));
+          // Before the field loses its focus to what may have to take them.
+          const was = adding.current;
+          adding.current = true;
+          const images = pastedImages(event.nativeEvent, event.currentTarget, notePath);
+          if (images) void addImages(images);
+          else adding.current = was;
         }}
         onBlur={() => {
           if (!adding.current) onFinish();

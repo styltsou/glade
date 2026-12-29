@@ -1,13 +1,15 @@
 //! Markdown link resolution, classification and rewriting.
 //!
 //! Standard links resolve relative to their containing file. Wiki links also
-//! support root-relative paths and unique note names within the workspace.
+//! support root-relative paths and unique note names within the workspace, and
+//! embedded pictures (`![[a.png]]`) are found the same way.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use serde::Serialize;
@@ -106,6 +108,11 @@ fn wiki_destination(body: &str) -> &str {
     body.split('|').next().unwrap_or(body).trim_end_matches('\\').trim()
 }
 
+/// The picture that a wiki link's or an embed's inside names, without a fragment.
+fn names_picture(body: &str) -> bool {
+    is_image(Path::new(wiki_destination(body).split('#').next().unwrap_or_default().trim_end()))
+}
+
 /// Wiki paths are literal filenames, optionally without a Markdown extension.
 /// Prefer the containing folder, then the workspace root, then a unique suffix.
 /// Explicit `./` and `../` paths only resolve relative to the containing file.
@@ -117,12 +124,28 @@ pub fn resolve_link(root: &Path, base_dir: &Path, href: &str) -> Option<PathBuf>
 pub struct LinkResolver<'a> {
     root: &'a Path,
     /// The notes by file name, so that a link doesn't have to be compared with all of them.
-    files: OnceCell<HashMap<OsString, Vec<PathBuf>>>,
+    files: OnceCell<ByName>,
+    /// The pictures, which only a link to one needs.
+    pictures: OnceCell<Arc<ByName>>,
+}
+
+type ByName = HashMap<OsString, Vec<PathBuf>>;
+
+fn by_name(paths: impl IntoIterator<Item = PathBuf>) -> ByName {
+    let mut files = ByName::new();
+    for path in paths {
+        if let Some(name) = path.file_name() { files.entry(name.to_os_string()).or_default().push(path); }
+    }
+    files
+}
+
+fn pictures_by_name(root: &Path) -> Arc<ByName> {
+    Arc::new(by_name(vault::files_where(root, is_image)))
 }
 
 impl<'a> LinkResolver<'a> {
     pub fn new(root: &'a Path) -> Self {
-        Self { root, files: OnceCell::new() }
+        Self { root, files: OnceCell::new(), pictures: OnceCell::new() }
     }
 
     pub fn resolve(&self, base_dir: &Path, href: &str) -> Option<PathBuf> {
@@ -153,13 +176,12 @@ impl<'a> LinkResolver<'a> {
             if explicit { break; }
         }
         if !explicit {
-            let files = self.files.get_or_init(|| {
-                let mut files: HashMap<OsString, Vec<PathBuf>> = HashMap::new();
-                for rel in vault::scan_root(root).map(|scan| scan.files).unwrap_or_default() {
-                    if let Some(name) = rel.file_name() { files.entry(name.to_os_string()).or_default().push(root.join(&rel)); }
-                }
-                files
-            });
+            let picture = is_image(Path::new(path));
+            let files = if picture {
+                self.pictures.get_or_init(|| pictures_by_name(root))
+            } else {
+                self.files.get_or_init(|| by_name(vault::scan_root(root).map(|scan| scan.files).unwrap_or_default().iter().map(|rel| root.join(rel))))
+            };
             // A note that was renamed is listed under its new name.
             let renamed = moved.filter(|(old, new)| old.file_name() != new.file_name()).and_then(|(_, new)| files.get(new.file_name()?));
             let named = names.iter().filter_map(|name| files.get(Path::new(name).file_name()?));
@@ -171,7 +193,10 @@ impl<'a> LinkResolver<'a> {
                 let original = moved.and_then(|(old, new)| relocate(&current, new, old)).unwrap_or(current);
                 names.iter().any(|name| original.ends_with(name)).then_some(original)
             });
-            if let Some(found) = matches.next() {
+            if picture {
+                // Showing the wrong one of two is no worse than showing neither. As in Obsidian, the one nearest the root.
+                if let Some(found) = matches.min_by_key(|path| path.components().count()) { return Some(found); }
+            } else if let Some(found) = matches.next() {
                 if matches.next().is_none() { return Some(found); }
             }
         }
@@ -241,10 +266,45 @@ impl LinkResolver<'_> {
     }
 }
 
-/// What the `glade-img://` protocol serves for a request path: the file's
-/// MIME type and bytes, only for images that exist. Anything else is refused.
-pub fn read_image(raw_request_path: &str) -> Option<(String, Vec<u8>)> {
-    let path = PathBuf::from(percent_decode(raw_request_path.trim_start_matches('/')));
+/// Pictures by name, kept between requests: a note full of embeds asks for all of them at once.
+static PICTURES: Mutex<Option<(PathBuf, Instant, Arc<ByName>)>> = Mutex::new(None);
+
+/// How long a list of pictures can be wrong about one that isn't in it, where nothing watches the folder.
+const PICTURES_LAST: Duration = Duration::from_secs(2);
+
+/// Files changed, so pictures have to be looked for again.
+pub fn forget_pictures() {
+    if let Ok(mut known) = PICTURES.lock() { *known = None; }
+}
+
+/// The picture that `![[name]]` in a note of `base_dir` shows.
+fn find_picture(root: &Path, base_dir: &Path, name: &str) -> Option<PathBuf> {
+    if !names_picture(name) { return None; }
+    let href = format!("[[{name}]]");
+    let among = |pictures: Arc<ByName>| {
+        let resolver = LinkResolver { root, files: OnceCell::new(), pictures: OnceCell::from(pictures) };
+        resolver.resolve(base_dir, &href).filter(|path| path.is_file())
+    };
+    // Beside the note or in the root, the rest needn't be known.
+    if let Some(found) = among(Arc::default()) { return Some(found); }
+    let mut known = PICTURES.lock().ok()?;
+    if let Some((_, at, pictures)) = known.as_ref().filter(|(of, ..)| of == root) {
+        let found = among(pictures.clone());
+        if found.is_some() || at.elapsed() < PICTURES_LAST { return found; }
+    }
+    let pictures = pictures_by_name(root);
+    *known = Some((root.to_path_buf(), Instant::now(), pictures.clone()));
+    among(pictures)
+}
+
+/// What the `glade-img://` protocol serves for a request: the file's MIME type
+/// and bytes, only for images that exist. Anything else is refused. The path is
+/// the image's, or with `?embed=name` that of the folder of the note that embeds it.
+pub fn read_image(raw_request_path: &str, query: Option<&str>, root: Option<&Path>) -> Option<(String, Vec<u8>)> {
+    let mut path = PathBuf::from(percent_decode(raw_request_path.trim_start_matches('/')));
+    if let Some(name) = query.and_then(|query| query.split('&').find_map(|part| part.strip_prefix("embed="))) {
+        path = find_picture(root.unwrap_or(&path), &path, &percent_decode(name))?;
+    }
     let mime = mime_guess::from_path(&path).first_or_octet_stream();
     if mime.type_() != mime_guess::mime::IMAGE || !path.is_file() {
         return None;
@@ -261,9 +321,9 @@ pub struct LinkSpan {
     pub href: String,
 }
 
-/// Find inline links and images with their destination spans.
+/// Find inline links and images, embedded pictures (`![[a.png]]`) included, with their destination spans.
 pub fn find_links(source: &str) -> Vec<LinkSpan> {
-    let mut out = find_wiki_links(source);
+    let mut out = wiki_spans(source, true);
     for (event, range) in Parser::new_ext(source, Options::all()).into_offset_iter() {
         let is_link = matches!(event, Event::Start(Tag::Link { .. }) | Event::Start(Tag::Image { .. }));
         if !is_link {
@@ -309,8 +369,19 @@ pub fn find_links(source: &str) -> Vec<LinkSpan> {
 
 static WIKI_LINK: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\[\[([^\[\]\r\n]+)\]\]").unwrap());
 
+/// Text without its embedded pictures (`![[a.png]]`).
+pub fn without_embedded_pictures(text: &str) -> std::borrow::Cow<'_, str> {
+    static EMBED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"!\[\[([^\[\]\r\n]+)\]\]").unwrap());
+    EMBED.replace_all(text, |found: &regex::Captures| if names_picture(&found[1]) { String::new() } else { found[0].to_string() })
+}
+
 /// Wiki links in prose, excluding code, HTML, metadata, embeds and link labels.
 pub fn find_wiki_links(source: &str) -> Vec<LinkSpan> {
+    wiki_spans(source, false)
+}
+
+/// `find_wiki_links`, with or without embedded pictures. An embedded note is left out either way.
+fn wiki_spans(source: &str, pictures: bool) -> Vec<LinkSpan> {
     if !source.contains("[[") { return Vec::new(); }
     let excluded: Vec<_> = Parser::new_ext(source, Options::all()).into_offset_iter().filter_map(|(event, range)| {
         matches!(event,
@@ -321,13 +392,17 @@ pub fn find_wiki_links(source: &str) -> Vec<LinkSpan> {
     WIKI_LINK.find_iter(source).filter_map(|m| {
         let before = &source[..m.start()];
         let after = &source[m.end()..];
-        if before.ends_with(['!', '[']) || after.starts_with('(')
+        let body = wiki_body(m.as_str())?;
+        let embedded = before.ends_with('!');
+        if embedded && !(pictures && names_picture(body)) { return None; }
+        let before = before.strip_suffix('!').filter(|_| embedded).unwrap_or(before);
+        if (!embedded && before.ends_with('[')) || after.starts_with('(')
             || before.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
             || excluded.iter().any(|range| range.start < m.end() && m.start() < range.end) {
             return None;
         }
-        let body = wiki_body(m.as_str())?;
-        if wiki_destination(body).is_empty() || body.split('|').count() > 2 || body.ends_with('|') { return None; }
+        // A picture can have a description as well as a size.
+        if wiki_destination(body).is_empty() || (!embedded && (body.split('|').count() > 2 || body.ends_with('|'))) { return None; }
         Some(LinkSpan { start: m.start(), end: m.end(), href: m.as_str().to_string() })
     }).collect()
 }
@@ -361,10 +436,18 @@ pub fn relocate(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
     Some(if rest.as_os_str().is_empty() { new.to_path_buf() } else { new.join(rest) })
 }
 
+/// Where a link in `source_dir` that pointed at `old` or into it has to point now.
+fn moved_target(resolver: &LinkResolver<'_>, source_dir: &Path, href: &str, old: &Path, new: &Path) -> Option<PathBuf> {
+    let target = relocate(&resolver.before_move(source_dir, href, Some((old, new)))?, old, new)?;
+    // Pictures mostly go by their name alone, and are still found by it.
+    let found = wiki_body(href).is_some() && is_image(&target) && resolver.resolve(source_dir, href).as_ref() == Some(&target);
+    (!found).then_some(target)
+}
+
 /// New href for a link in `source_dir` after `old` moved to `new`, if that
 /// link pointed at `old` or into it.
 fn retarget(resolver: &LinkResolver<'_>, source_dir: &Path, href: &str, old: &Path, new: &Path) -> Option<String> {
-    let target = relocate(&resolver.before_move(source_dir, href, Some((old, new)))?, old, new)?;
+    let target = moved_target(resolver, source_dir, href, old, new)?;
     Some(href_for_target(resolver.root, source_dir, href, &target))
 }
 
@@ -403,7 +486,7 @@ pub fn inbound_counts_after_move(root: &Path, old: &Path, new: &Path) -> Result<
         let dir = path.parent().unwrap_or(root);
         let n = find_links(&content)
             .iter()
-            .filter(|l| resolver.before_move(dir, &l.href, Some((old, new))).is_some_and(|t| t.starts_with(old)))
+            .filter(|l| moved_target(&resolver, dir, &l.href, old, new).is_some())
             .count();
         if n > 0 {
             links += n;
@@ -667,13 +750,64 @@ mod tests {
             let abs = dir.path().join(name).to_string_lossy().to_string();
             format!("/{}", percent_encoding::utf8_percent_encode(&abs, percent_encoding::NON_ALPHANUMERIC))
         };
-        let (mime, bytes) = read_image(&req("pic.png")).unwrap();
+        let (mime, bytes) = read_image(&req("pic.png"), None, None).unwrap();
         assert_eq!(mime, "image/png");
         assert_eq!(bytes, vec![1, 2, 3]);
-        assert_eq!(read_image(&req("my pic.svg")).unwrap().0, "image/svg+xml");
-        assert!(read_image(&req("secret.txt")).is_none());
-        assert!(read_image(&req("run.sh")).is_none());
-        assert!(read_image(&req("missing.png")).is_none());
+        assert_eq!(read_image(&req("my pic.svg"), None, None).unwrap().0, "image/svg+xml");
+        assert!(read_image(&req("secret.txt"), None, None).is_none());
+        assert!(read_image(&req("run.sh"), None, None).is_none());
+        assert!(read_image(&req("missing.png"), None, None).is_none());
+    }
+
+    #[test]
+    fn embedded_pictures_are_found_by_name_anywhere_in_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in ["notes", "files/deep", ".hidden"] { fs::create_dir_all(root.join(folder)).unwrap(); }
+        for (name, bytes) in [("files/deep/Pasted image 1.png", "deep"), ("a.png", "root"), ("notes/a.png", "beside"), ("files/b.png", "b"), ("files/deep/b.png", "deeper"), (".hidden/h.png", "h"), ("files/Plan.md", "p"), ("files/é+&%20.png", "odd")] {
+            fs::write(root.join(name), bytes).unwrap();
+        }
+        let encode = |text: &str| percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC).to_string();
+        let shown = |folder: &str, name: &str| {
+            let path = format!("/{}", encode(&root.join(folder).to_string_lossy()));
+            read_image(&path, Some(&format!("embed={}&glade_version=2", encode(name))), Some(root)).map(|(_, bytes)| String::from_utf8(bytes).unwrap())
+        };
+        assert_eq!(shown("notes", "Pasted image 1.png").as_deref(), Some("deep"));
+        assert_eq!(shown("notes", "deep/Pasted image 1.png").as_deref(), Some("deep"));
+        assert_eq!(shown("notes", "a.png").as_deref(), Some("beside"));
+        assert_eq!(shown("files", "a.png").as_deref(), Some("root"));
+        assert_eq!(shown("notes", "../a.png").as_deref(), Some("root"));
+        // Of two, the one nearest the root.
+        assert_eq!(shown("notes", "b.png").as_deref(), Some("b"));
+        assert_eq!(shown("notes", "é+&%20.png").as_deref(), Some("odd"));
+        for refused in ["h.png", "Plan.md", "Plan", "none.png"] { assert_eq!(shown("notes", refused), None, "{refused}"); }
+        // One that is added later is found once the change is known.
+        fs::write(root.join("files/none.png"), "now").unwrap();
+        forget_pictures();
+        assert_eq!(shown("notes", "none.png").as_deref(), Some("now"));
+    }
+
+    #[test]
+    fn embedded_pictures_follow_moves_only_when_they_have_to() {
+        let source = "![[a.png]] ![[a.png#x|A cat|200]] `![[code.png]]` \\![[no.png]] ![[Plan]] [[a.png|a]] ![[b.png]](x)";
+        let spans = find_links(source);
+        assert_eq!(spans.iter().map(|s| s.href.as_str()).collect::<Vec<_>>(), ["[[a.png]]", "[[a.png#x|A cat|200]]", "[[a.png|a]]", "x"]);
+        assert!(find_wiki_links("![[a.png]]").is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for folder in ["old", "notes"] { fs::create_dir_all(root.join(folder)).unwrap(); }
+        fs::write(root.join("old/a.png"), "").unwrap();
+        fs::write(root.join("notes/n.md"), "![[a.png|200]] ![[old/a.png|A cat|200]] ![x](../old/a.png)").unwrap();
+        let (old, new) = (root.join("old"), root.join("new"));
+        fs::rename(&old, &new).unwrap();
+        assert_eq!(inbound_counts_after_move(root, &old, &new).unwrap(), (2, 1));
+        apply_inbound(root, &old, &new).unwrap();
+        assert_eq!(fs::read_to_string(root.join("notes/n.md")).unwrap(), "![[a.png|200]] ![[../new/a.png|A cat|200]] ![x](../new/a.png)");
+        // A note that moves takes only a path from itself along.
+        fs::rename(root.join("notes/n.md"), root.join("n.md")).unwrap();
+        rewrite_moved(root, &root.join("notes/n.md"), &root.join("n.md")).unwrap();
+        assert_eq!(fs::read_to_string(root.join("n.md")).unwrap(), "![[a.png|200]] ![[new/a.png|A cat|200]] ![x](new/a.png)");
     }
 
     #[test]

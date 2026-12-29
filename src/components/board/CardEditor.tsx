@@ -8,7 +8,10 @@ import { slashCommandsPluginKey } from "@/components/editor/SlashCommands";
 import { useMarkdownFidelity } from "@/hooks/useMarkdownFidelity";
 import { isDocumentEdit } from "@/lib/editorUpdates";
 import { forgetHistory } from "@/lib/editorHistory";
+import { removeImage } from "@/components/editor/blocks/imagePointerDrag";
 import { cardExtensions } from "./cardExtensions";
+import { coverAt, retitled, titleOf, toggleCover } from "./covers";
+import { PictureTools } from "./PictureTools";
 
 const LISTS = [noteLinking.pluginKey, slashCommandsPluginKey];
 
@@ -116,6 +119,16 @@ export function CardEditor({ label, notePath, value, at, onChange, onFinish, scr
     };
   }, [editor]);
 
+  /** The pictures in the text, and which of them one on screen is. */
+  const find = (picture: HTMLImageElement) => {
+    const all: { pos: number; src: string; title: string | null }[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "image") all.push({ pos, src: node.attrs.src ?? "", title: node.attrs.title });
+    });
+    const pos = editor.view.dom.contains(picture) ? editor.view.posAtDOM(picture, 0) : -1;
+    return { all, at: all.findIndex((entry) => entry.pos === pos) };
+  };
+
   return (
     <div
       ref={(element) => {
@@ -125,6 +138,27 @@ export function CardEditor({ label, notePath, value, at, onChange, onFinish, scr
       className={className}
     >
       <EditorContent editor={editor} />
+      <PictureTools
+        box={box}
+        look={(picture) => {
+          const { all, at } = find(picture);
+          return at < 0 ? null : { cover: coverAt(all.map(titleOf)) === at, removable: true };
+        }}
+        onCover={(picture) => {
+          const { all, at } = find(picture);
+          const { tr } = editor.state;
+          toggleCover(all.map(titleOf), at).forEach((title, i) => {
+            if ((titleOf(all[i]) ?? "") === title) return;
+            const next = retitled(all[i], title);
+            tr.setNodeAttribute(all[i].pos, "src", next.src).setNodeAttribute(all[i].pos, "title", next.title);
+          });
+          editor.view.dispatch(tr);
+        }}
+        onRemove={(picture) => {
+          const { all, at } = find(picture);
+          if (at >= 0) editor.view.dispatch(removeImage(editor.state, all[at].pos));
+        }}
+      />
       {createPortal(<EditorTools editor={editor} scrollRef={scrollRef} detached />, document.body)}
     </div>
   );

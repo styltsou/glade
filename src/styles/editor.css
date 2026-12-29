@@ -1185,3 +1185,9 @@
   border-radius: var(--radius-md);
   vertical-align: bottom;
 }
+
+/* A width of its own (`![[a.png|300]]`) is the most it takes, as its height has a limit too. */
+.card-notes.card-notes img[style*="--embed-width"] {
+  width: auto;
+  max-width: min(100%, var(--embed-width));
+}

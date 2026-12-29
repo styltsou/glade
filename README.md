@@ -31,7 +31,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Preview rail** — Long notes get a slim rail of heading marks on the left edge; hover it for a clickable outline, or click a mark to jump to that section.
 - **Task / Checkbox Lists** — Checkable to-do items within your notes.
 - **Code Blocks** — Syntax-highlighted code blocks (all languages via `lowlight`) with a language label and one-click copy button.
-- **Images & Links** — Embed images inline. Images on consecutive lines show as a grid: drop or pick several at once, or drag one beside another. The file stays plain Markdown. Add hyperlinks with click-to-navigate in read mode.
+- **Images & Links** — Embed images inline. Images on consecutive lines show as a grid: drop or pick several at once, or drag one beside another. The file stays plain Markdown. Pictures added in Obsidian (`![[photo.png]]`, also with a size as in `![[photo.png|300]]`) are shown too, found by name anywhere in the folder, and stay written that way. Add hyperlinks with click-to-navigate in read mode.
 - **Formatting** — Bold, italic, strikethrough, underline, inline code, blockquotes, and horizontal rules.
 - **Markdown Shortcuts** — Paste rich text as clean markdown automatically.
 

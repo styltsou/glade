@@ -100,6 +100,27 @@ pub struct Scan {
     pub dirs: Vec<PathBuf>,
 }
 
+fn walk(root: &Path) -> ignore::Walk {
+    ignore::WalkBuilder::new(root)
+        .standard_filters(false)
+        .hidden(true)
+        .filter_entry(|e| {
+            !(e.file_type().map_or(false, |t| t.is_dir())
+                && ALWAYS_SKIPPED.iter().any(|n| e.file_name() == *n))
+        })
+        .build()
+}
+
+/// The files that `keep` picks, found as in `scan_root` but by their full paths.
+pub fn files_where(root: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    walk(root)
+        .flatten()
+        .filter(|entry| !entry.file_type().map_or(false, |t| t.is_dir()) && keep(entry.path()))
+        .map(|entry| entry.into_path())
+        .take(MAX_MARKDOWN_FILES)
+        .collect()
+}
+
 /// Walk a root, skipping hidden paths and the always-skipped directories.
 ///
 /// Ignore files (`.gitignore`, `.ignore`, global git excludes) are deliberately not honored:
@@ -107,19 +128,10 @@ pub struct Scan {
 pub fn scan_root(root: &Path) -> Result<Scan, AppError> {
     use std::collections::HashSet;
 
-    let walker = ignore::WalkBuilder::new(root)
-        .standard_filters(false)
-        .hidden(true)
-        .filter_entry(|e| {
-            !(e.file_type().map_or(false, |t| t.is_dir())
-                && ALWAYS_SKIPPED.iter().any(|n| e.file_name() == *n))
-        })
-        .build();
-
     let mut files: Vec<PathBuf> = Vec::new();
     let mut pdfs: Vec<PathBuf> = Vec::new();
 
-    for entry in walker.flatten() {
+    for entry in walk(root).flatten() {
         let Ok(rel) = entry.path().strip_prefix(root) else { continue };
         if rel.as_os_str().is_empty() {
             continue;
@@ -285,6 +297,7 @@ pub fn make_preview(body: &str) -> String {
         }
     }
 
+    let text = crate::links::without_embedded_pictures(&text);
     let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if preview.chars().count() > PREVIEW_LENGTH {
         let cut: String = preview.chars().take(PREVIEW_LENGTH).collect();
@@ -461,6 +474,11 @@ mod tests {
     fn preview_renders_markdown_to_plain_text() {
         let body = "# Title\n\n> **Working document** · 19 November 2026 · [link](http://x)\n\n- one\n- `two`\n\n```\ncode\n```\n";
         assert_eq!(make_preview(body), "Working document · 19 November 2026 · link one two");
+    }
+
+    #[test]
+    fn preview_leaves_embedded_pictures_out_like_other_images() {
+        assert_eq!(make_preview("![x](a.png) ![[a b.png|200]] Words ![[Plan]]"), "Words ![[Plan]]");
     }
 
     #[test]

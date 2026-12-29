@@ -1,4 +1,5 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { embedOf } from "./embeds";
 
 /** An image's own size in pixels. */
 export interface ImageSize {
@@ -25,7 +26,7 @@ export function isPictureParagraph(node: PMNode | null | undefined): boolean {
   let images = 0;
   let other = false;
   node.forEach((child) => {
-    if (child.type.name === "image" && child.marks.length === 0 && !child.attrs.width && !child.attrs.height) images++;
+    if (child.type.name === "image" && child.marks.length === 0 && !child.attrs.width && !child.attrs.height && !embedOf(child.attrs.src)?.size) images++;
     else if (!child.isText || child.text!.trim() !== "") other = true;
   });
   return images > 0 && !other;

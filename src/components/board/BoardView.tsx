@@ -54,17 +54,20 @@ import { applyBoardAction, normalizeText, parseBoard, type BoardCard, type Colum
 import { isEditableTarget, isMac } from "@/lib/keybindings";
 import { ShortcutText } from "@/components/ui/kbd";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { imageMarkdown, linkImageFiles, type NewImage } from "@/lib/insertImage";
 import { cn } from "@/lib/utils";
 import { CardDialog } from "./CardDialog";
 import { CardFront } from "./CardFront";
-import { CardInput } from "./CardInput";
+import { DROP_IMAGES } from "./CardInput";
 import { CardList } from "./CardList";
 import { CardStack, type Carried } from "./CardStack";
 import { dropEmptyItems } from "./checklist";
 import { identify, type Identified } from "./ids";
 import { keyboardStep } from "./keyboardMove";
 import { EASE, LAND, SHIFT } from "./motion";
-import { CARD, CARD_TEXT, COLUMN, COLUMN_HEAD, COLUMN_NAME, COUNT, LIFTED } from "./styles";
+import { CARD, COLUMN, COLUMN_HEAD, COLUMN_NAME, COUNT, LIFTED } from "./styles";
+import { AddCard, NewCard } from "./NewCard";
+import { composeCard, splitCard, summarizeCard, withPictures } from "./parts";
 import { stackMoves } from "./stack";
 import { useBoardEdits } from "./useBoardEdits";
 import { useColumnGlide } from "./useColumnGlide";
@@ -87,9 +90,18 @@ interface CardEdit {
   /** Null while it has no text, so isn't in the board. */
   card: number | null;
   draft: string;
+  /** Pictures added to it, which go under its text. */
+  images: NewImage[];
   /** The board before this edit, for undo. */
   before: string;
   recorded: boolean;
+}
+
+/** A card's text with pictures added to it. */
+function addTo(text: string, images: NewImage[]): string {
+  if (!images.length) return text;
+  const { title, description, gap } = splitCard(text);
+  return composeCard(title, withPictures(description, images.map(imageMarkdown).join(" ")), gap);
 }
 
 const POINTER = { activationConstraint: { distance: 5 } };
@@ -199,7 +211,7 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
     setDrag((current) => current && { ...current, layout: current.layout.map((column) => column.filter((card) => !along.includes(card))) });
   }, [along]);
 
-  const newCard = (column: number): CardEdit => ({ column, card: null, draft: "", before: latest.current, recorded: false });
+  const newCard = (column: number): CardEdit => ({ column, card: null, draft: "", images: [], before: latest.current, recorded: false });
 
   const openCard = (column: number, card: number) => {
     session.current = null;
@@ -224,11 +236,11 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
   };
 
   /** Put what is typed into the board, leaving what can't be written for when it is finished. */
-  const typed = (draft: string) => {
+  const typed = (draft: string, images: NewImage[]) => {
     const edit = editingRef.current;
     if (!edit) return;
     let { card, recorded } = edit;
-    const text = normalizeText(draft);
+    const text = normalizeText(addTo(draft, images));
     const current = latest.current;
     const parsed = parseBoard(current);
     if (!parsed.ok) return;
@@ -253,14 +265,14 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
         write(result.body);
       }
     }
-    setEditing({ ...edit, draft, card, recorded });
+    setEditing({ ...edit, draft, images, card, recorded });
   };
 
   const finish = (again = false) => {
     const edit = editingRef.current;
     if (!edit) return;
     setEditing(null);
-    const text = normalizeText(dropEmptyItems(edit.draft));
+    const text = normalizeText(addTo(dropEmptyItems(edit.draft), edit.images));
     if (!text) {
       // An empty card is not written.
       if (edit.recorded) {
@@ -349,6 +361,41 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
 
   const moveTo = (column: number, card: number, toColumn: number) =>
     act({ type: "moveCard", column, card, toColumn, toCard: columns[toColumn].cards.length });
+
+  /** The board as last drawn, for what comes back to it later. */
+  const drawn = useRef({ positions, cardOf });
+  drawn.current = { positions, cardOf };
+  const addPictures = async (id: string, files: string[]) => {
+    const text = cardOf(id)?.text;
+    if (text === undefined) return;
+    try {
+      const added = await linkImageFiles(notePath, files);
+      if (!added?.length) return;
+      // There may have been a question to answer, and the board may have changed behind it.
+      const at = drawn.current.positions.get(id);
+      if (!mounted.current || !at || drawn.current.cardOf(id)?.text !== text) {
+        toast.error("Couldn't add the image", { description: "The card was changed meanwhile." });
+        return;
+      }
+      const next = addTo(text, added);
+      // When it isn't the cover, nothing on the board would show it.
+      if (act({ type: "editCard", column: at[0], card: at[1], text: next }) && summarizeCard(text).cover === summarizeCard(next).cover) {
+        toast.success(added.length === 1 ? "Image added to the card" : `${added.length} images added to the card`);
+      }
+    } catch {
+      toast.error(files.length === 1 ? "Couldn't add the image" : "Couldn't add the images");
+    }
+  };
+  useEffect(() => {
+    const element = board.current;
+    if (!element) return;
+    const dropped = (event: Event) => {
+      const id = (event.target as HTMLElement).dataset.dragId;
+      if (id && !drag && !opened) void addPictures(id, (event as CustomEvent<string[]>).detail);
+    };
+    element.addEventListener(DROP_IMAGES, dropped);
+    return () => element.removeEventListener(DROP_IMAGES, dropped);
+  });
 
   // Kept the same: new options would have every card on the board drawn again.
   const keyboardOptions = useMemo(() => {
@@ -527,7 +574,7 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
               onAdd={() => setEditing(newCard(i))}
               isNew={added === i}
               adding={editing?.column === i ? (
-                <CardInput label="New card" className={CARD_TEXT} notePath={notePath} value={editing.draft} onChange={typed} onFinish={finish} />
+                <NewCard notePath={notePath} value={editing.draft} images={editing.images} onChange={typed} onFinish={finish} />
               ) : null}
             >
               <SortableContext items={layout[i] ?? []} strategy={verticalListSortingStrategy}>
@@ -773,18 +820,9 @@ function Column({ id, column, count, receiving, cards, carried, along, still, is
         {adding}
       </CardList>
       {adding ? (
-        <div className="h-1.5 shrink-0" />
+        <div className="h-1 shrink-0" />
       ) : (
-        <button
-          type="button"
-          onClick={onAdd}
-          // Keeps the card being written from closing under the click.
-          onMouseDown={(event) => event.preventDefault()}
-          className="m-1.5 mt-1 flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground transition-[color,background-color,scale] duration-150 ease-out outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.98]"
-        >
-          <Plus className="size-4" />
-          Add card
-        </button>
+        <AddCard onAdd={onAdd} />
       )}
     </section>
   );
@@ -932,6 +970,8 @@ const CardBox = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div"> & {
       className={cn(
         CARD,
         "cursor-pointer in-data-mod:cursor-grab in-data-mod:active:cursor-grabbing outline-none transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-input hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99] data-[state=open]:border-ring",
+        // Pictures from the file manager are over it.
+        "data-drop:border-primary data-drop:ring-1 data-drop:ring-primary",
         selected && !isDragging && "border-primary ring-1 ring-primary hover:border-primary",
         // Where the carried card will land.
         isDragging && "border-dashed border-input bg-foreground/[0.03] shadow-none *:invisible dark:bg-foreground/[0.03]",

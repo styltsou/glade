@@ -14,3 +14,5 @@ export const UNDER = [
   "transition-[rotate] duration-150 ease-out",
   "transition-[rotate] duration-150 ease-out -rotate-3 starting:rotate-0 in-data-landing:rotate-0 in-data-landing:duration-100",
 ];
+/** A small button lying on a picture, whatever is in it. */
+export const ON_PICTURE = "flex size-6 items-center justify-center rounded-md bg-background/85 text-foreground shadow-xs outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring/50";

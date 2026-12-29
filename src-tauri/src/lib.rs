@@ -84,17 +84,22 @@ pub fn run() {
                 }
             }
         }))
-        .register_uri_scheme_protocol("glade-img", |_ctx, request| {
+        .register_asynchronous_uri_scheme_protocol("glade-img", |ctx, request, responder| {
             // Serves local images only (never other file types), so notes can
             // show images from anywhere on disk without broad file access.
-            match links::read_image(request.uri().path()) {
-                Some((mime, bytes)) => tauri::http::Response::builder()
-                    .header("Content-Type", mime)
-                    .header("Cache-Control", "no-store")
-                    .body(bytes)
-                    .unwrap(),
-                None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
-            }
+            let root = ctx.app_handle().state::<workspace::Workspaces>().root(ctx.webview_label());
+            // Off the main thread, as one known by its name is looked for in the whole folder.
+            tauri::async_runtime::spawn_blocking(move || {
+                let uri = request.uri();
+                responder.respond(match links::read_image(uri.path(), uri.query(), root.as_deref()) {
+                    Some((mime, bytes)) => tauri::http::Response::builder()
+                        .header("Content-Type", mime)
+                        .header("Cache-Control", "no-store")
+                        .body(bytes)
+                        .unwrap(),
+                    None => tauri::http::Response::builder().status(404).body(Vec::new()).unwrap(),
+                });
+            });
         })
         .setup(|app| {
             launch::startup(app.handle());

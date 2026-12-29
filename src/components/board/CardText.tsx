@@ -3,12 +3,15 @@ import MarkdownIt from "markdown-it";
 import { parseWikiLinks } from "@/components/editor/extensions/wikiLinks";
 import { displayImageSrc } from "@/components/editor/extensions/LocalImage";
 import { openLightbox } from "@/components/Lightbox";
+import { embedOf, parseEmbeds } from "@/lib/embeds";
 import { openLink } from "@/lib/openLink";
 import { useStore } from "@/store";
 import { cn } from "@/lib/utils";
+import { ownTitle } from "./covers";
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 parseWikiLinks(markdown);
+parseEmbeds(markdown);
 
 // The plugin writes a line break inside a card's line as <br>. Read here, and not
 // swapped for a newline beforehand, so that every line keeps its number.
@@ -39,7 +42,12 @@ markdown.core.ruler.after("inline", "card_tasks", (state) => {
 const image = markdown.renderer.rules.image!;
 markdown.renderer.rules.image = (tokens, index, options, env, self) => {
   const token = tokens[index];
+  const width = embedOf(token.attrGet("src"))?.width;
+  if (width) token.attrSet("style", `--embed-width: ${width}px`);
   token.attrSet("src", displayImageSrc(token.attrGet("src"), env.notePath) ?? "");
+  const title = ownTitle(token.attrGet("title"));
+  if (title) token.attrSet("title", title);
+  else token.attrs = token.attrs!.filter(([name]) => name !== "title");
   // The card is what is dragged, not its picture.
   token.attrSet("draggable", "false");
   return image(tokens, index, options, env, self);

@@ -18,6 +18,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 
 - **[Feature Backlog](./feature-backlog.md)** — What's done and what's next.
 - **[Known Issues](./known_issues.md)** — Deferred items.
+- **[Manual review](./manual-review.md)** — Images and boards, to try by hand in the desktop app.
 - **[AI Feature Progress](./ai-progress.md)** — Implemented AI features, latest checks, remaining work and dated handoffs.
 
 ## Specifications

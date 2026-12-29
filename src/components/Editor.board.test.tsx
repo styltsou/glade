@@ -53,6 +53,7 @@ beforeEach(() => {
   disk = { body: "\n## Todo\n\n- [ ] First\n\n## Done\n\n**Complete**\n", properties: boardProperty };
   writes = [];
   toast.mockClear();
+  toast.success.mockClear();
   invoke.mockReset().mockImplementation(async (command: string, args: any) => {
     if (command === "read_note") return { id: path, path, title: "board", preview: "", tags: [], created: null, updated: null, ...disk };
     if (command === "write_note") {
@@ -356,6 +357,22 @@ describe("a board in a pane", () => {
     expect(disk.body).toContain("- [ ] First ![](a.png) more\n\n## Done");
   });
 
+  it("saves an image the webview pasted by itself, and never its passing address", async () => {
+    await openFile();
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: any) => command === "save_pasted_image" ? "shot.png" : base(command, args));
+    const blob = Object.assign(new Blob(["x"], { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue({ blob: async () => blob } as any);
+    await click(card());
+    await click(dialog().querySelector('[aria-label="Add a description"]')!);
+    await act(async () => { editor().view.pasteHTML('<img src="blob:http://localhost/1">', new Event("paste") as ClipboardEvent); });
+    await settle();
+    fetched.mockRestore();
+    await save();
+    expect(disk.body).toContain("![](shot.png)");
+    expect(writes.join()).not.toContain("blob:");
+  });
+
   it("saves a pasted image next to the note and shows it as the cover", async () => {
     await openFile();
     const base = invoke.getMockImplementation()!;
@@ -373,6 +390,175 @@ describe("a board in a pane", () => {
     await save();
     expect(disk.body).toContain("- [ ] First\n    ![](my%20shot%20\\(1\\).png)\n");
     expect(card().querySelector("img")!.getAttribute("src")).toContain("shot");
+  });
+
+  it("adds pictures dropped on a card above its checklist, as one change", async () => {
+    disk.body = "\n## Todo\n\n- [ ] First\n    Why\n    - [ ] step\n- [ ] Second\n\n## Done\n";
+    await openFile();
+    act(() => useStore.setState({ target: { kind: "folder", path: "/notes" } as any }));
+    const drop = async (files: string[]) => {
+      await act(async () => { card().dispatchEvent(new CustomEvent("glade:drop-images", { detail: files, bubbles: true })); });
+      await settle();
+    };
+    await drop(["/notes/img/my shot.png", "/notes/b.png"]);
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    Why\n\n    ![my shot](img/my%20shot.png) ![b](b.png)\n    - [ ] step\n- [ ] Second");
+    expect(dialog()).toBeNull();
+    // The new cover shows it. Beside one that was there, it has to be said.
+    expect(toast.success).not.toHaveBeenCalled();
+    await drop(["/notes/c.png"]);
+    expect(toast.success).toHaveBeenCalledWith("Image added to the card");
+    await key(window, "z", { ctrlKey: true });
+    await key(window, "z", { ctrlKey: true });
+    await save();
+    expect(disk.body).toContain("- [ ] First\n    Why\n    - [ ] step\n");
+  });
+
+  describe("the buttons on a picture in an open card", () => {
+    const pictures = () => [...dialog().querySelectorAll<HTMLImageElement>('[aria-label$="escription"] img:not(.ProseMirror-separator)')];
+    const hover = (picture: Element) => act(async () => { picture.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); });
+    const tool = (label: string) => dialog().querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
+    beforeEach(async () => {
+      disk.body = "\n## Todo\n\n- [ ] First\n    ![](a.png)\n\n    Why\n\n    ![](b.png)\n- [ ] Second\n\n## Done\n";
+      await openFile();
+      await click(card());
+    });
+    const front = () => card().querySelector("img")?.getAttribute("src");
+
+    it("choose the cover, take it away and remove a picture while the card is read", async () => {
+      expect(tool("Remove image")).toBeNull();
+      await hover(pictures()[0]);
+      expect(tool("Remove cover").getAttribute("aria-pressed")).toBe("true");
+      await hover(pictures()[1]);
+      await click(tool("Use as cover"));
+      // The button doesn't open the description.
+      expect(dialog().querySelector(".ProseMirror")).toBeNull();
+      expect(front()).toContain("b.png");
+      await save();
+      expect(disk.body).toContain('    ![](a.png)\n\n    Why\n\n    ![](b.png "cover")\n');
+      expect(pictures().every((picture) => !picture.title)).toBe(true);
+      await hover(pictures()[1]);
+      await click(tool("Remove cover"));
+      expect(front()).toBeUndefined();
+      await hover(pictures()[0]);
+      await click(tool("Use as cover"));
+      await hover(pictures()[0]);
+      await click(tool("Remove image"));
+      expect(pictures()).toHaveLength(1);
+      await save();
+      expect(disk.body).toContain("- [ ] First\n\n    Why\n\n    ![](b.png)\n- [ ] Second");
+      const { action } = toast.mock.lastCall![1];
+      await act(async () => { action.onClick(); });
+      await save();
+      expect(disk.body).toContain("- [ ] First\n    ![](a.png)\n");
+      expect(pictures()).toHaveLength(2);
+    });
+
+    it("leave a title that is being written as it is", async () => {
+      await click(dialog().querySelector('[aria-label="Edit title"]')!);
+      await hover(pictures()[0]);
+      await click(tool("Remove image"));
+      await type(dialog().querySelector("textarea")!, "First one");
+      await save();
+      expect(disk.body).toContain("- [ ] First one\n");
+      expect(disk.body).not.toContain("a.png");
+    });
+
+    it("do the same while it is written, which goes on", async () => {
+      await click(dialog().querySelector('[aria-label="Edit description"]')!);
+      await settle();
+      await hover(pictures()[1]);
+      await click(tool("Use as cover"));
+      await save();
+      expect(disk.body).toContain('![](b.png "cover")');
+      expect(front()).toContain("b.png");
+      expect(pictures()[1].getAttribute("data-title")).toBeNull();
+      await hover(pictures()[0]);
+      await click(tool("Remove image"));
+      expect(description()).not.toBeNull();
+      await save();
+      expect(disk.body).not.toContain("a.png");
+      await act(async () => { editor().commands.undo(); });
+      await save();
+      expect(disk.body).toContain("a.png");
+    });
+  });
+
+  describe("pasting a picture into a new card", () => {
+    const field = () => $<HTMLTextAreaElement>('textarea[aria-label="New card"]');
+    const paste = async (types: string[], files: File[] = [], html = "") => {
+      const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files, types, getData: (type: string) => type === "text/html" ? html : "" } });
+      await act(async () => { field().dispatchEvent(event); });
+      return event;
+    };
+    const picture = () => Object.assign(new Blob(["x"], { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
+    beforeEach(async () => {
+      const base = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (command: string, args: any) => command === "save_pasted_image" ? "shot.png" : base(command, args));
+      await openFile();
+      await click(addButton());
+    });
+
+    it("shows it above the text, and writes it under the title", async () => {
+      await paste(["Files"], [picture() as File]);
+      await settle();
+      expect(field().value).toBe("");
+      expect(field().closest("[data-cards]")!.querySelector('img[src*="shot"]')).not.toBeNull();
+      await type(field(), "Mockup");
+      await key(field(), "Enter");
+      await save();
+      expect(disk.body).toContain("- [ ] First\n- [ ] Mockup\n    ![](shot.png)\n");
+      // Ready for another, without it.
+      expect(field().closest("[data-cards]")!.querySelectorAll('img[src*="shot"]').length).toBe(1);
+    });
+
+    it("takes it from where WebKitGTK puts it, which says nothing of it", async () => {
+      const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue({ blob: async () => picture() } as any);
+      await paste([]);
+      const catcher = field().parentElement!.lastElementChild!;
+      expect(catcher).not.toBe(field());
+      catcher.innerHTML = '<img src="blob:http://localhost/1">';
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+      await settle();
+      expect(fetched).toHaveBeenCalledWith("blob:http://localhost/1");
+      fetched.mockRestore();
+      expect(catcher.isConnected).toBe(false);
+      expect(document.activeElement).toBe(field());
+      await key(field(), "Enter");
+      await save();
+      expect(disk.body).toContain("- [ ] First\n- [ ] ![](shot.png)\n");
+    });
+
+    it("links one copied from a web page, and leaves text to the field", async () => {
+      expect((await paste(["text/html"], [], '<p>Hi <img src="https://example.com/a.png"></p>')).defaultPrevented).toBe(false);
+      expect((await paste(["text/plain"])).defaultPrevented).toBe(false);
+      await paste(["text/html"], [], '<meta charset="utf-8"><img src="https://example.com/a.png" alt="A">');
+      await settle();
+      await save();
+      expect(disk.body).toContain("- [ ] ![A](https://example.com/a.png)\n");
+      // Taken off again with Backspace in the empty field, no card is left.
+      await key(field(), "Backspace");
+      await key(field(), "Escape");
+      await save();
+      expect(disk.body).not.toContain("example.com");
+    });
+  });
+
+  it("gives a cover its picture's shape, and hides one whose file is missing until it is back", async () => {
+    disk.body = "\n## Todo\n\n- [ ] First\n    ![](tall.png)\n- [ ] ![](my%20gone.png)\n\n## Done\n";
+    await openFile();
+    const [tall, gone] = [...host.querySelectorAll<HTMLImageElement>("[data-drag-id] img")];
+    Object.defineProperties(tall, { naturalWidth: { value: 300 }, naturalHeight: { value: 900 } });
+    await act(async () => { tall.dispatchEvent(new Event("load")); });
+    expect([tall.getAttribute("width"), tall.getAttribute("height")]).toEqual(["300", "900"]);
+    const box = gone.closest("[data-drag-id]")!;
+    expect(box.textContent).toBe("");
+    await act(async () => { gone.dispatchEvent(new Event("error")); });
+    expect(gone.parentElement!.classList.contains("hidden")).toBe(true);
+    expect(box.textContent).toBe("my gone.png");
+    await act(async () => { gone.dispatchEvent(new Event("load")); });
+    expect(gone.parentElement!.classList.contains("hidden")).toBe(false);
+    expect(box.textContent).toBe("");
   });
 
   it("saves a card while it is being typed, and keeps adding after Enter", async () => {

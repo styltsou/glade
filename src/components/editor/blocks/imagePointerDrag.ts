@@ -2,6 +2,7 @@ import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model"
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
+import { withoutSize } from "@/lib/embeds";
 import { isPictureParagraph } from "@/lib/imageGrid";
 import { dropCandidate, dropLineRect, insideColumn } from "./blockPointerDrag";
 import { startPointerDrag, type DropLine } from "./pointerDrag";
@@ -56,6 +57,31 @@ function staysPut(doc: ProseMirrorNode, from: number, at: number): boolean {
 	return only;
 }
 
+/** Whether an image, of its own size or a set one, is all there is in its paragraph. */
+function isAlone(doc: ProseMirrorNode, at: number): boolean {
+	const { parent } = doc.resolve(at);
+	return parent.type.name === "paragraph" && parent.textContent.trim() === "" && parent.childCount - spaces(parent) === 1;
+}
+
+/** Takes the image at `from` out, with the paragraph it is alone in. */
+export function removeImage(state: EditorState, from: number): Transaction {
+	const { doc } = state;
+	const $from = doc.resolve(from);
+	const tr = state.tr;
+	if (isAlone(doc, from)) {
+		// Deleting through the selection removes a now-empty list around it too.
+		tr.setSelection(NodeSelection.create(doc, $from.before())).deleteSelection();
+	} else {
+		// With one of the spaces around it.
+		const { nodeBefore } = $from;
+		const nodeAfter = doc.resolve(from + 1).nodeAfter;
+		const before = nodeBefore?.isText && /\s$/.test(nodeBefore.text!) ? 1 : 0;
+		const after = before === 0 && nodeAfter?.isText && /^\s/.test(nodeAfter.text!) ? 1 : 0;
+		tr.delete(from - before, from + 1 + after);
+	}
+	return tr;
+}
+
 /**
  * Move the image at `from` to `at`: a place in a paragraph of images, where it
  * joins them, or one between blocks, where it gets a paragraph of its own.
@@ -67,27 +93,16 @@ export function moveImage(state: EditorState, from: number, at: number): Transac
 	const $at = doc.resolve(at);
 	const joins = $at.parent.isTextblock;
 	const $from = doc.resolve(from);
-	const alone = isPictureParagraph($from.parent) && $from.parent.textContent.trim() === "" && $from.parent.childCount - spaces($from.parent) === 1;
+	const alone = isAlone(doc, from);
 	if (joins ? staysPut(doc, from, at) : alone && (at === $from.before() || at === $from.after())) return null;
 
-	const tr = state.tr;
-	if (alone) {
-		// Deleting through the selection removes a now-empty list around it too.
-		tr.setSelection(NodeSelection.create(doc, $from.before())).deleteSelection();
-	} else {
-		// With one of the spaces around it.
-		const { nodeBefore } = $from;
-		const nodeAfter = doc.resolve(from + 1).nodeAfter;
-		const before = nodeBefore?.isText && /\s$/.test(nodeBefore.text!) ? 1 : 0;
-		const after = before === 0 && nodeAfter?.isText && /^\s/.test(nodeAfter.text!) ? 1 : 0;
-		tr.delete(from - before, from + 1 + after);
-	}
+	const tr = removeImage(state, from);
 	const pos = tr.mapping.map(at, joins && at > from ? -1 : 1);
 	const { schema } = state;
 	if (joins) {
 		const $pos = tr.doc.resolve(pos);
 		// Sizes set by hand would break the grid's rows.
-		const plain = image.type.create({ ...image.attrs, width: null, height: null });
+		const plain = image.type.create({ ...image.attrs, src: withoutSize(image.attrs.src ?? ""), width: null, height: null });
 		const lead = $pos.nodeBefore && !$pos.nodeBefore.isText ? [schema.text(" ")] : [];
 		const trail = $pos.nodeAfter && !$pos.nodeAfter.isText ? [schema.text(" ")] : [];
 		tr.insert(pos, [...lead, plain, ...trail]);

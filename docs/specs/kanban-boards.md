@@ -135,10 +135,12 @@ If the note already has a title, the title becomes the file name and its H1 is r
 
 **Cards**
 
-A card is one Markdown list item, read as two things: its first line is the **title**, and the rest is the **description**. Obsidian shows both as the card's text. A card whose first line is a checklist item, a list, a quote, a code block or only pictures has no title. A picture written beside the title is shown with the description, and moves to its own line when the card is next written.
+A card is one Markdown list item, read as two things: its first line is the **title**, and the rest is the **description**. Obsidian shows both as the card's text. A card whose first line is a checklist item, a list, a quote, a code block or only pictures has no title; without a cover or anything else to show, its front has its first picture's file name. A picture written beside the title is shown with the description, and moves to its own line when the card is next written.
 
 On the board, a card shows its front:
-- Its first picture as a cover, the title with its links, a mark if it has a description, and its checklist count (`2/5`). No done state: the column says where it stands. The file still stores every card with a checkbox, as Obsidian expects.
+- Its cover, which is its first picture unless another is chosen, the title with its links, a mark if it has a description, and its checklist count (`2/5`). No done state: the column says where it stands. The file still stores every card with a checkbox, as Obsidian expects.
+- A cover is as wide as the card and keeps its picture's shape, up to 256px high; a taller one shows its top. A picture narrower than the card isn't stretched. Until a picture has loaded once, its place is that of a 16:9 one. One whose file is missing is hidden until the file is back; a card with nothing but such a picture shows the file's name.
+- Pictures dropped on it from the file manager are added to its description, above the checklist, as one change. The card they are over is outlined. When the cover stays what it was, a notice says that they were added, as nothing on the board shows it.
 - Clicking it, or Enter, opens it. Right-click gives **Open**, **Move to** another column (at its end) and **Delete**.
 
 Opened, a card lies over **its own pane**, not the window: other panes and the sidebar stay usable. A click beside it, the close button or Escape closes it. The board behind it is blurred. It is up to 672px wide, and its top is where the command palette's is. Its title is 22px, its description 16px, and its checklist the size of text on the board (15px). The card fades in while growing from 98% (120 ms) and out again faster (80 ms), and can be turned around halfway. It starts only once its first frame is drawn, or a slow first frame would swallow it. With reduced motion it only fades. It holds:
@@ -147,14 +149,34 @@ Opened, a card lies over **its own pane**, not the window: other panes and the s
 - **The description**, shown rendered and written rendered, in the notes' own editor: the same shortcuts, selection bar, `/` commands (without the assistant, board, table, diagram and math), link popovers and pasted pictures. Click it, or press Enter on it, to write in the same place, with the caret where the click was. Nothing moves when it does: the shown text and the field share their styles (`.card-notes`). The field is at least three lines high, and eases to that and back in 150 ms. Ended by a press beside it, it keeps its height until the press is let go, so that what was pressed stays under the pointer. Enter starts a paragraph and Shift+Enter breaks the line; `Cmd/Ctrl+Enter`, Escape or clicking away finishes. Escape closes an open list first. There is no button for it, as in the other fields: what is typed is already in the board.
   - Blocks that aren't touched are written back as they were. In an edited one, a line break stays a plain line break, as the plugin shows it, and not a note's backslash; markers are written as in notes (`*` becomes `-`).
   - There is no switch to its Markdown: **Toggle raw markdown** shows the whole board's.
+  - A picture under the pointer has two buttons in its corner, or beside it when it is too small for them, while the description is read and while it is written. One makes it the card's cover, or takes the cover away; the other removes it. Only its link goes: the file stays. Removed while reading, a notice offers **Undo** for eight seconds; while writing, `Cmd/Ctrl+Z` brings it back.
 - **The checklist**, once one is added with **Add checklist**: a progress bar and one row for each item, to tick, rewrite in place or remove, with the checkboxes notes have. **Add an item** stays open after Enter. An item left empty is removed, and a checklist with no items goes.
-- `[[` and `@` offer notes in the title, the description and items, and while adding a card. As in notes, `[[` writes a wiki link and `@` a Markdown one. The list hangs from the `[[` or `@` itself, above it where there is no room below, and follows it as the card scrolls. References have the link color they have in notes. An `@` that names no note is just text and shows no list, and neither does one in code or in one of the plugin's dates (`@{`). Pasting a picture, or dropping one from the file manager, saves it as notes do and writes its link.
+- `[[` and `@` offer notes in the title, the description and items, and while adding a card. As in notes, `[[` writes a wiki link and `@` a Markdown one. The list hangs from the `[[` or `@` itself, above it where there is no room below, and follows it as the card scrolls. References have the link color they have in notes. An `@` that names no note is just text and shows no list, and neither does one in code or in one of the plugin's dates (`@{`). Pasting a picture, or dropping one from the file manager, saves it as notes do and writes its link. One copied from a web page is linked where it is.
+  - WebKitGTK tells a paste nothing about a copied picture: no type, no file. It only puts it into what can be edited, under a `blob:` address that is gone once the window closes. A text field therefore lends its focus to a hidden editable element for 50 ms, and the picture is read and saved from there. The rich editor does the same with what ProseMirror catches, in notes as well (`pastedImages` and `readBlobs` in `insertImage.ts`).
+
+**The cover's mark.** The choice is kept in the picture's Markdown title, after a title of its own if it has one, as `"A view | cover"`:
+
+```markdown
+![](mockup.png "cover")
+![](notes.png "no-cover")
+```
+
+The picture marked `cover` is the cover. With no such mark, `no-cover` on any picture leaves the card without one, and otherwise the first picture is it. Choosing the first picture just takes the marks away. The mark is not shown as the picture's tooltip. It is not in the frontmatter or the plugin's settings block, as there it would have to follow the card through every edit and move, also those made in Obsidian. The plugin has no covers: it shows every picture of a card, and there the mark can appear as a picture's tooltip.
+
+**Pictures added in Obsidian.** `![[mockup.png]]` is shown like any other picture, in notes as well, and stays written that way. `lib/embeds.ts` reads it as an image whose address is the whole `[[…]]`. The file is looked for beside the note, then in the root of the open folder, then by name anywhere in it; of several, the one nearest the root is shown. Moving a picture updates only the embeds that would no longer find it. A size (`![[mockup.png|300]]`) is its width, on the board's front ignored. An image with a size stays out of a note's image grid, and loses the size when dragged into one. An embedded note or PDF stays text. Having no title, an embed keeps the cover's mark before its size:
+
+```markdown
+![[mockup.png|cover]]
+![[notes.png|A view|no-cover|300]]
+```
+
+What Glade adds itself is still written as `![](mockup.png)`, which Obsidian shows too.
 
 The checklist is the task list at the end of the card's text, so the file needs nothing new and Obsidian shows it as tasks. A task list with other text after it stays part of the description, where it can still be ticked.
 
 What is typed goes into the board as it is typed, so it saves like a note. Each field written is one step of undo. The card closes when the file is changed by something else, or a conflict has to be answered.
 
-- **Add card** at the bottom of each column writes a title in place and stays open after Enter, for adding several in a row. An empty card is not written.
+- **Add card** at the bottom of each column writes a title in place and stays open after Enter, for adding several in a row. An empty card is not written. The field takes the button's exact place and size, so nothing moves when it opens or is left empty, and has its text where the card will; it grows with what is put in it. Pictures added to it show above the text, as they will on the card, with a button to remove each (or Backspace in the empty field).
 - Dragging a card into a column with a done marker ticks its checkbox in the file, and dragging it out unticks it, as in the plugin. Nothing on the card changes.
 
 **Columns**
@@ -187,7 +209,7 @@ What is typed goes into the board as it is typed, so it saves like a note. Each 
 ## How it fits the code
 
 - **`src/lib/board.ts`** (new, no React): parses the body into parts with their source ranges and applies each action as a text edit. It builds on `markdown-it`, as `markdownFidelity.ts` does. Link reference definitions produce no token there, so uncovered lines must be looked for directly.
-- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardFront.tsx` is a card on the board and `CardDialog.tsx` an opened one, `parts.ts` splits a card into title, description and checklist, `useCardFade.ts` brings that in and out, `useColumnGlide.ts` slides columns moved from a menu, `caret.ts` finds a click in the Markdown and a character of a field on screen, `CardText.tsx` renders Markdown, `CardInput.tsx` writes it as text (titles, items and new cards), `CardEditor.tsx` writes a description in the rich editor with `cardExtensions.ts` (the notes' extensions, with a card's line breaks) and `keyboardMove.ts` decides where an arrow key takes what is carried.
+- **`src/components/board/`** (new): `BoardView.tsx` takes the body text and reports the new text. It is a third mode in `Editor.tsx`, wired like raw mode: `latestContentRef`, `useSaveNote`, autosave and the conflict banner are reused. `useBoardEdits.ts` holds undo, `CardFront.tsx` is a card on the board (`useCover.tsx` its picture), `NewCard.tsx` the field for a new one and `CardDialog.tsx` an opened one, `parts.ts` splits a card into title, description and checklist, `useCardFade.ts` brings that in and out, `useColumnGlide.ts` slides columns moved from a menu, `caret.ts` finds a click in the Markdown and a character of a field on screen, `CardText.tsx` renders Markdown, `CardInput.tsx` writes it as text (titles, items and new cards), `CardEditor.tsx` writes a description in the rich editor with `cardExtensions.ts` (the notes' extensions, with a card's line breaks) and `keyboardMove.ts` decides where an arrow key takes what is carried.
 - **Board detection** reads `properties`, which `read_note` already returns.
 - **Drag and drop** uses `@dnd-kit/core` and `@dnd-kit/sortable`. They work with pointer events, so they don't depend on native drag and drop.
 - **Undo** is a list of earlier body texts.
@@ -220,8 +242,9 @@ The board is finished when this list is. After that it gets bug fixes only. Unti
 - [x] **No done state on cards.** The column says where a card stands, so the check mark, the muted text and **Mark as done** go, and so does the column menu's **Mark cards as done**. Files keep their checkboxes and done markers: a card moved into or out of a marked column still has its checkbox changed, and new boards still mark their last column, so that Obsidian agrees. A card ticked in Obsidian looks like any other in Glade, and its tick is kept.
 - [x] **Cards open in a dialog**, with a title and a description. The front shows a cover, the title, and marks for a description and a checklist.
 - [x] **Checklists in cards.** An opened card has its checklist as a section of its own, with progress. Ticking an item changes one character in the file.
-- [x] **Images in cards.** A card's first picture is its cover; the description shows them all, found the same way as in notes. Pasting or dropping one into an opened card saves it as notes do.
+- [x] **Images in cards.** A card's first picture is its cover, or the one chosen; the description shows them all, each with a button to remove it, found the same way as in notes. Pasting or dropping one into an opened card saves it as notes do.
 - [x] **A board icon** in the sidebar, tabs, pinned rows, folder cards and the drag preview.
+- [x] **Pictures embedded in Obsidian** (`![[mockup.png]]`), in cards and in notes, with covers, sizes and removal.
 - [x] **The `[[` and `@` pickers in every field of a card.**
 
 A checklist in a card is stored as an indented task list:
@@ -242,7 +265,7 @@ A checklist in a card is stored as an indented task list:
 
 **To check in Obsidian**
 
-- [ ] A Glade board opens with the same columns and cards, checklists and images included.
+- [ ] A Glade board opens with the same columns and cards, checklists and images included, and a chosen cover is still marked after Obsidian has saved the board.
 - [ ] After Obsidian has saved it, it still opens and edits correctly in Glade.
 
 **Decided against:** a separate checklist section beside the description, attachments, swimlanes, card limits, automations, due dates, reminders, labels and colours, assignees, comments, the plugin's table and list views, dragging between two boards, and search or filter within a board.
@@ -256,6 +279,8 @@ Checked on 2026-12-28:
 - Unit and component tests for parsing, every edit, title and description, arrow-key moves, saving, conflicts and creation, the card dialog, the menu keys and the delete notice.
 - In a browser, over an in-memory file, in both themes: the card fronts, a card opened inside its pane, single frames of it opening, closing and turning around, adding a checklist item, closing by a click beside the card, the `[[` list and a picture opened from a card.
 - In a browser, with the real editor pane over an in-memory file, after the redesign of the board view: in the dark theme, editing, **Move to**, deleting and undoing, adding a card, dragging cards and columns, moving a card by keyboard, the menu keys and a link in a card; in the light theme, the layout and the card menu.
+
+Checked on 2026-12-29, for pictures embedded as in Obsidian: unit tests in both languages; in a browser, how they look in notes and cards; in WebKitGTK, choosing and removing covers and pictures; and in a build of the app on a virtual display, that it finds and loads them. That display can't draw pictures, so how they look in the app itself is not checked.
 
 Not checked:
 

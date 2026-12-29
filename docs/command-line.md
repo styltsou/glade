@@ -25,7 +25,7 @@ Prints the notes that link to a note, image or other file, one path per line. Th
 
 ## `glade check [PATH]`
 
-Prints broken links in a folder or in one note, as `path:line: link`. Links to missing notes, images and other local files count. Web addresses and the `#section` part of a link aren't checked.
+Prints broken links in a folder or in one note, as `path:line: link`. Links to missing notes, images (`![[photo.png]]` included) and other local files count. Web addresses and the `#section` part of a link aren't checked.
 
 ## Which folder
 

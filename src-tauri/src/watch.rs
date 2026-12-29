@@ -279,6 +279,9 @@ pub fn restart(app: &AppHandle, label: &str) {
                 ExternalChange { path: p.to_string_lossy().to_string(), kind },
             );
         }
+        if outcome.tree_changed || outcome.assets_changed {
+            crate::links::forget_pictures();
+        }
         if outcome.tree_changed {
             let _ = handle.emit_to(window_label.as_str(), "tree-changed", ());
         } else if outcome.assets_changed {

@@ -1,6 +1,7 @@
 import type { AnyExtension } from "@tiptap/core";
 import HardBreak from "@tiptap/extension-hard-break";
 import { extensions } from "@/components/editor/extensions";
+import { ownTitle } from "./covers";
 
 /** What a card can't show once it is written, or that is about a whole note. */
 const NOT_IN_CARDS = ["ai", "kanban", "table", "diagram", "math"];
@@ -42,6 +43,7 @@ export const cardExtensions: AnyExtension[] = [
     const change = (next: object) => (extension as AnyExtension).configure({ ...options, ...next });
     if (name === "starterKit") return change({ hardBreak: false });
     if (name === "markdown") return change({ breaks: true });
+    if (name === "image") return change({ readTitle: ownTitle });
     if (name === "slashCommands") return change({ omit: NOT_IN_CARDS });
     if (name === "placeholder") {
       return change({

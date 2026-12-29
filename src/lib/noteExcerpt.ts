@@ -1,6 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { parseWikiLinks } from "@/components/editor/extensions/wikiLinks";
 import { displayImageSrc } from "@/components/editor/extensions/LocalImage";
+import { parseEmbeds } from "./embeds";
 import { parseMath } from "./math";
 import { renderMath } from "./renderMath";
 import { splitNoteTitle } from "./noteTitle";
@@ -13,6 +14,7 @@ import { splitNoteTitle } from "./noteTitle";
 // HTML is parsed so that its tags don't show as text; the rules below drop them.
 const markdown = new MarkdownIt({ html: true, linkify: false });
 parseWikiLinks(markdown);
+parseEmbeds(markdown);
 parseMath(markdown);
 
 const { escapeHtml } = markdown.utils;

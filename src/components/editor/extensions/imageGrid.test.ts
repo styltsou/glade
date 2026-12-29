@@ -64,6 +64,32 @@ describe("a paragraph of images", () => {
     for (const editor of [badges, linked, sized]) expect(editor.view.dom.querySelector(".image-grid")).toBeNull();
   });
 
+  it("is one with embedded pictures as well, alone or beside ordinary ones", async () => {
+    const source = "![[grid-d.png]]\n![](grid-e.png)\n![[files/grid-f.png|A view]]";
+    const editor = load(source);
+    await loaded(editor, 900, 600);
+    expect(editor.view.dom.querySelectorAll(".image-grid")).toHaveLength(1);
+    expect(images(editor).every((img) => img.style.width !== "")).toBe(true);
+    // Moved within it, and out of it.
+    editor.view.dispatch(moveImage(editor.state, at(editor, "[[grid-d.png]]"), editor.state.doc.child(0).nodeSize - 1)!);
+    expect(save(editor)).toBe("![](grid-e.png)\n![[files/grid-f.png|A view]]\n![[grid-d.png]]");
+    editor.view.dispatch(moveImage(editor.state, at(editor, "[[grid-d.png]]"), 0)!);
+    expect(save(editor)).toBe("![[grid-d.png]]\n\n![](grid-e.png)\n![[files/grid-f.png|A view]]");
+  });
+
+  it("leaves embedded pictures with a size at that size, until one is moved into a grid", async () => {
+    const sized = load("![[grid-g.png|200]]\n![[grid-h.png|200]]");
+    await loaded(sized, 900, 600);
+    expect(sized.view.dom.querySelector(".image-grid")).toBeNull();
+    const editor = load("![[grid-i.png|A view|200x100]]\n\n![](grid-j.png)\n![](grid-k.png)");
+    editor.view.dispatch(moveImage(editor.state, 1, editor.state.doc.content.size - 1)!);
+    expect(save(editor)).toBe("![](grid-j.png)\n![](grid-k.png)\n![[grid-i.png|A view]]");
+    // Nor does one sized by hand leave an empty line behind.
+    const byHand = load('<img src="grid-l.png" width="200">\n\n![](grid-m.png)\n![](grid-n.png)');
+    byHand.view.dispatch(moveImage(byHand.state, 1, byHand.state.doc.content.size - 1)!);
+    expect(save(byHand)).toBe("![](grid-m.png)\n![](grid-n.png)\n![](grid-l.png)");
+  });
+
   it("keeps its lines in a quote and a list, and one line in a table", () => {
     for (const source of ["> ![](a.png)\n> ![](b.png)", "- ![](a.png)\n  ![](b.png)", "| h |\n| --- |\n| ![](a.png) ![](b.png) |"]) {
       expect(save(load(source)).trim()).toBe(source);

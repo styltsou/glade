@@ -1,13 +1,16 @@
-import Image from "@tiptap/extension-image";
+import Image, { type ImageOptions } from "@tiptap/extension-image";
+import MarkdownIt from "markdown-it";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
+import { embedMarkdown, embedOf, parseEmbeds } from "@/lib/embeds";
 import { encodePath, isAbsolutePath, readableHref, relativeLink } from "@/lib/links";
 import { defaultMarkdownSerializer } from "@tiptap/pm/markdown";
+import { InputRule } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { openLightbox } from "@/components/Lightbox";
-import { addPastedImages } from "@/lib/insertImage";
+import { addPastedImages, readBlobs } from "@/lib/insertImage";
 import { gridStyles, imageCount, isPictureParagraph, type ImageSize } from "@/lib/imageGrid";
 import { startImageDrag } from "../blocks/imagePointerDrag";
 import { paneNotePath } from "./PaneNote";
@@ -19,7 +22,9 @@ export function displayImageSrc(src: string | null | undefined, notePath?: strin
   const current = notePath ?? activeNote?.path;
   if (!current) return src;
 
-  let decoded = src.startsWith("file://") ? src.slice(7) : src;
+  const embed = embedOf(src);
+  // An embed's file is found by the app: this is the note's folder, and the name goes with it.
+  let decoded = embed ? "." : src.startsWith("file://") ? src.slice(7) : src;
   try {
     decoded = decodeURIComponent(decoded);
   } catch {
@@ -37,10 +42,10 @@ export function displayImageSrc(src: string | null | undefined, notePath?: strin
     }
     abs = parts.join("/");
   }
-  const url = convertFileSrc(abs, "glade-img");
+  const url = convertFileSrc(abs, "glade-img") + (embed ? `?embed=${encodeURIComponent(embed.target)}` : "");
   // Changes only when an image or other non-note file changed, so a note save never reloads images.
   const version = useStore.getState().assetsVersion;
-  return version > 0 ? `${url}?glade_version=${version}` : url;
+  return version > 0 ? `${url}${embed ? "&" : "?"}glade_version=${version}` : url;
 }
 
 /** Undo `displayImageSrc` for pasted HTML so markdown keeps a relative path. */
@@ -63,9 +68,12 @@ export function restoreImageSrc(src: string | null): string | null {
 
 /** Sizes of the images loaded so far, by address: a grid is laid out from them. */
 const sizes = new Map<string, ImageSize>();
-const sizeKey = (src: string) => src.replace(/\?glade_version=\d+$/, "");
+/** A picture's address, whatever its version. */
+export const sizeKey = (src: string) => src.replace(/[?&]glade_version=\d+$/, "");
 
 const FROM_MARKDOWN = "data-from-markdown";
+/** An embed's own address, for when it is copied: what is shown can't tell it. */
+const EMBED = "data-embed";
 
 function escapeAttribute(value: string, inTable: boolean): string {
   const escaped = value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -118,11 +126,28 @@ function imageAtCaret(paragraph: PMNode, offset: number, back: boolean): { from:
   return found;
 }
 
+const typed = new MarkdownIt();
+/** A file name with a space in it, with or without a title after it. */
+const SPACED = /\]\((?!<)([^<>]+?\.(?:png|jpe?g|gif|webp|svg|avif|bmp))(\s+(?:"[^"]*"|'[^']*'))?\)$/i;
+
+/** The image that typed Markdown stands for. Unlike in a file, its name may have spaces. */
+function typedImage(text: string): { src: string; alt: string; title: string | null } | null {
+  for (const source of [text, text.replace(SPACED, "](<$1>$2)")]) {
+    const [token, ...rest] = typed.parseInline(source, {})[0]?.children ?? [];
+    if (token?.type === "image" && !rest.length) return { src: token.attrGet("src") ?? "", alt: token.content, title: token.attrGet("title") };
+  }
+  return null;
+}
+
 /**
  * Image whose stored `src` stays exactly as written in the markdown; only the
  * rendered element points at the local-image protocol.
  */
-export const LocalImage = Image.extend({
+export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: string) => string }>({
+  addOptions() {
+    return { ...this.parent!(), /** What there is to read of a title, for its tooltip. */ readTitle: (title: string) => title };
+  },
+
   addStorage() {
     return {
       markdown: {
@@ -138,11 +163,13 @@ export const LocalImage = Image.extend({
             state.write(`<img${attrs.join("")}>`);
             return;
           }
+          if (embedOf(src)) return state.write(embedMarkdown(src, !!state.inTable));
           // An <img> may have spaces in its src; a markdown destination can't.
           const target = readableHref(src ?? "").replace(/\s/g, (space: string) => encodePath(space));
           defaultMarkdownSerializer.nodes.image(state, node.type.create({ ...node.attrs, src: target }), parent, index);
         },
         parse: {
+          setup: parseEmbeds,
           // Data images already in a note are kept; pasted HTML ones still aren't let in.
           updateDOM(element: HTMLElement) {
             element.querySelectorAll('img[src^="data:image/"]').forEach((img) => img.setAttribute(FROM_MARKDOWN, ""));
@@ -159,8 +186,27 @@ export const LocalImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
-      src: { default: null, parseHTML: (el: HTMLElement) => restoreImageSrc(el.getAttribute("src")) },
+      src: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute(EMBED) ?? restoreImageSrc(el.getAttribute("src")) },
     };
+  },
+
+  addInputRules() {
+    // In place of the parent's rule, which takes no title or name with a space in it.
+    return [new InputRule({
+      find: /(?<!\S)!\[(?:(?!!\[)[^\n])*\]\((?:(?!!\[)[^\n])*\)$/,
+      handler: ({ state, range, match }) => {
+        const attrs = typedImage(match[0]);
+        if (!attrs) return null;
+        state.tr.replaceWith(range.from, range.to, this.type.create(attrs));
+      },
+    }), new InputRule({
+      find: /(?<!\\)!(\[\[[^[\]\r\n]+\]\])$/,
+      handler: ({ state, range, match }) => {
+        const { $from } = state.selection;
+        if (!embedOf(match[1]) || $from.parent.type.spec.code || $from.marks().some((mark) => mark.type.spec.code)) return null;
+        state.tr.replaceWith(range.from, range.to, this.type.create({ src: match[1] }));
+      },
+    })];
   },
 
   addKeyboardShortcuts() {
@@ -185,6 +231,7 @@ export const LocalImage = Image.extend({
 
   addProseMirrorPlugins() {
     const editor = this.editor;
+    const { readTitle } = this.options;
     return [
       ...(this.parent?.() ?? []),
       new Plugin({
@@ -232,10 +279,12 @@ export const LocalImage = Image.extend({
                 const src = node.attrs.src as string | null;
                 const title = node.attrs.title as string | null;
                 // An empty `title` is no native tooltip. The file and what is copied keep the real one.
-                if (title) found.push(Decoration.node(pos, pos + node.nodeSize, { title: "", "data-title": title, "aria-description": title }));
+                const read = title && readTitle(title);
+                if (title) found.push(Decoration.node(pos, pos + node.nodeSize, { title: "", ...(read && { "data-title": read, "aria-description": read }) }));
                 if (src && (!/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("file:"))) {
                   const display = displayImageSrc(src, paneNotePath(editor));
-                  if (display) found.push(Decoration.node(pos, pos + node.nodeSize, { src: display }));
+                  const width = embedOf(src)?.width;
+                  if (display) found.push(Decoration.node(pos, pos + node.nodeSize, { src: display, ...(width && { width: String(width), style: `--embed-width: ${width}px` }) }));
                 }
                 return false;
               }
@@ -267,10 +316,17 @@ export const LocalImage = Image.extend({
           },
           // A screenshot or copied image becomes a file next to the note. Rich clipboard
           // content (HTML) is left to the normal paste.
-          handlePaste: (_view, event) => {
+          handlePaste: (_view, event, slice) => {
             const data = event.clipboardData;
             const images = data ? Array.from(data.files).filter((f) => f.type.startsWith("image/")) : [];
             const notePath = (editor.storage as any)?.paneNote?.path as string | null | undefined;
+            // What the webview pasted by itself, having said nothing of it before.
+            const blobs: string[] = [];
+            slice.content.descendants((node) => { if (String(node.attrs.src ?? "").startsWith("blob:")) blobs.push(node.attrs.src); });
+            if (blobs.length > 0) {
+              if (notePath) void addPastedImages(editor, notePath, readBlobs(blobs));
+              return true;
+            }
             if (!data || images.length === 0 || !notePath || data.types.includes("text/html")) return false;
             event.preventDefault();
             void addPastedImages(editor, notePath, images);
@@ -306,6 +362,7 @@ export const LocalImage = Image.extend({
 
   renderHTML({ HTMLAttributes }) {
     const notePath = (this.editor?.storage as any)?.paneNote?.path as string | null | undefined;
-    return ["img", { ...HTMLAttributes, src: displayImageSrc(HTMLAttributes.src, notePath) }];
+    const { src } = HTMLAttributes;
+    return ["img", { ...HTMLAttributes, src: displayImageSrc(src, notePath), ...(embedOf(src) && { [EMBED]: src }) }];
   },
 });

@@ -54,7 +54,7 @@ export async function linkImageFiles(notePath: string, files: string[]): Promise
   return out;
 }
 
-type NewImage = { src: string; alt: string };
+export type NewImage = { src: string; alt: string };
 
 /**
  * Several images make a grid: one paragraph, as images on consecutive lines are
@@ -120,10 +120,53 @@ export async function savePastedImages(notePath: string, files: Blob[]): Promise
 }
 
 /** Image data from the clipboard: saved next to the note, then linked. */
-export async function addPastedImages(editor: Editor, notePath: string, files: Blob[]): Promise<void> {
+export async function addPastedImages(editor: Editor, notePath: string, files: Blob[] | Promise<Blob[]>): Promise<void> {
   try {
-    insertImages(editor, await savePastedImages(notePath, files));
+    insertImages(editor, await savePastedImages(notePath, await files));
   } catch {
-    toast.error(files.length === 1 ? "Couldn't save the image" : "Couldn't save the images");
+    toast.error("Couldn't save the pasted image");
   }
+}
+
+/**
+ * The images behind `blob:` addresses. WebKitGTK tells a paste nothing about a copied image:
+ * no type and no file. It only puts it into what can be edited, under an address that
+ * is gone once the window closes and must never reach a file.
+ */
+export const readBlobs = (addresses: string[]): Promise<Blob[]> =>
+  Promise.all(addresses.map(async (address) => (await fetch(address)).blob()));
+
+/** The image, when that is all there is in some HTML, as when one is copied from a web page. */
+function loneImage(html: string): NewImage | null {
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  const images = body.querySelectorAll("img");
+  const src = images[0]?.getAttribute("src") ?? "";
+  return images.length === 1 && !body.textContent?.trim() && /^https?:/i.test(src) ? { src, alt: images[0].alt } : null;
+}
+
+/**
+ * The images in a paste into a plain text field, which shows none by itself. Null when it is
+ * text. To be called at once, as the field may have to lend its place to something that takes them.
+ */
+export function pastedImages(event: ClipboardEvent, field: HTMLElement, notePath: string): Promise<NewImage[]> | null {
+  const data = event.clipboardData;
+  if (!data) return null;
+  const files = Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+  const web = data.types.includes("text/html") ? loneImage(data.getData("text/html")) : null;
+  // Other rich content is pasted as text, as in notes.
+  if (data.types.includes("text/html") && !web) return null;
+  if (files.length || web) {
+    event.preventDefault();
+    return files.length ? savePastedImages(notePath, files) : Promise.resolve([web!]);
+  }
+  if (data.types.length) return null;
+  const catcher = document.createElement("div");
+  catcher.contentEditable = "true";
+  catcher.style.cssText = "position: fixed; left: -10000px; top: 10px";
+  field.parentElement!.append(catcher);
+  catcher.focus();
+  return new Promise<string[]>((resolve) => setTimeout(() => {
+    resolve([...catcher.querySelectorAll("img")].map((image) => image.src).filter((src) => src.startsWith("blob:")));
+    catcher.remove();
+  }, 50)).then(readBlobs).then((blobs) => savePastedImages(notePath, blobs));
 }

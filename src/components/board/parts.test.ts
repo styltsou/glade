@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeCard, joinChecklist, splitCard, splitChecklist, summarizeCard } from "./parts";
+import { composeCard, joinChecklist, splitCard, splitChecklist, summarizeCard, withPictures } from "./parts";
 
 describe("card parts", () => {
   it("reads the first line as the title and keeps the gap below it", () => {
@@ -13,6 +13,12 @@ describe("card parts", () => {
       expect(splitCard(text)).toMatchObject({ title: "", description: text });
       expect(composeCard("", text)).toBe(text);
     }
+  });
+
+  it("adds pictures under the text, above the checklist", () => {
+    expect(withPictures("", "![](a.png)")).toBe("![](a.png)");
+    expect(withPictures("Why\n\n- [ ] one", "![](a.png)")).toBe("Why\n\n![](a.png)\n\n- [ ] one");
+    expect(withPictures("- [ ] one", "![](a.png)")).toBe("![](a.png)\n- [ ] one");
   });
 
   it("shows a picture beside the title with the description, lines unmoved", () => {
@@ -31,7 +37,7 @@ describe("card parts", () => {
 
   it("sums up what the front shows", () => {
     expect(summarizeCard("Release ![](a%20b.png)\n- [x] one\n- [ ] two")).toEqual({
-      title: "Release", cover: "a%20b.png", notes: false, tasks: { done: 1, total: 2 },
+      title: "Release", cover: "a%20b.png", picture: "a%20b.png", notes: false, tasks: { done: 1, total: 2 },
     });
     expect(summarizeCard("Release\nSome detail").notes).toBe(true);
     expect(summarizeCard("Release\n```\n- [ ] code\n```").tasks.total).toBe(0);
