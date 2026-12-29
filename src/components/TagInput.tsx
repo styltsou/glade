@@ -3,11 +3,12 @@ import { X as Cross2Icon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useStore } from "@/store";
 import { usePaneNote } from "@/components/editor/PaneContext";
+import { TAG_PILL } from "@/lib/tagStyle";
 import { cn } from "@/lib/utils";
 import type { TagCount } from "@/types";
 
 /** Same padding, border and type as a saved tag, so the box is the tag it will become. */
-const TAG_BOX = "px-3.5 border border-transparent text-[13px] font-medium";
+const TAG_BOX = "h-7 px-2.5 border border-transparent text-[13px] font-medium";
 
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 const TAG_SHOWN = { opacity: 1, scale: 1 };
@@ -164,7 +165,7 @@ export function TagInput() {
 
   return (
     // Keyed by note: switching notes swaps the tags at once instead of animating them all.
-    <div key={activeNote?.path} className="relative flex items-center gap-2 flex-wrap">
+    <div key={activeNote?.path} className="relative flex items-center gap-1.5 flex-wrap">
       {/* popLayout takes a leaving tag out of the flow right away, so the
           others start sliding over while it fades. */}
       <AnimatePresence initial={false} mode="popLayout">
@@ -179,10 +180,10 @@ export function TagInput() {
           animate={TAG_SHOWN}
           exit={reduceMotion ? { opacity: 0, transition: NONE } : TAG_EXIT}
           transition={tagMotion}
-          // On hover the × sits ~12px from the text and ~14px from the edge,
-          // measured to its strokes (the icon box has ~4.5px of empty space
-          // around them, so the margin is 8px and the padding 10px).
-          className="group inline-flex items-center h-8 px-3.5 hover:pr-2.5 rounded-full border border-transparent bg-foreground/[0.06] text-[13px] font-medium text-muted-foreground transition-[padding,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-foreground/[0.1] hover:text-foreground cursor-default select-none motion-reduce:transition-colors"
+          // On hover the × gets an 18px circle, 5px from the pill's top, bottom
+          // and end (4px of padding and the border), so their curves share a centre.
+          // That leaves ~10.5px on each side of the ×, close to the 11px before the text.
+          className={cn(TAG_PILL, "group h-7 px-2.5 hover:pr-1 text-[13px] transition-[padding,background-color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-primary/30 hover:bg-primary/15 cursor-default select-none motion-reduce:transition-colors")}
         >
           {/* Tags are lowercase, so the eye centers the x-height, which sits
               1px below the middle when the caps are centered. Lift the text,
@@ -192,9 +193,9 @@ export function TagInput() {
             type="button"
             aria-label={`Remove ${tag}`}
             onClick={() => removeTag(tag)}
-            className="flex w-0 items-center justify-center overflow-hidden opacity-0 transition-[width,margin,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:ml-2 group-hover:w-4 group-hover:opacity-100 hover:text-foreground cursor-pointer motion-reduce:transition-none"
+            className="flex h-[18px] w-0 items-center justify-center overflow-hidden rounded-full opacity-0 transition-[width,margin,opacity,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:ml-[5px] group-hover:w-[18px] group-hover:opacity-70 hover:bg-primary/20 hover:!opacity-100 active:bg-primary/30 cursor-pointer motion-reduce:transition-none"
           >
-            <Cross2Icon className="size-3.5 shrink-0 scale-75 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-100" />
+            <Cross2Icon className="size-3 shrink-0 scale-75 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-100" />
           </button>
         </motion.span>
       ))}
@@ -204,7 +205,7 @@ export function TagInput() {
         {/* Invisible copy of the text sizes the box; the input sits on top of it.
             (As a grid or flex item the input's own default width, about 20
             characters, would win.) */}
-        <span aria-hidden className={cn(TAG_BOX, "invisible inline-flex h-8 items-center whitespace-pre")}>
+        <span aria-hidden className={cn(TAG_BOX, "invisible inline-flex items-center whitespace-pre")}>
           {inputValue || "+ add tag"}
         </span>
         <input
@@ -212,7 +213,7 @@ export function TagInput() {
           className={cn(
             TAG_BOX,
             // pb-0.5 lifts the text 1px, like the saved tag's.
-            "absolute inset-0 h-8 w-full min-w-0 pb-0.5 rounded-full bg-foreground/[0.06] text-muted-foreground outline-none placeholder:text-muted-foreground/60 hover:bg-foreground/[0.1] focus:border-primary focus:bg-transparent focus:text-foreground focus:ring-0 transition-colors",
+            "absolute inset-0 w-full min-w-0 pb-0.5 rounded-full bg-foreground/[0.06] text-muted-foreground outline-none placeholder:text-muted-foreground/60 hover:bg-foreground/[0.1] focus:border-primary focus:bg-transparent focus:text-foreground focus:ring-0 transition-colors",
           )}
           value={inputValue}
           onChange={(e) => {

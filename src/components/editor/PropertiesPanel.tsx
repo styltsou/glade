@@ -61,7 +61,7 @@ function ListValue({ entry, notePath }: { entry: PropertyEntry; notePath?: strin
   const save = (next: string[]) => setProperty(entry.key, { kind: "list", value: next }, notePath, "update").catch(() => {});
 
   // Chips scan better than a comma run, but they must not read as tags: tags
-  // are filled pills, so list items are squared outline chips.
+  // are rounded accent pills, so list items are squared gray chips.
   return (
     <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-1 px-1 py-0.5">
       {items.length === 0 && <span className="px-1 text-sm text-muted-foreground/60">Empty list</span>}

@@ -23,15 +23,15 @@ import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import { MAX_VISIBLE_TAGS, visibleTagCount } from "@/lib/tagOverflow";
+import { TAG_PILL } from "@/lib/tagStyle";
 import { cn } from "@/lib/utils";
 
 /** Space between tags, in px (gap-1.5). */
 const TAG_GAP = 6;
 
-/** A tag, as a pill like the @ references in notes, in tints of the accent colour. */
-const TAG_PILL =
-  // Line height of its own: a tighter one clips descenders (the g in "glade") where the label truncates.
-  "inline-flex items-center rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs leading-4 font-medium text-primary";
+/** A tag at the size cards use. */
+// Line height of its own: a tighter one clips descenders (the g in "glade") where the label truncates.
+const CARD_TAG = cn(TAG_PILL, "px-2.5 py-0.5 text-xs leading-4");
 
 interface NoteCardProps {
   card: NoteCardType;
@@ -77,6 +77,8 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
     calculate();
     const observer = new ResizeObserver(calculate);
     observer.observe(container);
+    // The copy changes width when the font arrives after the first measure.
+    observer.observe(measure);
     return () => observer.disconnect();
   }, [card.tags]);
 
@@ -151,14 +153,14 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
               {/* A hidden copy of the tags and the "+N" tag: what is measured to see how many fit. */}
               <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute flex gap-1.5 whitespace-nowrap">
                 {card.tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
-                  <span key={tag} className={cn(TAG_PILL, "max-w-[120px] shrink-0")}>
+                  <span key={tag} className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
                     <span className="truncate">{tag}</span>
                   </span>
                 ))}
-                <span className={TAG_PILL}>+{card.tags.length}</span>
+                <span className={CARD_TAG}>+{card.tags.length}</span>
               </div>
               {card.tags.slice(0, visibleCount).map((tag) => (
-                <span key={tag} className={cn(TAG_PILL, "max-w-[120px] shrink-0")}>
+                <span key={tag} className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
                   <span className="truncate">{tag}</span>
                 </span>
               ))}
@@ -168,7 +170,7 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
                     <span
                       onMouseEnter={() => setIsPopoverOpen(true)}
                       onMouseLeave={() => setIsPopoverOpen(false)}
-                      className={cn(TAG_PILL, "shrink-0 cursor-pointer whitespace-nowrap hover:bg-primary/20 hover:border-primary/30 data-[state=open]:bg-primary/25 data-[state=open]:border-primary/40 transition-colors")}
+                      className={cn(CARD_TAG, "shrink-0 cursor-pointer whitespace-nowrap hover:bg-primary/20 hover:border-primary/30 data-[state=open]:bg-primary/25 data-[state=open]:border-primary/40 transition-colors")}
                     >
                       +{card.tags.length - visibleCount}
                     </span>
@@ -181,7 +183,7 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
                     onMouseLeave={() => setIsPopoverOpen(false)}
                   >
                     {card.tags.slice(visibleCount).map((tag) => (
-                      <span key={tag} className={cn(TAG_PILL, "max-w-full")}>
+                      <span key={tag} className={cn(CARD_TAG, "max-w-full")}>
                         <span className="truncate">{tag}</span>
                       </span>
                     ))}
