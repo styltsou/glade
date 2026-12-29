@@ -1,0 +1,93 @@
+import { ArrowLeftRight, ChevronsUpDown, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
+import { bindingFor, formatShortcut } from "@/lib/keybindings";
+import { invoke } from "@tauri-apps/api/core";
+import { useStore } from "@/store";
+import { KindIcon } from "@/components/KindIcon";
+import { baseName } from "@/lib/paths";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+/** The menu's motion: a short rise from its bottom edge. */
+const RISE = {
+  transformOrigin: "bottom center",
+  "--tw-enter-translate-y": "6px",
+  "--tw-exit-translate-y": "6px",
+} as React.CSSProperties;
+
+/**
+ * The open folder's name and what can be done with it, at the foot of the sidebar,
+ * opening upward. What concerns the whole app is in MainMenu, in the window bar.
+ */
+export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
+  const path = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
+  const pinned = useStore((s) => !!s.home?.pinned_folders.some((f) => f.path === path));
+  const openSwitcher = useStore((s) => s.openSwitcher);
+  const pinFolder = useStore((s) => s.pinFolder);
+  const unpinFolder = useStore((s) => s.unpinFolder);
+  const closeTarget = useStore((s) => s.closeTarget);
+  if (path === null) return null;
+  const label = baseName(path);
+
+  return (
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger
+        aria-label={`${label} menu`}
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07] data-[state=open]:bg-foreground/[0.11]"
+      >
+        <KindIcon kind="folder" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">{label}</span>
+        <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="start"
+        className="min-w-[max(14rem,var(--radix-dropdown-menu-trigger-width))]"
+        data-no-drag
+        // It rises straight up out of its row, rather than growing from a corner.
+        // (Inline: the shared popup motion is set by attribute selectors that
+        // utility classes can't override.)
+        style={RISE}
+      >
+        <DropdownMenuItem onSelect={() => {
+          useStore.getState().hideHome();
+          useStore.getState().openFolderTab(null);
+        }}>
+          <LayoutGrid className="size-4" /> Folder overview
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
+          <Network className="size-4" /> Open graph
+          <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {pinned ? (
+          <DropdownMenuItem onSelect={() => unpinFolder(path)}>
+            <PinOff className="size-4" /> <span className="max-w-56 truncate">Unpin “{label}”</span>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => pinFolder(path)}>
+            <Pin className="size-4" /> <span className="max-w-56 truncate">Pin “{label}”</span>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => {
+          invoke("plugin:opener|reveal_item_in_dir", { paths: [path] }).catch(() => {});
+        }}>
+          <FolderSearch className="size-4" /> Reveal in file manager
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={openSwitcher}>
+          <ArrowLeftRight className="size-4" /> Switch folder…
+          <DropdownMenuShortcut>{formatShortcut(bindingFor("open-recent")!)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={closeTarget}>
+          <X className="size-4" /> <span className="max-w-56 truncate">Close “{label}”</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

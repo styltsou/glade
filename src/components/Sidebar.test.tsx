@@ -10,7 +10,7 @@ import { useAssistant } from "@/store/assistant";
 vi.mock("@/components/sidebar/PinnedSection", () => ({ PinnedSection: () => null }));
 vi.mock("@/components/sidebar/TagsSection", () => ({ TagsSection: () => null }));
 vi.mock("@/components/sidebar/FileTree", () => ({ FileTree: () => null }));
-vi.mock("@/components/WorkspaceMenu", () => ({ WorkspaceMenu: () => null }));
+vi.mock("@/components/FolderMenu", () => ({ FolderMenu: () => null }));
 
 const initial = useStore.getState();
 let host: HTMLDivElement;

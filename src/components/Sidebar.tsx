@@ -10,7 +10,7 @@ import { PinnedSection } from "@/components/sidebar/PinnedSection";
 import { TagsSection } from "@/components/sidebar/TagsSection";
 import { FileTree } from "@/components/sidebar/FileTree";
 import { GRIP_REACH } from "@/components/ResizeGrip";
-import { WorkspaceMenu } from "@/components/WorkspaceMenu";
+import { FolderMenu } from "@/components/FolderMenu";
 import { FRAME_GAP } from "@/lib/surfaces";
 import { startSidebarResize } from "@/lib/sidebarResize";
 import type { SidebarPreview } from "@/hooks/useSidebarPreview";
@@ -131,12 +131,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           <TagsSection />
           {/* Here while collapsed too: the peek shows it, and goes once it's used. */}
           <div className="flex shrink-0 items-center gap-0.5 px-1.5 pb-1.5 pt-1">
-            <WorkspaceMenu
-              folder
-              placement="sidebar"
-              className="min-w-0"
-              onOpenChange={onMenuOpenChange}
-            />
+            <FolderMenu onOpenChange={onMenuOpenChange} />
           </div>
         </div>
       </aside>

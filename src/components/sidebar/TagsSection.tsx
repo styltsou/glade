@@ -34,7 +34,7 @@ export function TagsSection() {
 
   return (
     <div className="shrink-0 bg-sidebar px-1.5 pt-1">
-      {/* Built like the workspace menu's trigger below it: same height, icon and chevron sizes. */}
+      {/* Built like the folder menu's trigger below it: same height, icon and chevron sizes. */}
       <div className="relative">
         <button
           onClick={toggleCollapsed}
