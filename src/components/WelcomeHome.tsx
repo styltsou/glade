@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderOpen, FileText, ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { bindingFor, formatShortcut, isEditableTarget } from "@/lib/keybindings";
 import { useStore } from "@/store";
 import { filterHome, flattenHome } from "@/lib/fuzzy";
 import { isListed } from "@/lib/shownFiles";
 import { HomeSection } from "@/components/HomeList";
+import { KindIcon } from "@/components/KindIcon";
 import type { HomeData, HomeEntry } from "@/types";
 
 const EMPTY: HomeData = { pinned_folders: [], recent_folders: [], recent_files: [] };
@@ -137,7 +138,7 @@ export function WelcomeHome() {
             onClick={pickFolder}
             className="press flex items-center gap-3 rounded-lg border border-border/70 bg-card/50 px-3.5 py-3 text-left text-sm font-medium transition-colors hover:bg-card hover:border-foreground/15"
           >
-            <FolderOpen className="size-4 text-muted-foreground" />
+            <KindIcon kind="folder" open className="size-4 text-muted-foreground" richClassName="size-4.5" />
             <span className="flex-1">Open folder</span>
             <kbd className="text-xs text-muted-foreground">{formatShortcut(bindingFor("open-folder")!)}</kbd>
           </button>
@@ -145,7 +146,7 @@ export function WelcomeHome() {
             onClick={pickFile}
             className="press flex items-center gap-3 rounded-lg border border-border/70 bg-card/50 px-3.5 py-3 text-left text-sm font-medium transition-colors hover:bg-card hover:border-foreground/15"
           >
-            <FileText className="size-4 text-muted-foreground" />
+            <KindIcon kind="note" className="size-4 text-muted-foreground" richClassName="size-4.5" />
             <span className="flex-1">Open file</span>
             <kbd className="text-xs text-muted-foreground">{formatShortcut(bindingFor("open-file")!)}</kbd>
           </button>
