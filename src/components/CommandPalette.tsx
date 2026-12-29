@@ -622,6 +622,9 @@ export function CommandPalette() {
         pickRef.current(item.id, "key");
         return;
       }
+      // ⌘[ and ⌘] also indent in a code editor, which has taken the key by now. Only those
+      // two: Alt+arrows move the cursor there, but still go back and forward.
+      if (event.defaultPrevented && (match.code === "BracketLeft" || match.code === "BracketRight")) return;
       if (runCommand(match.command)) event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
