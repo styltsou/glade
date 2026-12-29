@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { ChevronDown, ChevronsUpDown, FileText, Folder, Home, Info, Network, Pin, PinOff, FolderSearch, FolderOpen, LayoutGrid, Settings, X } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, FileText, Home, Info, Network, Pin, PinOff, FolderSearch, FolderOpen, LayoutGrid, Settings, X } from "lucide-react";
 import { AboutDialog } from "@/components/AboutDialog";
 import { openSettings } from "@/components/SettingsDialog";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
+import { KindIcon } from "@/components/KindIcon";
 import { baseName } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import {
@@ -64,7 +65,7 @@ export function WorkspaceMenu({
           className,
         )}
       >
-        {inSidebar && <Folder className="size-4 shrink-0 text-muted-foreground" />}
+        {inSidebar && <KindIcon kind="folder" className="size-4 shrink-0 text-muted-foreground" />}
         <span className="truncate">{label}</span>
         {inSidebar ? (
           <ChevronsUpDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" />

@@ -1,5 +1,4 @@
 import {
-  Folder,
   FolderOpen,
   Pencil as PencilIcon,
   Trash2 as TrashIcon,
@@ -16,6 +15,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { formatShortDate } from "@/lib/dates";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import type { VaultEntry } from "@/types";
@@ -64,7 +64,7 @@ export function FolderCard({ folder }: FolderCardProps) {
         >
           {/* Icon + Title */}
           <div className="flex items-center gap-2">
-            <Folder className="h-4 w-4 text-primary/70 shrink-0" />
+            <KindIcon kind="folder" className="size-4 text-primary/70 shrink-0" />
             <span className="text-sm font-semibold text-foreground leading-tight line-clamp-1">
               {folder.name}
             </span>

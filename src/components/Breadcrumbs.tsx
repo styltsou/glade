@@ -1,4 +1,5 @@
 import { useStore } from "@/store";
+import { KindIcon } from "@/components/KindIcon";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -18,7 +19,7 @@ import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
-import { ChevronDown, ClipboardCopy, Copy, Ellipsis, FilePen, Folder, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ChevronDown, ClipboardCopy, Copy, Ellipsis, FilePen, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -484,7 +485,7 @@ function CollapsingCrumbs({
   const renderItem = (item: Crumb) => {
     const isRoot = item === items[0];
     const iconRoot = isRoot && rootIcon;
-    const content = iconRoot ? <Folder className="size-4" aria-label={item.label} /> : item.label;
+    const content = iconRoot ? <KindIcon kind="folder" className="size-4" label={item.label} /> : item.label;
     const isLast = item.folderPath === undefined || item === items[items.length - 1];
     if (item.file) return <NoteMenu file={item.file} label={item.label} loose={item.loose} />;
     // The text is what gets measured for being cut off; the root's icon is not text.

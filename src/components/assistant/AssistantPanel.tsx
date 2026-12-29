@@ -4,9 +4,10 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { ComposerLimit, ComposerMention, composerQuery, composerReferences } from "./composerMentions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { ArrowUp, Check, ChevronDown, FileText, FileType, Folder, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, FileText, FileType, Glasses, ListChecks, PenLine, TextAlignStart, Paperclip, Plus, Square, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth, type QueuedFollowup } from "@/store/assistant";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
@@ -308,7 +309,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 const label = reference && !reference.external ? titleOf(reference.path) : title.replace(/\/$/, "");
                 const gone = !!reference && !reference.external && !lookup(reference.path).exists;
                 return <span key={i} className="assistant-user-context-item">
-                  {folder ? <Folder className="size-3 shrink-0" /> : reference && !reference.external && isPdfPath(reference.path) ? <FileType className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}
+                  <KindIcon kind={folder ? "folder" : reference && !reference.external && isPdfPath(reference.path) ? "pdf" : "note"} className="size-3 shrink-0" richClassName="size-3.5" />
                   {gone
                     ? <span className="assistant-ref-missing truncate" title={`${folder ? "This folder" : "This note"} is no longer in the folder`}>{reference.title || label}</span>
                     : reference && !reference.external
@@ -350,7 +351,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             <div className="assistant-mention-heading">{match?.query ? "Notes and folders" : "Recent"}</div>
             <div id="assistant-note-options" role="listbox" aria-label="Mention a note or folder" className="assistant-mention-list">
               {candidates.length ? candidates.map((target, index) => <button id={`assistant-note-${index}`} key={target.path} type="button" role="option" aria-selected={selectedMention === index} className="assistant-note-option" onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setSelectedMention(index)} onClick={() => attachMention(target)}>
-                {target.isDir ? <Folder className="assistant-note-option-icon" /> : isPdfPath(target.path) ? <FileType className="assistant-note-option-icon" /> : <FileText className="assistant-note-option-icon" />}
+                <KindIcon kind={target.isDir ? "folder" : isPdfPath(target.path) ? "pdf" : "note"} className="assistant-note-option-icon" />
                 <span className="assistant-note-option-title">{target.isDir ? target.name : titleOf(target.path)}</span>
                 {target.parent && <span className="assistant-note-option-path">{target.parent}</span>}
               </button>) : <p className="assistant-mention-empty">No matching notes or folders</p>}
@@ -359,7 +360,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
         </AnimatePresence>
         <div className="assistant-composer">
         <div className="flex flex-wrap gap-1 empty:hidden px-3 pt-3">
-          {current && includeNote && <span className="assistant-context-pill max-w-full">{current.pdf ? <FileType className="size-3 shrink-0" /> : <FileText className="size-3 shrink-0" />}<span className="truncate">{current.title}</span><button type="button" aria-label={`Remove ${current.title} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
+          {current && includeNote && <span className="assistant-context-pill max-w-full"><KindIcon kind={current.pdf ? "pdf" : "note"} className="size-3 shrink-0" richClassName="size-3.5" /><span className="truncate">{current.title}</span><button type="button" aria-label={`Remove ${current.title} from context`} className="assistant-pill-x" onClick={() => setIncludeNote(false)}><X className="size-3" /></button></span>}
           {files.map((file, index) => <span key={`${index}:${file.name}`} className="assistant-context-pill"><Paperclip className="size-3 shrink-0" /><span>{file.name}</span><button type="button" aria-label={`Remove ${file.name}`} className="assistant-pill-x" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button></span>)}
         </div>
           <EditorContent editor={composer} />

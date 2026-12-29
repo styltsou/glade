@@ -1,4 +1,4 @@
-import { Folder, FileText, Pin, PinOff, FolderSearch, X, FolderOpen } from "lucide-react";
+import { Pin, PinOff, FolderSearch, X, FolderOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { shortenPath } from "@/lib/paths";
 import type { HomeEntry } from "@/types";
@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/context-menu";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
+import { isPdfPath } from "@/lib/paths";
+import { KindIcon } from "@/components/KindIcon";
 
 export type HomeGroup = "pinned" | "folders" | "files";
 
@@ -50,7 +52,7 @@ function Row({ entry, group, selected, onOpen, onHover }: RowProps) {
           )}
         >
           <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
-            {isFolder ? <Folder className="size-3.5" /> : <FileText className="size-3.5" />}
+            <KindIcon kind={isFolder ? "folder" : isPdfPath(entry.path) ? "pdf" : "note"} className="size-3.5" richClassName="size-4.5" />
           </span>
           <span className="truncate text-sm font-medium">{entry.name}</span>
           <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">

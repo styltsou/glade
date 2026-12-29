@@ -192,11 +192,12 @@ function PinnedItem({
               className={cn(
                 "flex items-center w-full rounded-lg py-[7px] px-2.5 text-sm text-left transition-colors cursor-pointer",
                 active
-                  ? "bg-sidebar-accent text-foreground font-medium"
+                  ? "bg-sidebar-accent text-foreground font-[450]"
                   : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-sidebar-accent/60 group-data-[state=open]/menu:bg-sidebar-accent group-data-[state=open]/menu:text-foreground"
               )}
             >
-              <FileIcon path={path} plain={false} className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
+              {/* A heavier line beside the active name's heavier text. */}
+              <FileIcon path={path} plain={false} className={cn("mr-1.5 size-3.5 shrink-0", active && "[stroke-width:2.25]")} richClassName="size-4" />
               <MarqueeText>{label}</MarqueeText>
             </button>
           </Tip>

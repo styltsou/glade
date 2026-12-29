@@ -43,6 +43,7 @@ export const useStore = create<StoreState>()(
         theme: state.theme,
         mode: state.mode,
         noteLabel: state.noteLabel,
+        iconStyle: state.iconStyle,
         onboarded: state.onboarded,
         tocOpen: state.tocOpen,
         referencesOpen: state.referencesOpen,

@@ -1,7 +1,8 @@
 import { useStore } from "@/store";
 import { FileIcon } from "@/components/FileIcon";
+import { KindIcon } from "@/components/KindIcon";
 import { useState, useRef, useCallback, useEffect } from "react";
-import { FolderPlus, Plus as PlusIcon, FolderOpen } from "lucide-react";
+import { FolderPlus, Plus as PlusIcon } from "lucide-react";
 import { sortEntries, filterByTags } from "./file-tree-helpers";
 import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -82,7 +83,7 @@ function DragGhost({ label, path, type, pos }: { label: string; path: string; ty
         whiteSpace: "nowrap",
       }}
     >
-      {type === "folder" ? <FolderOpen className="h-3.5 w-3.5 shrink-0" /> : <FileIcon path={path} className="h-3.5 w-3.5 shrink-0" />}
+      {type === "folder" ? <KindIcon kind="folder" className="size-3.5 shrink-0" richClassName="size-4" /> : <FileIcon path={path} className="size-3.5 shrink-0" richClassName="size-4" />}
       <span className="truncate">{label}</span>
     </div>
   );

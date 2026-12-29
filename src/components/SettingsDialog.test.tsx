@@ -50,6 +50,20 @@ it("moves the sidebar, and the chat to the other side", async () => {
   expect(useAssistant.getState().layout).toBe("chat-right");
 });
 
+it("switches files and folders between rich and minimal icons", async () => {
+  await act(async () => openSettings());
+  const appearance = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Appearance")!;
+  await act(async () => appearance.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+  const option = (id: string) => document.querySelector<HTMLElement>(`[aria-label="Files and folders"] [data-option="${id}"]`)!;
+  expect(useStore.getState().iconStyle).toBe("rich");
+  await act(async () => option("minimal").click());
+  expect(useStore.getState().iconStyle).toBe("minimal");
+  // Each option keeps showing its own style.
+  expect(option("rich").querySelector("[data-kind=folder]")).not.toBeNull();
+  await act(async () => option("rich").click());
+  expect(useStore.getState().iconStyle).toBe("rich");
+});
+
 describe("the theme list", () => {
   const shown = () => document.documentElement.dataset.theme;
   const row = (name: string) => [...document.querySelectorAll<HTMLElement>("[cmdk-item]")].find((el) => el.textContent === name)!;

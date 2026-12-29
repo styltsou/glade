@@ -7,12 +7,13 @@ import { SEGMENT_SLIDE_MS, Segmented } from "@/components/ui/segmented";
 import { ThemePicker } from "@/components/ThemePicker";
 import { useStore } from "@/store";
 import type { ThemeMode } from "@/themes";
-import type { NoteLabel } from "@/store/slices/settingsSlice";
+import type { IconStyle, NoteLabel } from "@/store/slices/settingsSlice";
 import { AssistantSettings } from "@/components/assistant/AssistantSettings";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
+import { KindIcon } from "@/components/KindIcon";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
 export const openAISettings = () => {
@@ -38,6 +39,11 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
   { id: "filename", label: "File name" },
 ];
 
+const ICON_STYLES: { id: IconStyle; label: string }[] = [
+  { id: "rich", label: "Rich" },
+  { id: "minimal", label: "Minimal" },
+];
+
 /** The saved layout is named after the chat's side. */
 const SIDEBAR_SIDES: { id: "chat-right" | "chat-left"; label: string }[] = [
   { id: "chat-right", label: "Left" },
@@ -59,6 +65,8 @@ export function SettingsDialog() {
   const setLayout = useAssistant((s) => s.setLayout);
   const noteLabel = useStore((s) => s.noteLabel);
   const setNoteLabel = useStore((s) => s.setNoteLabel);
+  const iconStyle = useStore((s) => s.iconStyle);
+  const setIconStyle = useStore((s) => s.setIconStyle);
 
   // Recolouring the whole app takes long enough to swallow the thumb's slide,
   // so the switch shows the pick at once and the mode follows once it lands.
@@ -125,12 +133,22 @@ export function SettingsDialog() {
                   </Row>
                   <Row label="Theme"><ThemePicker /></Row>
                 </Section>
-                <Section heading="Window">
+                <Section heading="Icons">
+                  <Row label="Files and folders" hint="Rich icons take the theme's color.">
+                    <Segmented
+                      label="Files and folders"
+                      value={iconStyle}
+                      onChange={setIconStyle}
+                      options={ICON_STYLES.map((s) => ({ id: s.id, label: <><KindIcon kind="folder" look={s.id} className="size-3.5" richClassName="size-4" />{s.label}</> }))}
+                    />
+                  </Row>
                   <AppIconSetting />
-                  {AI_ENABLED && <Row label="Sidebar position" hint="The chat takes the other side.">
-                    <Segmented label="Sidebar position" value={layout} onChange={setLayout} options={SIDEBAR_SIDES} />
-                  </Row>}
                 </Section>
+                {AI_ENABLED && <Section heading="Window">
+                  <Row label="Sidebar position" hint="The chat takes the other side.">
+                    <Segmented label="Sidebar position" value={layout} onChange={setLayout} options={SIDEBAR_SIDES} />
+                  </Row>
+                </Section>}
               </>}
               {id === "notes" && <Section heading="Names">
                 <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">

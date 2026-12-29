@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { KindIconPaints } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { resolveMode, applyToDOM } from "@/store/slices/themeSlice";
 import { effectiveMode, knownTheme } from "@/themes";
@@ -37,5 +38,5 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mql.removeEventListener("change", handleChange);
   }, [setResolvedMode]);
 
-  return <>{children}</>;
+  return <><KindIconPaints />{children}</>;
 }

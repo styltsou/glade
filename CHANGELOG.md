@@ -32,6 +32,7 @@
 
 ### Polish and fixes
 
+- Folders, notes, boards, PDFs, tags, and the graph have new shaded icons in the theme’s color, in the sidebar, tabs, search, and folder overviews. Prefer the outlines? Pick **Minimal** in Settings → Appearance → Icons.
 - Glade has a new icon: a handwritten hash. It is light by default; pick the dark one in Settings → Appearance → App icon.
 - Expand the floating sidebar into the docked sidebar without a jump in height. Empty folders show a clear empty state.
 - Settings opens like a plain window on top of your note, with only a light dimming behind it and no blur. It is wider, with a header bar and its sections in a sidebar, and its theme list can be searched and shows each theme on the app as you move through it.

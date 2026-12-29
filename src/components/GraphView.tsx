@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Maximize, Minus, Network, Plus, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
+import { Maximize, Minus, Plus, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { baseName } from "@/lib/paths";
 import { DEFAULT_GRAPH_FILTERS, graphSession, projectNoteGraph, type GraphFilters, type NoteGraphSnapshot } from "@/lib/graph";
@@ -81,7 +82,7 @@ export function GraphView({ root }: { root: string }) {
           <>
             <GraphCanvas ref={controls} session={session} snapshot={snapshot} visible={projection.visible} matches={projection.matches} searching={!!deferredQuery.trim()} showLabels={filters.showLabels} />
             {empty && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background px-8 text-center">
-              <Network className="mb-2 size-7 text-muted-foreground/50" />
+              <KindIcon kind="graph" className="mb-2 size-7 text-muted-foreground/50" richClassName="size-10" />
               <p className="text-sm font-medium">{snapshot.nodes.length ? "No notes match these filters" : "No notes in this folder yet"}</p>
               <p className="max-w-xs text-[13px] text-muted-foreground">{snapshot.nodes.length ? "Choose another folder or tag to explore its connections." : "Add Markdown notes and link them to see their connections here."}</p>
               {filtering && <button type="button" onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)} className="mt-2 rounded-md bg-muted px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring">Clear filters</button>}

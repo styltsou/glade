@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Pencil as PencilIcon, Tag as TagIcon, X } from "lucide-react";
+import { ChevronDown, Pencil as PencilIcon, X } from "lucide-react";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +41,7 @@ export function TagsSection() {
           aria-expanded={!collapsed}
           className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07]"
         >
-          <TagIcon className="size-4 shrink-0 text-muted-foreground" />
+          <KindIcon kind="tag" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">Tags</span>
           {activeTagFilters.length > 0 ? (
             <span className="inline-flex h-[18px] min-w-6 items-center justify-center rounded-full bg-foreground/[0.09] px-2 text-[11px] font-medium tabular-nums text-foreground">

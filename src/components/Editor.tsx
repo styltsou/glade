@@ -1,5 +1,5 @@
 import { useEditor, type UseEditorOptions } from "@tiptap/react";
-import { FileText as FileTextIcon } from "lucide-react";
+import { KindIcon } from "@/components/KindIcon";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   useCallback,
@@ -922,7 +922,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
   if (!activeNote) {
     return (
       <div className="flex flex-col flex-1 h-full bg-background items-center justify-center select-none">
-        <FileTextIcon className="w-10 h-10 text-muted-foreground mb-4" />
+        <KindIcon kind="note" large className="size-10 text-muted-foreground mb-4" richClassName="size-14" />
         <p className="text-[14px] text-muted-foreground mb-1">
           Loading…
         </p>

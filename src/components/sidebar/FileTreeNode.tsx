@@ -1,7 +1,6 @@
 import { focusedPath } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
 import { useEffect, useRef, useState } from "react";
-import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
 import type { VaultEntry } from "@/types";
 import {
@@ -27,6 +26,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { FileIcon } from "@/components/FileIcon";
+import { KindIcon } from "@/components/KindIcon";
 import { sortEntries } from "./file-tree-helpers";
 import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -42,7 +42,7 @@ export function FileTreeNodeStatic({ entry }: { entry: VaultEntry }) {
   if (entry.is_dir) {
     return (
       <div className="flex items-center gap-1 w-full rounded-md px-2 py-1.5 text-sm font-medium bg-sidebar-accent text-foreground shadow-lg">
-        <Folder className="h-3.5 w-3.5 shrink-0" />
+        <KindIcon kind="folder" className="size-3.5 shrink-0" richClassName="size-4" />
         <span className="truncate">{entry.name}</span>
       </div>
     );
@@ -191,7 +191,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
                     "flex items-center gap-1.5 w-full rounded-lg px-2.5 py-[7px] text-sm font-medium tracking-[-0.005em] transition-colors cursor-pointer text-sidebar-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
                   )}
                 >
-                  <IconSwap show={expanded ? "open" : "closed"} icons={{ closed: <Folder className="size-4" />, open: <FolderOpen className="size-4" /> }} />
+                  <KindIcon kind="folder" open={expanded} className="size-4 shrink-0" />
                   <MarqueeText disabled={!!isDraggingId}>{entry.name}</MarqueeText>
                 </button>
               </Tip>
@@ -304,11 +304,12 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               className={cn(
                 "flex items-center w-full rounded-lg py-[7px] px-2.5 text-sm tracking-[-0.005em] text-left transition-colors cursor-pointer",
                 isActive
-                  ? "bg-foreground/[0.09] text-foreground font-medium shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]"
+                  ? "bg-foreground/[0.09] text-foreground font-[450] shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]"
                   : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
               )}
             >
-              <FileIcon path={entry.path} plain={false} className="mr-1.5 size-3.5 shrink-0 text-muted-foreground" />
+              {/* A heavier line beside the active name's heavier text. */}
+              <FileIcon path={entry.path} plain={false} className={cn("mr-1.5 size-3.5 shrink-0", isActive && "[stroke-width:2.25]")} richClassName="size-4" />
               <MarqueeText disabled={!!isDraggingId}>{label(entry.path, entry.name)}</MarqueeText>
             </button>
           </Tip>

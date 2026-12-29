@@ -1,4 +1,4 @@
-import { FileText, FileType, SquareKanban } from "lucide-react";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { isBoardNote } from "@/lib/board";
 import { isPdfPath } from "@/lib/paths";
@@ -32,11 +32,12 @@ export function useIsBoard(path: string | null | undefined): boolean {
 
 /**
  * A file's kind, as search shows it. With `plain` off, an ordinary note gets no
- * icon, for lists where nearly everything is one.
+ * outline icon, for lists where nearly everything is one. Rich icons always show.
  */
-export function FileIcon({ path, className, plain = true }: { path: string; className?: string; plain?: boolean }) {
+export function FileIcon({ path, className, richClassName, plain = true }: { path: string; className?: string; richClassName?: string; plain?: boolean }) {
   const board = useIsBoard(path);
-  if (board) return <SquareKanban className={className} role="img" aria-label="Board" />;
-  if (isPdfPath(path)) return <FileType className={className} aria-hidden />;
-  return plain ? <FileText className={className} aria-hidden /> : null;
+  const rich = useStore((s) => s.iconStyle === "rich");
+  const kind = board ? "board" : isPdfPath(path) ? "pdf" : "note";
+  if (kind === "note" && !plain && !rich) return null;
+  return <KindIcon kind={kind} label={board ? "Board" : undefined} className={className} richClassName={richClassName} />;
 }
