@@ -55,7 +55,7 @@ export function NewCard({ notePath, value, images, onChange, onFinish }: {
     <div
       ref={box}
       // The cards keep 6px between them, which a first one has nothing to keep from.
-      className="shrink-0 rounded-lg border border-primary bg-background shadow-xs first:mt-1.5 dark:bg-muted"
+      className="shrink-0 rounded-lg border border-primary bg-background first:mt-1.5 dark:bg-muted"
       // A press beside the text is not one elsewhere.
       onMouseDown={(event) => {
         if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();

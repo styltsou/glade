@@ -969,7 +969,7 @@ const CardBox = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div"> & {
       }}
       className={cn(
         CARD,
-        "cursor-pointer in-data-mod:cursor-grab in-data-mod:active:cursor-grabbing outline-none transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-input hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99] data-[state=open]:border-ring",
+        "cursor-pointer in-data-mod:cursor-grab in-data-mod:active:cursor-grabbing outline-none transition-[border-color,box-shadow,scale] duration-150 ease-out hover:border-input hover:shadow-xs focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.99] data-[state=open]:border-ring",
         // Pictures from the file manager are over it.
         "data-drop:border-primary data-drop:ring-1 data-drop:ring-primary",
         selected && !isDragging && "border-primary ring-1 ring-primary hover:border-primary",
