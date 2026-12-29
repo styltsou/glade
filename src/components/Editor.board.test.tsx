@@ -13,6 +13,8 @@ Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc: (path: string) => `glade-img://localhost/${encodeURIComponent(path)}` }));
+const writeText = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), dismiss: vi.fn(), info: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast, Toaster: () => null }));
 
@@ -54,6 +56,7 @@ beforeEach(() => {
   writes = [];
   toast.mockClear();
   toast.success.mockClear();
+  writeText.mockReset().mockResolvedValue(undefined);
   invoke.mockReset().mockImplementation(async (command: string, args: any) => {
     if (command === "read_note") return { id: path, path, title: "board", preview: "", tags: [], created: null, updated: null, ...disk };
     if (command === "write_note") {
@@ -236,6 +239,17 @@ describe("a board in a pane", () => {
     await click(dialog().querySelector('[aria-label="Remove two"]')!);
     await save();
     expect(disk.body).toContain("- [ ] First\n    - [ ] uno\n\n## Done");
+  });
+
+  it("copies the whole card as formatted Markdown", async () => {
+    disk = { ...disk, body: "\n## Todo\n\n- [ ] First\n    Why it matters\n    - [ ] one\n    - [x] two\n\n## Done\n\n**Complete**\n" };
+    await openFile();
+    await click(card());
+    const copy = dialog().querySelector<HTMLButtonElement>('button[aria-label="Copy card"]')!;
+    await click(copy);
+    expect(writeText).toHaveBeenCalledWith("# First\n\nWhy it matters\n\n- [ ] one\n- [x] two");
+    await act(async () => { await Promise.resolve(); });
+    expect(copy.className).toContain("bg-primary/10");
   });
 
   it("stays until it has faded out, and turns around when opened again", async () => {

@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { AlignLeft, ChevronDown, ListTodo, Plus, Trash2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CopyIcon } from "@/components/ui/icon-swap";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +22,7 @@ import { CardInput, DROP_IMAGES } from "./CardInput";
 import { CardText } from "./CardText";
 import { coverAt, picturesIn, titleOf, toggleCoverIn, withoutPicture } from "./covers";
 import { dropEmptyItems } from "./checklist";
-import { composeCard, joinChecklist, splitCard, splitChecklist, withPictures, type ChecklistItem } from "./parts";
+import { cardMarkdown, composeCard, joinChecklist, splitCard, splitChecklist, withPictures, type ChecklistItem } from "./parts";
 import { PictureTools } from "./PictureTools";
 import { CARD_TEXT, COUNT } from "./styles";
 import { useCardFade } from "./useCardFade";
@@ -153,6 +155,16 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
   /** The checklist as it was when the description was opened, to be kept after it. */
   const kept = useRef(list);
   const [item, setItemState] = useState<ItemEdit | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+  const copyCard = () => {
+    void writeText(cardMarkdown(text)).then(() => {
+      setCopied(true);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2000);
+    }).catch(() => toast.error("Couldn't copy the card"));
+  };
   // Read by blur, which must not see an item that was already finished.
   const itemRef = useRef<ItemEdit | null>(null);
   const setItem = (next: ItemEdit | null) => {
@@ -346,6 +358,15 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="flex-1" />
+        <Tip label={copied ? "Copied" : "Copy card"}><Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Copy card"
+          className={cn("text-muted-foreground hover:text-foreground", copied && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary")}
+          onClick={copyCard}
+        >
+          <CopyIcon copied={copied} className="size-4" />
+        </Button></Tip>
         <Tip label="Delete card"><Button
           variant="ghost"
           size="icon-sm"

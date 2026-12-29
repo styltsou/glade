@@ -99,6 +99,15 @@ export function composeCard(title: string, description: string, gap = 0): string
   return rest ? `${title.trim()}${"\n".repeat(gap + 1)}${rest}` : title.trim();
 }
 
+/** A card as Markdown to paste elsewhere: its title as a heading, then its description and checklist. */
+export function cardMarkdown(text: string): string {
+  const { title, description } = splitCard(text);
+  const { notes, items } = splitChecklist(description);
+  const heading = title.trim() ? `# ${title.trim()}` : "";
+  const checklist = items.map((item) => `${item.bullet} [${item.mark}] ${item.text}`.trimEnd()).join("\n");
+  return [heading, notes.trim(), checklist].filter(Boolean).join("\n\n");
+}
+
 export interface CardSummary {
   /** The title without its pictures. */
   title: string;

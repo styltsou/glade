@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeCard, joinChecklist, splitCard, splitChecklist, summarizeCard, withPictures } from "./parts";
+import { cardMarkdown, composeCard, joinChecklist, splitCard, splitChecklist, summarizeCard, withPictures } from "./parts";
 
 describe("card parts", () => {
   it("reads the first line as the title and keeps the gap below it", () => {
@@ -25,6 +25,13 @@ describe("card parts", () => {
     const parts = splitCard("Mockup ![](a.png)\n- [ ] one");
     expect(parts).toMatchObject({ title: "Mockup", description: "![](a.png)\n- [ ] one", offset: 0 });
     expect(composeCard(parts.title, parts.description, parts.gap)).toBe("Mockup\n![](a.png)\n- [ ] one");
+  });
+
+  it("formats a card as Markdown with its title as a heading and its checklist intact", () => {
+    expect(cardMarkdown("Release\n\nWrite notes\n\n- [x] one\n- [ ] two")).toBe("# Release\n\nWrite notes\n\n- [x] one\n- [ ] two");
+    expect(cardMarkdown("Mockup ![](a.png)\n- [ ] one")).toBe("# Mockup\n\n![](a.png)\n\n- [ ] one");
+    expect(cardMarkdown("- [ ] step")).toBe("- [ ] step");
+    expect(cardMarkdown("Solo")).toBe("# Solo");
   });
 
   it("takes the task list a description ends with as the checklist", () => {
