@@ -4,7 +4,7 @@ import type { StoreState } from "../index";
 /** What names a note across the app: its title (first H1) or its file name. */
 export type NoteLabel = "title" | "filename";
 
-/** How files and folders are drawn: shaded and in the theme's colour, or as outlines. */
+/** The look of the app: icons, filled controls and the graph's notes softly shaded, or all of them flat. */
 export type IconStyle = "rich" | "minimal";
 
 export interface SettingsSlice {

@@ -2,17 +2,16 @@ import { FileText, FileType as FilePdf, Folder, FolderOpen, Network, SquareKanba
 import type { ReactNode } from "react";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
-import type { IconStyle } from "@/store/slices/settingsSlice";
 import type { FileType } from "@/lib/typeQuery";
 import { cn } from "@/lib/utils";
 
-/** The things Glade keeps, as opposed to what you do with them: actions keep their outline icons. */
+/** The things Glade keeps. What you do with them is in ActionIcon. */
 export type Kind = FileType | "folder" | "tag" | "graph";
 
 const LINES = { folder: Folder, note: FileText, board: SquareKanban, pdf: FilePdf, tag: Tag, graph: Network };
 
 /** Drawn on 24 units for 14 to 20 pixels: only what still reads at that size. */
-const SMALL: Record<Kind, ReactNode> = {
+export const SMALL: Record<Kind, ReactNode> = {
   folder: <>
     <path fill="url(#kind-back)" d="M1.5 6A2.5 2.5 0 0 1 4 3.5h4.6c.7 0 1.3.3 1.8.7l1.2 1.2c.4.4 1 .6 1.6.6H20A2.5 2.5 0 0 1 22.5 8.5v9.5a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 18Z" />
     <rect className="sheet" fill="url(#kind-paper)" x="4" y="7.4" width="16" height="9" rx="1" />
@@ -29,7 +28,7 @@ const SMALL: Record<Kind, ReactNode> = {
     <rect className="ink" x="7" y="16" width="7" height="1.8" rx="0.9" />
   </>,
   board: <>
-    <rect fill="url(#kind-board)" x="1.5" y="3" width="21" height="18" rx="3.5" />
+    <rect fill="url(#kind-deep)" x="1.5" y="3" width="21" height="18" rx="3.5" />
     <rect fill="url(#kind-paper)" x="4.5" y="6" width="4.2" height="11.5" rx="1" />
     <rect fill="url(#kind-paper)" x="9.9" y="6" width="4.2" height="6" rx="1" />
     <rect fill="url(#kind-paper)" x="15.3" y="6" width="4.2" height="8.5" rx="1" />
@@ -85,7 +84,7 @@ const LARGE: Partial<Record<Kind, ReactNode>> = {
   </>,
   board: <>
     <ellipse className="shadow" cx="32" cy="54" rx="24" ry="2.2" />
-    <rect fill="url(#kind-board)" x="7" y="10" width="50" height="43" rx="6" />
+    <rect fill="url(#kind-deep)" x="7" y="10" width="50" height="43" rx="6" />
     <rect className="shine" x="12" y="10" width="40" height="1" rx="0.5" />
     {[[12, 16, 11], [12, 29.5, 8], [26, 16, 8], [26, 26.5, 8], [26, 37, 8], [40, 16, 14]].map(([x, y, height]) => <g key={`${x} ${y}`}>
       <rect fill="url(#kind-paper)" x={x} y={y} width="12" height={height} rx="2" />
@@ -102,18 +101,57 @@ const LARGE: Partial<Record<Kind, ReactNode>> = {
   </>,
 };
 
+const tint = (amount: string, other: string) => `color-mix(in oklab, hsl(var(--icon-tint)) ${amount}, ${other})`;
+
+/** The rich icons' materials: the colour at the top, where the light falls, and at the bottom. */
+const PAINTS = {
+  paper: ["var(--icon-paper)", "var(--icon-paper-shade)"],
+  // What the theme's own colors are laid out on: pale under deep ones, dark under pastels.
+  tray: ["var(--icon-tray)", "var(--icon-tray-shade)"],
+  // The theme's accent: lit, in shade, and deep enough to carry white.
+  front: [tint("68%", "#fff"), tint("92%", "#808080")],
+  back: [tint("80%", "#333"), tint("64%", "#333")],
+  deep: [tint("var(--icon-deep)", "#222"), tint("calc(var(--icon-deep) - 14%)", "#222")],
+  pdf: ["#f0705f", "#cf3f2e"],
+  red: ["#ff8d7b", "#d43a2b"],
+  green: ["#86d691", "#2f9a48"],
+  blue: ["#8cbff6", "#3a78d0"],
+  gold: ["#ffdf80", "#eca524"],
+  steel: ["#b9c1cc", "#737d8a"],
+  slate: ["#6a727e", "#343a43"],
+  wood: ["#e6b985", "#b57b46"],
+} satisfies Record<string, [top: string, bottom: string]>;
+
+export const paint = (name: keyof typeof PAINTS | "light") => `url(#kind-${name})`;
+
 /**
  * What the rich icons are painted with, once for the whole window: a long list
  * would otherwise carry the same gradients in every row.
  */
 export function KindIconPaints() {
-  const paint = (name: string) => (
-    <linearGradient id={`kind-${name}`} x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" className={`kind-${name}-top`} />
-      <stop offset="1" className={`kind-${name}-bottom`} />
-    </linearGradient>
+  const dimmed = (color: string) => (color.startsWith("#") ? `color-mix(in oklab, ${color} var(--icon-light), #000)` : color);
+  return (
+    <svg aria-hidden width="0" height="0" className="absolute">
+      <defs>
+        {Object.entries(PAINTS).map(([name, [top, bottom]]) => (
+          <linearGradient key={name} id={`kind-${name}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style={{ stopColor: dimmed(top) }} />
+            <stop offset="1" style={{ stopColor: dimmed(bottom) }} />
+          </linearGradient>
+        ))}
+        {/* Soft light from above, over something round or polished. */}
+        <radialGradient id="kind-light" cx="0.5" cy="0" r="0.8">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        {/* Leaves a gap around what sits on an icon's corner. */}
+        <mask id="kind-corner" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">
+          <rect x="-2" y="-2" width="28" height="28" fill="#fff" />
+          <circle cx="18.2" cy="18.2" r="7.2" fill="#000" />
+        </mask>
+      </defs>
+    </svg>
   );
-  return <svg aria-hidden width="0" height="0" className="absolute"><defs>{paint("front")}{paint("back")}{paint("board")}{paint("paper")}{paint("pdf")}</defs></svg>;
 }
 
 interface KindIconProps {
@@ -127,16 +165,14 @@ interface KindIconProps {
   open?: boolean;
   /** Says what the icon is, where nothing beside it does. */
   label?: string;
-  /** Draws one style whatever the setting says. */
-  look?: IconStyle;
 }
 
 /** The icon of a folder, a file, the tags or the graph, in the style picked in Settings → Appearance. */
-export function KindIcon({ kind, className, richClassName, large, open, label, look }: KindIconProps) {
+export function KindIcon({ kind, className, richClassName, large, open, label }: KindIconProps) {
   const setting = useStore((s) => s.iconStyle);
   const named = label ? { role: "img", "aria-label": label } : { "aria-hidden": true };
 
-  if ((look ?? setting) === "minimal") {
+  if (setting === "minimal") {
     if (kind === "folder" && open !== undefined) {
       return <IconSwap show={open ? "open" : "closed"} icons={{ closed: <Folder className={className} />, open: <FolderOpen className={className} /> }} />;
     }

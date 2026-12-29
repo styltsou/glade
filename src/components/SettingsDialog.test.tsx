@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
 import { applyToDOM } from "@/store/slices/themeSlice";
+import { ThemeProvider } from "./ThemeProvider";
 import { openAISettings, openSettings, SettingsDialog } from "./SettingsDialog";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), Channel: class {}, isTauri: () => false }));
@@ -63,16 +64,19 @@ it("moves the sidebar, and the chat to the other side", async () => {
   expect(useAssistant.getState().layout).toBe("chat-right");
 });
 
-it("switches files and folders between rich and minimal icons", async () => {
+it("switches the whole app between the rich and the minimal look", async () => {
+  window.matchMedia ??= vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
+  await act(async () => root.render(<TooltipProvider><ThemeProvider><SettingsDialog /></ThemeProvider></TooltipProvider>));
+  const look = () => document.documentElement.dataset.look;
   await act(async () => openSettings());
   const appearance = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Appearance")!;
   await act(async () => appearance.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
-  const option = (id: string) => document.querySelector<HTMLElement>(`[aria-label="Files and folders"] [data-option="${id}"]`)!;
+  const option = (id: string) => document.querySelector<HTMLElement>(`[aria-label="Style"] [data-option="${id}"]`)!;
   expect(useStore.getState().iconStyle).toBe("rich");
+  expect(look()).toBe("rich");
   await act(async () => option("minimal").click());
   expect(useStore.getState().iconStyle).toBe("minimal");
-  // Each option keeps showing its own style.
-  expect(option("rich").querySelector("[data-kind=folder]")).not.toBeNull();
+  expect(look()).toBe("minimal");
   await act(async () => option("rich").click());
   expect(useStore.getState().iconStyle).toBe("rich");
 });

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { KindIconPaints } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { resolveMode, applyToDOM } from "@/store/slices/themeSlice";
@@ -8,6 +8,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useStore((state) => state.theme);
   const mode = useStore((state) => state.mode);
   const setResolvedMode = useStore((state) => state.setResolvedMode);
+  const look = useStore((state) => state.iconStyle);
 
   // A saved theme that no longer exists (e.g. "monochrome") becomes the default.
   useEffect(() => {
@@ -20,6 +21,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setResolvedMode(effectiveMode(knownTheme(theme), currentResolved));
     applyToDOM(theme, currentResolved);
   }, [theme, mode, setResolvedMode]);
+
+  // For what is shaded in CSS (controls.css); icons and the graph read the setting themselves.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.look = look;
+  }, [look]);
 
   useEffect(() => {
     // Listen for OS color scheme changes if mode is set to "system"

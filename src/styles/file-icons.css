@@ -1,50 +1,49 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   The rich file and folder icons (src/components/KindIcon.tsx).
+   The rich icons (src/components/KindIcon.tsx and ActionIcon.tsx).
 
-   Folders and boards are made of the theme's accent, so they suit every theme.
-   Paper stays paper, a little dimmed in the dark. A theme whose accent makes a
-   poor material can set `--icon-tint`.
+   Folders, boards, tags and the like are made of the theme's accent, so they
+   suit every theme. What has a colour of its own in the world keeps it: paper,
+   a pencil, the moon. In the dark those are dimmed a little. The colours are in
+   KindIcon's PAINTS. A theme whose accent makes a poor material can set
+   `--icon-tint`.
    ──────────────────────────────────────────────────────────────────────────── */
 
 :root,
 [data-theme] {
   --icon-tint: var(--brand);
+  /* How much of the accent is in a surface that carries white, which needs the contrast. */
+  --icon-deep: 80%;
+  /* How much of a paint's own colour is left; the rest is black. */
+  --icon-light: 100%;
+  --icon-tray: var(--icon-paper);
+  --icon-tray-shade: var(--icon-paper-shade);
   --icon-paper: #fff;
   --icon-paper-shade: #e6e3de;
   --icon-paper-fold: #c9c4bc;
   --icon-paper-edge: rgb(0 0 0 / 0.26);
-  /* How much of the accent is in a board, whose white columns need the contrast. */
-  --icon-board: 80%;
 }
 
 [data-mode="dark"] {
+  --icon-deep: 64%;
+  --icon-light: 93%;
+  --icon-tray: #5b626e;
+  --icon-tray-shade: #383e48;
   --icon-paper: #f3f1ee;
   --icon-paper-shade: #d3d0ca;
   --icon-paper-fold: #aba69e;
   --icon-paper-edge: rgb(0 0 0 / 0.1);
-  --icon-board: 64%;
 }
 
 /* Glade's accent is its text colour: near black, near white. Graphite holds its shading better. */
 [data-theme="glade"] { --icon-tint: 220 5% 36%; }
 [data-theme="glade"][data-mode="dark"] { --icon-tint: 220 6% 62%; }
 
-.kind-front-top { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) 68%, #fff); }
-.kind-front-bottom { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) 92%, #808080); }
-.kind-back-top { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) 80%, #333); }
-.kind-back-bottom { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) 64%, #333); }
-.kind-board-top { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) var(--icon-board), #222); }
-.kind-board-bottom { stop-color: color-mix(in oklab, hsl(var(--icon-tint)) calc(var(--icon-board) - 14%), #222); }
-.kind-paper-top { stop-color: var(--icon-paper); }
-.kind-paper-bottom { stop-color: var(--icon-paper-shade); }
-.kind-pdf-top { stop-color: #f0705f; }
-.kind-pdf-bottom { stop-color: #cf3f2e; }
-
 .kind-icon .page { stroke: var(--icon-paper-edge); stroke-width: 0.9px; }
 .kind-icon .fold { fill: var(--icon-paper-fold); }
 .kind-icon .link { fill: none; stroke: color-mix(in oklab, hsl(var(--icon-tint)) 60%, #888); stroke-width: 2px; stroke-linecap: round; }
 .kind-icon .ink { fill: #3a3632; opacity: 0.3; }
 .kind-icon .tint { fill: hsl(var(--icon-tint)); }
+.kind-icon .tint-line { stroke: color-mix(in oklab, hsl(var(--icon-tint)) 46%, #fff); }
 .kind-icon .shine { fill: #fff; opacity: 0.5; }
 .kind-icon .shadow { fill: #000; opacity: 0.12; }
 

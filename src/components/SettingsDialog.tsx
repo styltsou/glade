@@ -14,7 +14,6 @@ import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
-import { KindIcon } from "@/components/KindIcon";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
 export const openAISettings = () => {
@@ -40,7 +39,7 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
   { id: "filename", label: "File name" },
 ];
 
-const ICON_STYLES: { id: IconStyle; label: string }[] = [
+const STYLES: { id: IconStyle; label: string }[] = [
   { id: "rich", label: "Rich" },
   { id: "minimal", label: "Minimal" },
 ];
@@ -136,13 +135,13 @@ export function SettingsDialog() {
                   </Row>
                   <Row label="Theme"><ThemePicker /></Row>
                 </Section>
-                <Section heading="Icons">
-                  <Row label="Files and folders" hint="Rich icons take the theme's color.">
+                <Section heading="Look">
+                  <Row label="Style" hint="Icons, buttons, checkboxes, and the graph.">
                     <Segmented
-                      label="Files and folders"
+                      label="Style"
                       value={iconStyle}
                       onChange={setIconStyle}
-                      options={ICON_STYLES.map((s) => ({ id: s.id, label: <><KindIcon kind="folder" look={s.id} className="size-3.5" richClassName="size-4" />{s.label}</> }))}
+                      options={STYLES}
                     />
                   </Row>
                   <AppIconSetting />
