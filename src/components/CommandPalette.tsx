@@ -29,7 +29,6 @@ import {
   FilePlus as FilePlusIcon,
   SquareKanban as SquareKanbanIcon,
   FileText as FileTextIcon,
-  FileType as FileTypeIcon,
   FolderOpen as FolderOpenIcon,
   FolderPlus as FolderPlusIcon,
   History as HistoryIcon,
@@ -49,6 +48,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { HighlightedText } from "./command-palette/HighlightedText";
+import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
@@ -459,10 +459,10 @@ type NoteRow = NoteSearchResult & { recent?: boolean };
 
 const MAX_RECENT_ROWS = 8;
 
-const FILE_KINDS: Record<FileType, { icon: Icon; label: string; plural: string }> = {
-  note: { icon: FileTextIcon, label: "Note", plural: "Notes" },
-  board: { icon: SquareKanbanIcon, label: "Board", plural: "Boards" },
-  pdf: { icon: FileTypeIcon, label: "PDF", plural: "PDFs" },
+const FILE_KINDS: Record<FileType, { label: string; plural: string }> = {
+  note: { label: "Note", plural: "Notes" },
+  board: { label: "Board", plural: "Boards" },
+  pdf: { label: "PDF", plural: "PDFs" },
 };
 
 /** What kind of file this is. A loaded copy knows better than the last folder scan. */
@@ -778,7 +778,7 @@ export function CommandPalette() {
           onPointerMove={(event) => {
             if (keyboardNav && (event.movementX || event.movementY)) setNav(false);
           }}
-          className="flex flex-col"
+          className="min-w-0 flex flex-col"
           onKeyDown={(event) => {
             if (!keyboardNav && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "Home" || event.key === "End")) {
               setNav(true);
@@ -858,16 +858,16 @@ export function CommandPalette() {
                 {typeSuggestions.length > 0 ? (
                   <CommandPrimitive.Group heading="Types" className={groupClass}>
                     {typeSuggestions.map(({ type, count }) => {
-                      const { icon: TypeIcon, plural } = FILE_KINDS[type];
+                      const { plural } = FILE_KINDS[type];
                       return (
                         <CommandPrimitive.Item
                           key={type}
                           value={`type:${type}`}
                           onSelect={() => pickType(type)}
-                          className={cn(itemClass, "py-2")}
+                          className={itemClass}
                         >
-                          <TypeIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                          <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{plural}</span>
+                          <KindIcon kind={type} className={itemIconClass} />
+                          <span className="min-w-0 flex-1 truncate">{plural}</span>
                           <span className="ml-auto shrink-0 text-[13px] text-muted-foreground/75">{count}</span>
                         </CommandPrimitive.Item>
                       );
@@ -881,45 +881,48 @@ export function CommandPalette() {
                         key={tag.name}
                         value={`tag:${tag.name}`}
                         onSelect={() => pickTag(tag.name)}
-                        className={cn(itemClass, "gap-4 py-2")}
+                        className={itemClass}
                       >
-                        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{tag.name}</span>
+                        <KindIcon kind="tag" className={itemIconClass} />
+                        <span className="min-w-0 flex-1 truncate">{tag.name}</span>
                         <span className="ml-auto shrink-0 text-[13px] text-muted-foreground/75">{tag.count}</span>
                       </CommandPrimitive.Item>
                     ))}
                   </CommandPrimitive.Group>
                 ) : null}
-                {rowGroups.map((group) => (
-                <CommandPrimitive.Group key={group.heading} heading={group.heading} className={groupClass}>
-                  {group.rows.map((note) => {
-                    const folder = note.path.includes("/") ? note.path.split("/").slice(0, -1).join("/") : "";
-                    const kind = FILE_KINDS[fileType(note)];
-                    return (
-                      <CommandPrimitive.Item
-                        key={note.path}
-                        value={note.path}
-                        data-path={note.path}
-                        onSelect={() => openNoteFrom(note.path, "active")}
-                        className={cn(itemClass, "py-2")}
-                      >
-                        <kind.icon role="img" aria-label={kind.label} className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-medium">
+                {rowGroups.map((group, index) => (
+                <div key={group.heading}>
+                  {index > 0 ? <CommandPrimitive.Separator className={separatorClass} /> : null}
+                  <CommandPrimitive.Group heading={group.heading} className={groupClass}>
+                    {group.rows.map((note) => {
+                      const folder = note.path.includes("/") ? note.path.split("/").slice(0, -1).join("/") : "";
+                      const kind = fileType(note);
+                      return (
+                        <CommandPrimitive.Item
+                          key={note.path}
+                          value={note.path}
+                          data-path={note.path}
+                          onSelect={() => openNoteFrom(note.path, "active")}
+                          className={itemClass}
+                        >
+                          <KindIcon kind={kind} label={FILE_KINDS[kind].label} className={itemIconClass} />
+                          {/* One line, like the actions: the text it matched takes what room the title leaves. */}
+                          <span className="min-w-0 truncate">
                             <HighlightedText text={note.title} query={searchTerms(tagQuery.rest).join(" ")} />
                           </span>
                           {tagQuery.rest && note.preview ? (
-                            <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+                            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
                               <HighlightedText text={note.preview} query={tagQuery.rest} />
                             </span>
                           ) : null}
-                        </span>
-                        {folder ? (
-                          <span className="ml-auto max-w-48 shrink-0 truncate text-right text-[13px] text-muted-foreground/75">{folder}</span>
-                        ) : null}
-                      </CommandPrimitive.Item>
-                    );
-                  })}
-                </CommandPrimitive.Group>
+                          {folder ? (
+                            <span className="ml-auto max-w-48 shrink-0 truncate text-right text-[13px] text-muted-foreground/75">{folder}</span>
+                          ) : null}
+                        </CommandPrimitive.Item>
+                      );
+                    })}
+                  </CommandPrimitive.Group>
+                </div>
                 ))}
                 </>
               )
@@ -939,7 +942,7 @@ export function CommandPalette() {
                 ) : null}
                 {visibleGroups.map((group, index) => (
                   <div key={group.heading}>
-                    {index > 0 ? <CommandPrimitive.Separator className="mx-2 my-1.5 h-px bg-border/60" /> : null}
+                    {index > 0 ? <CommandPrimitive.Separator className={separatorClass} /> : null}
                     <CommandPrimitive.Group
                       heading={group.heading === "Current note" ? (
                         <span className="flex min-w-0 items-center justify-between gap-4">
@@ -983,7 +986,7 @@ export function CommandPalette() {
                               item.id === "delete" && confirmDelete && "bg-destructive/10 data-[selected=true]:bg-destructive/15",
                             )}
                           >
-                            <Icon className={cn("size-[18px] shrink-0", item.id === "delete" ? "text-destructive" : "text-muted-foreground [[data-selected=true]_&]:text-foreground")} />
+                            <Icon className={item.id === "delete" ? "size-[18px] shrink-0 text-destructive" : itemIconClass} />
                             <span className="truncate">
                               {item.id === "delete" && confirmDelete
                                 ? `${confirmDelete === "click" ? "Click" : `Press Enter or ${formatShortcut(bindingFor("delete")!)}`} again to move “${deleteTargetName()}” to the trash`
@@ -1026,30 +1029,32 @@ export function CommandPalette() {
               <span>to search</span>
             </span>
           ) : null}
-          {mode === "search" ? (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
             <span className="inline-flex items-center gap-1">
-              <Kbd>{modKey}</Kbd>
+              <Kbd aria-label="Up arrow">
+                <ArrowUpIcon aria-hidden />
+              </Kbd>
+              <Kbd aria-label="Down arrow">
+                <ArrowDownIcon aria-hidden />
+              </Kbd>
+              <span>to navigate</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
               <Kbd aria-label="Enter">
                 <CornerDownLeftIcon aria-hidden />
               </Kbd>
-              <span>new tab</span>
+              <span>to select</span>
             </span>
-          ) : null}
-          <span className="ml-auto inline-flex items-center gap-1">
-            <Kbd aria-label="Up arrow">
-              <ArrowUpIcon aria-hidden />
-            </Kbd>
-            <Kbd aria-label="Down arrow">
-              <ArrowDownIcon aria-hidden />
-            </Kbd>
-            <span>to navigate</span>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Kbd aria-label="Enter">
-              <CornerDownLeftIcon aria-hidden />
-            </Kbd>
-            <span>to select</span>
-          </span>
+            {mode === "search" ? (
+              <span className="inline-flex items-center gap-1">
+                <Kbd>{modKey}</Kbd>
+                <Kbd aria-label="Enter">
+                  <CornerDownLeftIcon aria-hidden />
+                </Kbd>
+                <span>for new tab</span>
+              </span>
+            ) : null}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -1082,7 +1087,7 @@ function ModeList({ entries, currentMode, onSelect }: { entries: PickerEntry[]; 
     <CommandPrimitive.Group heading="Mode" className={groupClass}>
       {shown.map((m) => (
         <CommandPrimitive.Item key={m.id} value={`mode:${m.id}`} onSelect={onSelect} className={itemClass}>
-          <m.icon className="size-[18px] shrink-0 text-muted-foreground [[data-selected=true]_&]:text-foreground" />
+          <m.icon className={itemIconClass} />
           <span className="truncate">{m.label}</span>
           {m.id === currentMode ? <CheckIcon className="ml-auto size-4 text-muted-foreground" /> : null}
         </CommandPrimitive.Item>
@@ -1093,6 +1098,10 @@ function ModeList({ entries, currentMode, onSelect }: { entries: PickerEntry[]; 
 
 const groupClass =
   "text-foreground [&_[cmdk-group-heading]]:truncate [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground";
+
+const separatorClass = "mx-2 my-1.5 h-px bg-border/60";
+
+const itemIconClass = "size-[18px] shrink-0 text-muted-foreground [[data-selected=true]_&]:text-foreground";
 
 const itemClass =
   // transition-none: rows are role="option", which globally fades its background; a fading
