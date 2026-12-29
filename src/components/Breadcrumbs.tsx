@@ -482,6 +482,7 @@ function CollapsingCrumbs({
   rootIcon?: boolean;
 }) {
   const outerRef = useRef<HTMLDivElement>(null);
+  const richIcons = useStore((state) => state.iconStyle === "rich");
   const [hidden, setHidden] = useState(0);
   const maxHidden = Math.max(0, items.length - 2);
   const itemsKey = items.map((i) => i.key + i.label).join("/");
@@ -523,6 +524,7 @@ function CollapsingCrumbs({
   const renderItem = (item: Crumb) => {
     const isRoot = item === items[0];
     const iconRoot = isRoot && rootIcon;
+    const animateRoot = iconRoot && richIcons;
     const content = iconRoot ? <KindIcon kind="folder" className="size-4" label={item.label} /> : item.label;
     const isLast = item.folderPath === undefined || item === items[items.length - 1];
     if (item.file) return <FileMenu file={item.file} label={item.label} loose={item.loose} />;
@@ -540,8 +542,17 @@ function CollapsingCrumbs({
           <span className={PATH_CRUMB}>{text}</span>
         ) : (
           <BreadcrumbLink
+            data-folder-crumb={animateRoot ? "" : undefined}
             onClick={() => onNavigate?.(item.folderPath ?? null)}
-            className={cn(CRUMB, FOLDER_CRUMB, "max-w-[160px]", isRoot && [CRUMB_FILL, "press w-7 justify-center px-0"])}
+            className={cn(
+              CRUMB,
+              FOLDER_CRUMB,
+              "max-w-[160px]",
+              isRoot && [
+                "press w-7 justify-center px-0",
+                animateRoot ? "focus-visible:bg-foreground/[0.07]" : CRUMB_FILL,
+              ],
+            )}
           >
             {text}
           </BreadcrumbLink>

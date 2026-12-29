@@ -252,6 +252,23 @@ describe("Breadcrumbs: the note's segment", () => {
   });
 });
 
+describe("Breadcrumbs: root folder", () => {
+  it("animates its rich folder on hover instead of showing a hover background", async () => {
+    useStore.setState({ iconStyle: "rich" });
+    await show("ideas/plan.md");
+    const root = host.querySelector<HTMLAnchorElement>("a[data-folder-crumb]")!;
+    expect(root).not.toBeNull();
+    expect(root.className).not.toContain("hover:bg-foreground");
+    expect(root.querySelector('[data-kind="folder"] .flap')).not.toBeNull();
+    expect(root.querySelector('[data-kind="folder"] .sheet')).not.toBeNull();
+
+    await act(async () => useStore.setState({ iconStyle: "minimal" }));
+    const minimalRoot = host.querySelector<HTMLAnchorElement>("a")!;
+    expect(minimalRoot.hasAttribute("data-folder-crumb")).toBe(false);
+    expect(minimalRoot.className).toContain("hover:bg-foreground/[0.07]");
+  });
+});
+
 describe("Breadcrumbs: boards, PDFs and folders", () => {
   it("names each kind of file in its menu", async () => {
     useStore.setState({ noteCache: { "ideas/tasks.md": { title: "tasks", properties: { entries: [{ key: "kanban-plugin", value: "board" }] } } } as any });
