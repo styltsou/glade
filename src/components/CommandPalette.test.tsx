@@ -6,7 +6,7 @@ import { CommandPalette } from "./CommandPalette";
 import { PropertiesPanel } from "./editor/PropertiesPanel";
 import { PaneProvider } from "./editor/PaneContext";
 import { TooltipProvider } from "./ui/tooltip";
-import { initialTabs, openInActive, openToTheSide } from "@/lib/tabs";
+import { initialTabs, openInActive, openFolderToTheSide, openToTheSide } from "@/lib/tabs";
 import type { NoteData } from "@/types";
 
 const initial = useStore.getState();
@@ -170,18 +170,146 @@ describe("CommandPalette current note actions", () => {
     expect(heading.querySelector(".text-right")?.textContent).toBe("Right note");
     expect(heading.textContent).not.toContain("·");
     expect([...group.querySelectorAll("[cmdk-item]")].map((el) => el.getAttribute("data-value")))
-      .toEqual(["Rename file", "Duplicate note", "Export note", "Toggle raw markdown"]);
+      .toEqual(["Rename file", "Duplicate note", "Toggle reading mode", "Toggle raw markdown", "Delete"]);
     expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
-    for (const hidden of ["Add property", "Toggle table of contents", "Toggle links panel", "Toggle reading mode", "Delete"]) {
+    for (const hidden of ["Add property", "Toggle table of contents", "Toggle links panel"]) {
       expect(items().some((el) => el.getAttribute("data-value") === hidden)).toBe(false);
     }
     expect(selected()[0]).toContain("Rename file");
   });
 
+  it("says that opening a folder means another one only while one is open", async () => {
+    setupSplitNotes();
+    await openActions();
+    const label = () => document.querySelector('[cmdk-item][data-value="Open folder…"]')?.textContent;
+    expect(label()).toContain("Open another folder…");
+    await act(async () => useStore.setState({ target: null, activeNote: null, homeOpen: true }));
+    expect(label()).toContain("Open folder…");
+  });
+
+  it("follows the focused pane, even before its note is the active one", async () => {
+    setupSplitNotes();
+    await openActions();
+    const heading = () => document.querySelector("[cmdk-group-heading]")!.textContent;
+    expect(heading()).toContain("Right note");
+    // The pane on the left has focus and shows its note; the store has yet to catch up.
+    await act(async () => useStore.setState((s) => ({ activeNote: null, tabsState: { ...s.tabsState, focused: 0 } })));
+    expect(heading()).toContain("Current note");
+    expect(heading()).toContain("Left note");
+    expect(items()[0].textContent).toContain("Rename file");
+  });
+
+  it("offers a focused folder overview's own actions first, not those of the note beside it", async () => {
+    setupSplitNotes();
+    useStore.setState((s) => ({ activeNote: null, currentFolder: "Ideas", tabsState: openFolderToTheSide({ ...s.tabsState, focused: 0 }, "Ideas") }));
+    await openActions();
+    expect(document.querySelector("[cmdk-group-heading]")!.textContent).toBe("Current folderIdeas");
+    expect(items().slice(0, 3).map((el) => el.textContent)).toEqual([
+      expect.stringContaining("Rename folder"), expect.stringContaining("Delete folder"), expect.stringContaining("New note"),
+    ]);
+    expect(items().filter((el) => el.getAttribute("data-value") === "Delete")).toHaveLength(1);
+  });
+
+  it("runs an action from its shortcut while the actions are showing", async () => {
+    setupSplitNotes();
+    const openRename = vi.fn();
+    useStore.setState({ openRename, sidebarCollapsed: false });
+    await openActions();
+    await key({ key: "F2", code: "F2" });
+    expect(openRename).toHaveBeenCalledExactlyOnceWith("right.md");
+    expect(input()).toBeNull();
+
+    // The list of files shows no shortcuts, and takes none.
+    await key({ key: "k", code: "KeyK", ctrlKey: true }, window);
+    await key({ key: "b", code: "KeyB", ctrlKey: true });
+    expect(useStore.getState().sidebarCollapsed).toBe(false);
+    await key({ key: "Tab" });
+    await key({ key: "b", code: "KeyB", ctrlKey: true });
+    expect(useStore.getState().sidebarCollapsed).toBe(true);
+  });
+
+  it("asks in the row before Ctrl+D deletes, even when a search hides it", async () => {
+    setupSplitNotes();
+    const deleteEntry = vi.fn(async () => null);
+    useStore.setState({ deleteEntry });
+    const ctrlD = { key: "d", code: "KeyD", ctrlKey: true };
+    const row = () => document.querySelector('[cmdk-item][data-value="Delete"]');
+    await openActions();
+    expect(row()!.className).not.toContain("text-destructive");
+    await act(async () => typeRaw("keyboard"));
+    expect(row()).toBeNull();
+    await key(ctrlD);
+    expect(deleteEntry).not.toHaveBeenCalled();
+    expect(selected()).toEqual([expect.stringContaining("again to move “Right note” to the trash")]);
+    expect(row()!.className).toContain("text-destructive");
+    // Holding the keys down is not a second press.
+    await key({ ...ctrlD, repeat: true });
+    expect(deleteEntry).not.toHaveBeenCalled();
+    await key(ctrlD);
+    expect(deleteEntry).toHaveBeenCalledExactlyOnceWith("right.md");
+  });
+
+  it("says which folder new things go in, and puts them there", async () => {
+    setupSplitNotes();
+    const createNote = vi.fn(async () => null);
+    useStore.setState({ createNote });
+    await openActions();
+    const create = () => [...document.querySelectorAll("[cmdk-group-heading]")].map((el) => el.textContent).find((text) => text?.startsWith("Create"));
+    // The note is at the top of the open folder.
+    expect(create()).toBe("Create in notes");
+    // Beside a note or a PDF further down.
+    for (const path of ["Work/Plans/plan.md", "Work/Plans/plan.pdf"]) {
+      await act(async () => useStore.setState({ currentFolder: null, tabsState: initialTabs(path) }));
+      expect(create()).toBe("Create in Plans");
+    }
+    await key({ key: "n", code: "KeyN", ctrlKey: true });
+    expect(createNote).toHaveBeenLastCalledWith("Work/Plans");
+    await key({ key: "k", code: "KeyK", ctrlKey: true }, window);
+    await key({ key: "Tab" });
+    await act(async () => useStore.setState((s) => ({ activeNote: null, currentFolder: "Work/Ideas", tabsState: openFolderToTheSide({ ...s.tabsState, focused: 0 }, "Work/Ideas") })));
+    expect(create()).toBe("Create in Ideas");
+    await key({ key: "n", code: "KeyN", ctrlKey: true });
+    expect(createNote).toHaveBeenLastCalledWith("Work/Ideas");
+  });
+
+  it("lists going back, forward and reopening a tab only when searched for", async () => {
+    setupSplitNotes();
+    const { tabsState } = useStore.getState();
+    const visited = { back: [{ path: "a.md" }], forward: [{ path: "b.md" }] };
+    useStore.setState({
+      closedTabs: [{ path: "gone.md" }] as any,
+      tabsState: { ...tabsState, groups: tabsState.groups.map((g) => ({ ...g, tabs: g.tabs.map((t) => ({ ...t, ...visited })) })) } as any,
+    });
+    await openActions();
+    const listed = () => items().map((el) => el.getAttribute("data-value"));
+    for (const name of ["Back", "Forward", "Reopen closed tab"]) {
+      await act(async () => typeRaw(""));
+      expect(listed()).not.toContain(name);
+      await act(async () => typeRaw(name));
+      expect(listed()).toContain(name);
+    }
+  });
+
+  it("offers no table of contents or reading mode on a board, and leaves closing the folder to its menu", async () => {
+    setupSplitNotes();
+    const board = {
+      ...useStore.getState().activeNote!, body: "## Todo\n\n- [ ] One\n",
+      properties: { status: "ok", yaml: "kanban-plugin: board", entries: [{ key: "kanban-plugin", value: "board" }] },
+    } as unknown as NoteData;
+    useStore.setState({ activeNote: board });
+    await openActions();
+    const listed = () => items().map((el) => el.getAttribute("data-value"));
+    expect(listed()).toContain("Delete");
+    expect(listed()).not.toContain("Toggle reading mode");
+    await act(async () => typeRaw("contents"));
+    expect(listed()).not.toContain("Toggle table of contents");
+    await act(async () => typeRaw("close"));
+    expect(items().map((el) => el.textContent).join("|")).not.toMatch(/Close (folder|“)/);
+  });
+
   it.each([
     ["property", "Add property"], ["contents", "Show table of contents"],
-    ["links", "Show links panel"], ["editing", "Switch to editing mode"],
-    ["delete", "Delete note"],
+    ["links", "Show links panel"],
   ])("finds the hidden note action when searching for %s", async (query, label) => {
     setupSplitNotes();
     await openActions();
@@ -339,7 +467,7 @@ it("offers file actions for a PDF and handles its rename and delete shortcuts", 
   await openActions();
   expect(items().filter((el) => el.getAttribute("data-value") === "Rename file")).toHaveLength(1);
   expect(items().some((el) => el.getAttribute("data-value") === "Duplicate note")).toBe(false);
-  expect(items().some((el) => el.getAttribute("data-value") === "Export note")).toBe(false);
+  expect(items().some((el) => el.getAttribute("data-value") === "Delete")).toBe(true);
 });
 
 describe("CommandPalette recent files", () => {

@@ -107,9 +107,6 @@ export interface NoteSlice {
   /** The note whose properties section should start a new-property row. */
   addPropertyPath: string | null;
   setAddPropertyPath: (path: string | null) => void;
-  /** The export dialog for the active note (opened from the command palette). */
-  exportOpen: boolean;
-  setExportOpen: (open: boolean) => void;
   /** Re-read a note's frontmatter-derived fields without touching its body. */
   /** Follow a link to a note, in the active tab (Back returns from it). */
   linkNavigate: (path: string) => Promise<void>;
@@ -847,8 +844,6 @@ const noteActions = (
     })),
   addPropertyPath: null,
   setAddPropertyPath: (path: string | null) => set({ addPropertyPath: path }),
-  exportOpen: false,
-  setExportOpen: (open: boolean) => set({ exportOpen: open }),
 
   refreshNoteMeta: async (path: string) => {
     try {

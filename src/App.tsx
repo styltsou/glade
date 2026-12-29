@@ -10,7 +10,6 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { useImageDrop } from "@/hooks/useImageDrop";
 import { Lightbox } from "@/components/Lightbox";
 import { DragGhost } from "@/components/dnd/DragGhost";
-import { ExportDialog } from "@/components/editor/ExportDialog";
 import { CreateFolderDialog } from "@/components/CreateFolderDialog";
 import { RenameDialog } from "@/components/RenameDialog";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
@@ -59,15 +58,9 @@ function SharedDialogs() {
   const renameFile = useStore((state) => state.renameFile);
   const renameFolder = useStore((state) => state.renameFolder);
   const deleteEntry = useStore((state) => state.deleteEntry);
-  const exportOpen = useStore((state) => state.exportOpen);
-  const setExportOpen = useStore((state) => state.setExportOpen);
-  const activeNote = useStore((state) => state.activeNote);
 
   return (
     <>
-      {activeNote && (
-        <ExportDialog open={exportOpen} onOpenChange={setExportOpen} notePath={activeNote.path} noteTitle={activeNote.title} />
-      )}
       <RenameDialog
         isOpen={renameOpen}
         onOpenChange={(open) => { if (!open) closeRename(); }}

@@ -18,7 +18,7 @@ export function FolderSwitcher() {
         onKeyDown={list.onKeyDown}
         className="top-[13vh] w-[min(44rem,calc(100%-2rem))] max-w-none translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-none data-[state=open]:animate-none"
       >
-        <DialogTitle className="sr-only">Open recent</DialogTitle>
+        <DialogTitle className="sr-only">Recent folders and files</DialogTitle>
         <DialogDescription className="sr-only">Search pinned and recent folders and files.</DialogDescription>
         <div className="flex h-14 items-center gap-2.5 border-b border-border/50 px-4">
           <SearchIcon aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />

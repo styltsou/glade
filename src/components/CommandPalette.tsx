@@ -18,7 +18,6 @@ import {
   Columns2 as Columns2Icon,
   Copy as CopyIcon,
   CornerDownLeft as CornerDownLeftIcon,
-  Download as DownloadIcon,
   Keyboard as KeyboardIcon,
   LayoutGrid as LayoutGridIcon,
   Network as NetworkIcon,
@@ -42,12 +41,12 @@ import {
   Search as SearchIcon,
   Sun as SunIcon,
   Trash2 as TrashIcon,
-  X as XIcon,
   Settings as SettingsIcon,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { HighlightedText } from "./command-palette/HighlightedText";
+import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
@@ -58,7 +57,8 @@ import { flattenNotes } from "@/lib/notes";
 import { rankFiles, searchTerms } from "@/lib/fileSearch";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
 import { FILE_TYPES, parseTypeQuery, type FileType } from "@/lib/typeQuery";
-import { baseName, isPdfPath } from "@/lib/paths";
+import { isAbsolutePath } from "@/lib/links";
+import { baseName, dirName, isPdfPath } from "@/lib/paths";
 import { isListed } from "@/lib/shownFiles";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import {
@@ -89,8 +89,6 @@ type CommandId =
   | "new-board"
   | "pdf-to-note"
   | "add-property"
-  | "export-note"
-  | "close-folder"
   | "folder-overview"
   | "toggle-appearance"
   | "toggle-references"
@@ -100,53 +98,58 @@ type CommandId =
 
 type Icon = typeof FileTextIcon;
 
-interface CommandDef {
-  id: CommandId;
+type CommandDef = {
   /** Stable label used for filtering and selection. */
   label: string;
   icon: Icon;
   searchOnly?: boolean;
-}
+} & (
+  // Its shaded drawing, where that is not named after the command.
+  | { id: Extract<CommandId, Action>; rich?: Action }
+  | { id: CommandId; rich: Action }
+);
+
+/** The group about what the focused pane shows. */
+const CURRENT = "Current note";
+/** The group that makes things, in the folder of what the focused pane shows. */
+const CREATE = "Create";
 
 const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
   {
-    heading: "Current note",
+    heading: CURRENT,
     items: [
       { id: "rename-file", label: "Rename file", icon: PencilLineIcon },
       { id: "duplicate-note", label: "Duplicate note", icon: CopyIcon },
       { id: "pdf-to-note", label: "Create Markdown note from PDF", icon: FilePenIcon },
-      { id: "export-note", label: "Export note", icon: DownloadIcon },
       { id: "add-property", label: "Add property", icon: ListPlusIcon, searchOnly: true },
       { id: "toggle-toc", label: "Toggle table of contents", icon: BookOpenIcon, searchOnly: true },
       { id: "toggle-references", label: "Toggle links panel", icon: Link2Icon, searchOnly: true },
-      { id: "toggle-edit-mode", label: "Toggle reading mode", icon: EyeIcon, searchOnly: true },
+      { id: "toggle-edit-mode", label: "Toggle reading mode", icon: EyeIcon, rich: "read" },
       { id: "toggle-raw-mode", label: "Toggle raw markdown", icon: CodeIcon },
-      { id: "delete", label: "Delete", icon: TrashIcon, searchOnly: true },
+      { id: "delete", label: "Delete", icon: TrashIcon },
     ],
   },
   {
-    heading: "Create",
+    heading: CREATE,
     items: [
       { id: "new-note", label: "New note", icon: FilePlusIcon },
       { id: "new-board", label: "New board", icon: SquareKanbanIcon },
       { id: "new-folder", label: "New folder", icon: FolderPlusIcon },
       { id: "save-web-page", label: "Save web page as a note", icon: GlobeIcon },
-      { id: "rename-file", label: "Rename file", icon: PencilLineIcon },
     ],
   },
   {
     heading: "Navigate",
     items: [
-      { id: "go-back", label: "Back", icon: ArrowLeftIcon },
-      { id: "go-forward", label: "Forward", icon: ArrowRightIcon },
+      { id: "go-back", label: "Back", icon: ArrowLeftIcon, searchOnly: true },
+      { id: "go-forward", label: "Forward", icon: ArrowRightIcon, searchOnly: true },
       { id: "folder-overview", label: "Folder overview", icon: LayoutGridIcon },
       { id: "open-graph", label: "Open graph", icon: NetworkIcon },
       { id: "toggle-home", label: "Go to Home", icon: HomeIcon },
-      { id: "reopen-closed-tab", label: "Reopen closed tab", icon: HistoryIcon },
-      { id: "open-recent", label: "Open recent", icon: HistoryIcon },
-      { id: "open-folder", label: "Open folder", icon: FolderOpenIcon },
-      { id: "open-file", label: "Open file", icon: FileTextIcon },
-      { id: "close-folder", label: "Close folder", icon: XIcon },
+      { id: "reopen-closed-tab", label: "Reopen closed tab", icon: HistoryIcon, searchOnly: true },
+      { id: "open-recent", label: "Show recent folders and files", icon: HistoryIcon },
+      { id: "open-folder", label: "Open folder…", icon: FolderOpenIcon },
+      { id: "open-file", label: "Open a file…", icon: FileTextIcon },
     ],
   },
   {
@@ -157,7 +160,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "split-right", label: "Split right", icon: Columns2Icon },
       { id: "open-settings", label: "Settings", icon: SettingsIcon },
       { id: "change-theme", label: "Change theme", icon: PaletteIcon },
-      { id: "change-mode", label: "Light, dark or system", icon: MoonIcon },
+      { id: "change-mode", label: "Light, dark or system", icon: MoonIcon, rich: "moon" },
     ],
   },
   {
@@ -166,10 +169,6 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "show-shortcuts", label: "Keyboard shortcuts", icon: KeyboardIcon },
       { id: "show-welcome", label: "Welcome", icon: SparklesIcon },
     ],
-  },
-  {
-    heading: "Danger",
-    items: [{ id: "delete", label: "Delete", icon: TrashIcon }],
   },
 ];
 
@@ -181,15 +180,20 @@ function commandContext() {
   const s = useStore.getState();
   const inFolder = s.target?.kind === "folder";
   const inWorkspace = !!s.target && !s.homeOpen;
-  const note = inWorkspace ? s.activeNote : null;
   const group = focusedGroup(s.tabsState);
-  const path = activeTab(s.tabsState).path;
-  const pdfPath = inWorkspace && path && isPdfPath(path) ? path : null;
-  return { s, inFolder, inWorkspace, note, pdfPath, group };
+  // What the focused pane shows: a note, a PDF or a folder below the root.
+  const path = inWorkspace ? activeTab(s.tabsState).path : null;
+  const pdfPath = path && isPdfPath(path) ? path : null;
+  const note = !path || pdfPath ? null : s.activeNote?.path === path ? s.activeNote : s.noteCache[path] ?? null;
+  const folder = inWorkspace && inFolder && !path ? s.currentFolder : null;
+  // Where new things go: that folder, or the one the note or PDF is in. Undefined is the root.
+  const parent = path && !isAbsolutePath(path) ? dirName(path) : "/";
+  const createIn = (path ? (parent === "/" ? null : parent) : s.currentFolder) || undefined;
+  return { s, inFolder, inWorkspace, note, pdfPath, folder, createIn, group };
 }
 
 function isAvailable(id: CommandId): boolean {
-  const { s, inFolder, inWorkspace, note, pdfPath, group } = commandContext();
+  const { s, inFolder, inWorkspace, note, pdfPath, folder, group } = commandContext();
   switch (id) {
     case "new-note":
     case "new-board":
@@ -198,17 +202,16 @@ function isAvailable(id: CommandId): boolean {
       return inFolder;
     case "duplicate-note":
     case "add-property":
-    case "export-note":
-    case "toggle-toc":
     case "toggle-references":
     case "toggle-raw-mode":
       return !!note;
     case "toggle-edit-mode":
-      // A board has no reading mode.
+    case "toggle-toc":
+      // A board has no reading mode, and no headings to list.
       return !!note && !(shownAsBoard(note) && !s.isRawMode[note.path]);
     case "delete":
     case "rename-file":
-      return !!note || !!pdfPath || (inWorkspace && inFolder && !!s.currentFolder);
+      return !!note || !!pdfPath || !!folder;
     case "pdf-to-note":
       return !!pdfPath;
     case "toggle-sidebar":
@@ -227,8 +230,6 @@ function isAvailable(id: CommandId): boolean {
       return inWorkspace && !!historyTarget(s.tabsState, "forward");
     case "split-right":
       return inWorkspace && s.tabsState.groups.length < 2 && group.tabs.length > 0;
-    case "close-folder":
-      return !!s.target;
     case "folder-overview":
     case "open-graph":
       return inFolder;
@@ -246,8 +247,11 @@ function isAvailable(id: CommandId): boolean {
 
 /** Label that says what the command will do now. */
 function liveLabel(def: CommandDef): string {
-  const { s, note, pdfPath } = commandContext();
+  const { s, inFolder, note, pdfPath } = commandContext();
   switch (def.id) {
+    case "open-folder":
+      // It takes the place of the one this window shows.
+      return inFolder ? "Open another folder…" : def.label;
     case "toggle-sidebar":
       return s.sidebarCollapsed ? "Show sidebar" : "Hide sidebar";
     case "toggle-toc":
@@ -272,29 +276,29 @@ function liveLabel(def: CommandDef): string {
   }
 }
 
-function liveIcon(def: CommandDef): Icon {
+function liveIcon(def: CommandDef): { line: Icon; action: Action } {
   const { s, note } = commandContext();
-  if (def.id === "toggle-appearance") return s.resolvedMode === "dark" ? SunIcon : MoonIcon;
-  if (def.id === "toggle-edit-mode") return note && (s.noteEditMode[note.path] ?? false) ? EyeIcon : PencilIcon;
-  return def.icon;
+  if (def.id === "toggle-appearance") return s.resolvedMode === "dark" ? { line: SunIcon, action: "sun" } : { line: MoonIcon, action: "moon" };
+  if (def.id === "toggle-edit-mode") return note && (s.noteEditMode[note.path] ?? false) ? { line: EyeIcon, action: "read" } : { line: PencilIcon, action: "edit" };
+  return { line: def.icon, action: def.rich ?? (def.id as Action) };
 }
 
 /** Run a command if it applies right now. Returns whether it ran. */
 function runCommand(id: CommandId): boolean {
   if (!isAvailable(id)) return false;
-  const { s, note, pdfPath, group } = commandContext();
+  const { s, note, pdfPath, folder, createIn, group } = commandContext();
   switch (id) {
     case "new-note":
-      void s.createNote(s.currentFolder || undefined);
+      void s.createNote(createIn);
       break;
     case "new-folder":
-      s.openCreateFolder(s.currentFolder || undefined);
+      s.openCreateFolder(createIn);
       break;
     case "new-board":
-      void s.createBoard(s.currentFolder || undefined);
+      void s.createBoard(createIn);
       break;
     case "save-web-page":
-      void s.askWebPage(s.currentFolder || undefined);
+      void s.askWebPage(createIn);
       break;
     case "duplicate-note":
       if (note) void s.duplicateNote(note.path);
@@ -308,18 +312,15 @@ function runCommand(id: CommandId): boolean {
         s.setAddPropertyPath(note.path);
       }
       break;
-    case "export-note":
-      s.setExportOpen(true);
-      break;
     case "rename-file":
       if (pdfPath) s.openRename(pdfPath);
       else if (note) s.openRename(note.path);
-      else if (s.currentFolder) s.openRename(s.currentFolder, true);
+      else if (folder) s.openRename(folder, true);
       break;
     case "delete":
       if (pdfPath) s.openDelete(pdfPath, baseName(pdfPath));
       else if (note) s.openDelete(note.path, note.title);
-      else if (s.currentFolder) s.openDelete(s.currentFolder, baseName(s.currentFolder), true);
+      else if (folder) s.openDelete(folder, baseName(folder), true);
       break;
     case "toggle-toc":
       if (note) s.toggleToc(note.path);
@@ -382,9 +383,6 @@ function runCommand(id: CommandId): boolean {
     case "open-file":
       void s.pickFile();
       break;
-    case "close-folder":
-      void s.closeTarget();
-      break;
     case "folder-overview":
       s.hideHome();
       s.openFolderTab(null);
@@ -416,6 +414,15 @@ function runCommand(id: CommandId): boolean {
   return true;
 }
 
+/** The name of the folder new notes, boards and folders go in. */
+function createsIn(): string {
+  const { s, createIn } = commandContext();
+  return baseName(createIn ?? s.target?.path ?? "");
+}
+
+/** The command whose shortcut an action's row shows. */
+const shortcutOf = (id: CommandId) => (id === "change-mode" ? "open-mode-picker" : id) as GlobalCommand;
+
 /** Set by the mounted palette, so commands can open it in a given mode. */
 const paletteControls = { openThemes: () => {}, openModes: () => {} };
 
@@ -423,10 +430,10 @@ const paletteControls = { openThemes: () => {}, openModes: () => {} };
 export const openThemePicker = () => paletteControls.openThemes();
 export const openModePicker = () => paletteControls.openModes();
 
-const MODE_OPTIONS: { id: ThemeMode; label: string; icon: Icon }[] = [
-  { id: "light", label: "Light", icon: SunIcon },
-  { id: "dark", label: "Dark", icon: MoonIcon },
-  { id: "system", label: "System", icon: MonitorIcon },
+const MODE_OPTIONS: { id: ThemeMode; label: string; icon: Icon; rich: Action }[] = [
+  { id: "light", label: "Light", icon: SunIcon, rich: "sun" },
+  { id: "dark", label: "Dark", icon: MoonIcon, rich: "moon" },
+  { id: "system", label: "System", icon: MonitorIcon, rich: "monitor" },
 ];
 
 /** A picker row: its cmdk value, and the label it shows and is searched by. */
@@ -495,7 +502,7 @@ export function CommandPalette() {
   /** The command that closed the palette put the keyboard somewhere itself. */
   const keepFocus = useRef(false);
   // Re-render on store changes so labels and availability stay current.
-  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
+  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.noteCache, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
 
   const entries = useStore((s) => s.entries);
   const showPdfs = useStore((s) => s.showPdfs);
@@ -527,25 +534,38 @@ export function CommandPalette() {
     }
   }
 
-  function deleteTargetName(): string {
-    const { note, s, pdfPath } = commandContext();
+  function currentName(): string {
+    const { note, folder, pdfPath } = commandContext();
     if (pdfPath) return baseName(pdfPath);
-    return note ? note.title : s.currentFolder ? baseName(s.currentFolder) : "";
+    return note ? note.title : folder ? baseName(folder) : "";
   }
 
   function deleteNow() {
-    const { note, s, pdfPath } = commandContext();
-    const path = pdfPath ?? note?.path ?? s.currentFolder;
+    const { note, s, folder, pdfPath } = commandContext();
+    const path = pdfPath ?? note?.path ?? folder;
     if (!path) return;
-    const name = deleteTargetName();
+    const name = currentName();
     handleOpenChange(false);
     void s.deleteEntry(path);
     toast(`Moved “${name}” to the trash`);
   }
-  const deleteNowRef = useRef(deleteNow);
-  deleteNowRef.current = deleteNow;
-  const confirmDeleteRef = useRef(confirmDelete);
-  confirmDeleteRef.current = confirmDelete;
+
+  /** Run an action from its row or its shortcut. Deleting asks once more, in the row itself. */
+  function pick(id: CommandId, by: "click" | "key") {
+    if (id === "change-theme") return openThemes();
+    if (id === "change-mode") return openModes();
+    if (id === "delete") {
+      if (confirmDelete) return deleteNow();
+      setSelectedCommand("Delete");
+      setConfirmDelete(by);
+      return;
+    }
+    keepFocus.current = id === "new-note" || id === "rename-file";
+    handleOpenChange(false);
+    runCommand(id);
+  }
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
 
   function openThemes() {
     const st = useStore.getState();
@@ -595,11 +615,11 @@ export function CommandPalette() {
         return;
       }
       if (open) {
-        // Ctrl+D confirms a delete that is waiting in the palette.
-        if (match.command === "delete" && confirmDeleteRef.current) {
-          event.preventDefault();
-          deleteNowRef.current();
-        }
+        // The rows show their shortcuts, so those work here too.
+        const item = mode === "commands" && COMMAND_GROUPS.flatMap((g) => g.items).find((i) => shortcutOf(i.id) === match.command);
+        if (!item || !isAvailable(item.id)) return;
+        event.preventDefault();
+        pickRef.current(item.id, "key");
         return;
       }
       if (runCommand(match.command)) event.preventDefault();
@@ -607,7 +627,7 @@ export function CommandPalette() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, mode]);
 
   // Full-text search for longer queries.
   useEffect(() => {
@@ -687,16 +707,10 @@ export function CommandPalette() {
   const { note: commandNote, pdfPath: commandPdf } = commandContext();
   const availableGroups = COMMAND_GROUPS.map((g) => ({
     ...g,
-    heading: g.heading === "Current note" && commandPdf ? "Current file" : g.heading,
-    items: g.items.filter((i) => {
-      if (!isAvailable(i.id)) return false;
-      if (g.heading === "Current note") return !!commandNote || !!commandPdf;
-      // Rename and Delete stay available for folder overviews too.
-      return !(commandNote || commandPdf) || (i.id !== "rename-file" && i.id !== "delete");
-    }),
-  })).filter(
-    (g) => g.items.length > 0,
-  );
+    heading: g.heading !== CURRENT ? g.heading : commandPdf ? "Current file" : commandNote ? CURRENT : "Current folder",
+    current: g.heading === CURRENT,
+    items: g.items.filter((i) => isAvailable(i.id)),
+  })).filter((g) => g.items.length > 0);
 
   /**
    * Actions that match the query, best first, grouped. The palette filters and ranks
@@ -721,7 +735,14 @@ export function CommandPalette() {
       .sort((a, b) => b.best - a.best);
   }
 
-  const visibleGroups = mode === "commands" ? rankedGroups(query) : availableGroups;
+  /** The row that asks before deleting stays in sight: its shortcut also works while a search leaves it out. */
+  function withDeleteRow(groups: typeof availableGroups) {
+    if (!confirmDelete || groups.some((g) => g.items.some((i) => i.id === "delete"))) return groups;
+    const asking = availableGroups.filter((g) => g.current).map((g) => ({ ...g, items: g.items.filter((i) => i.id === "delete") }));
+    return [...asking, ...groups];
+  }
+
+  const visibleGroups = mode === "commands" ? withDeleteRow(rankedGroups(query)) : availableGroups;
 
   function firstCommand(search: string): string {
     return rankedGroups(search)[0]?.items[0]?.label ?? "";
@@ -947,17 +968,18 @@ export function CommandPalette() {
                   <div key={group.heading}>
                     {index > 0 ? <CommandPrimitive.Separator className={separatorClass} /> : null}
                     <CommandPrimitive.Group
-                      heading={group.heading === "Current note" ? (
+                      heading={group.current ? (
                         <span className="flex min-w-0 items-center justify-between gap-4">
-                          <span className="shrink-0">Current note</span>
-                          <span className="min-w-0 truncate text-right font-normal text-muted-foreground/70">{commandNote?.title}</span>
+                          <span className="shrink-0">{group.heading}</span>
+                          <span className="min-w-0 truncate text-right font-normal text-muted-foreground/70">{currentName()}</span>
                         </span>
+                      ) : group.heading === CREATE ? (
+                        <span className="block truncate">{CREATE} <span className="font-normal text-muted-foreground/70">in {createsIn()}</span></span>
                       ) : group.heading}
                       className={groupClass}
                     >
                       {group.items.map((item) => {
-                        const Icon = liveIcon(item);
-                        const binding = item.id === "change-theme" ? undefined : bindingFor((item.id === "change-mode" ? "open-mode-picker" : item.id) as GlobalCommand);
+                        const binding = bindingFor(shortcutOf(item.id));
                         return (
                           <CommandPrimitive.Item
                             key={item.id}
@@ -966,33 +988,18 @@ export function CommandPalette() {
                             onSelect={() => {
                               const byPointer = pointerSelect.current;
                               pointerSelect.current = false;
-                              if (item.id === "change-theme") {
-                                openThemes();
-                                return;
-                              }
-                              if (item.id === "change-mode") {
-                                openModes();
-                                return;
-                              }
-                              if (item.id === "delete") {
-                                if (confirmDelete) deleteNow();
-                                else setConfirmDelete(byPointer ? "click" : "key");
-                                return;
-                              }
-                              keepFocus.current = item.id === "new-note" || item.id === "rename-file";
-                              handleOpenChange(false);
-                              runCommand(item.id);
+                              pick(item.id, byPointer ? "click" : "key");
                             }}
                             className={cn(
                               itemClass,
-                              item.id === "delete" && "text-destructive data-[selected=true]:text-destructive",
-                              item.id === "delete" && confirmDelete && "bg-destructive/10 data-[selected=true]:bg-destructive/15",
+                              // Only red once it is about to happen; until then the bin says enough.
+                              item.id === "delete" && confirmDelete && "bg-destructive/10 text-destructive data-[selected=true]:bg-destructive/15 data-[selected=true]:text-destructive",
                             )}
                           >
-                            <Icon className={item.id === "delete" ? "size-[18px] shrink-0 text-destructive" : itemIconClass} />
+                            <ActionIcon {...liveIcon(item)} className={item.id === "delete" ? "size-[18px] shrink-0 text-destructive" : itemIconClass} />
                             <span className="truncate">
                               {item.id === "delete" && confirmDelete
-                                ? `${confirmDelete === "click" ? "Click" : `Press Enter or ${formatShortcut(bindingFor("delete")!)}`} again to move “${deleteTargetName()}” to the trash`
+                                ? `${confirmDelete === "click" ? "Click" : `Press Enter or ${formatShortcut(bindingFor("delete")!)}`} again to move “${currentName()}” to the trash`
                                 : liveLabel(item)}
                             </span>
                             {binding && !(item.id === "delete" && confirmDelete) ? <KbdGroup keys={shortcutKeys(binding)} className="ml-auto" /> : null}
@@ -1090,7 +1097,7 @@ function ModeList({ entries, currentMode, onSelect }: { entries: PickerEntry[]; 
     <CommandPrimitive.Group heading="Mode" className={groupClass}>
       {shown.map((m) => (
         <CommandPrimitive.Item key={m.id} value={`mode:${m.id}`} onSelect={onSelect} className={itemClass}>
-          <m.icon className={itemIconClass} />
+          <ActionIcon action={m.rich} line={m.icon} className={itemIconClass} />
           <span className="truncate">{m.label}</span>
           {m.id === currentMode ? <CheckIcon className="ml-auto size-4 text-muted-foreground" /> : null}
         </CommandPrimitive.Item>

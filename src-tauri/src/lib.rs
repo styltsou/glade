@@ -38,7 +38,7 @@ use commands::{
     record_file_opened, get_home_data, pin_folder,
     unpin_folder, remove_from_glade, locate_folder,
     create_folder, create_note, create_note_with, delete_entry, restore_entry, remove_empty_folder, paths_exist, duplicate_note,
-    export_markdown, export_pdf, get_pinned_notes, get_recent_notes, write_file,
+    get_pinned_notes, get_recent_notes, write_file,
     get_sidebar_state, initialize_app, list_tags, list_vault, pin_note, read_note,
     read_note_raw, record_note_opened, rename_folder, set_note_title, name_untitled_note, discard_empty_note, rename_note_file, title_file_name, save_sidebar_state, set_property, rename_property, remove_property, set_frontmatter_text,
     search_notes, unpin_note, update_tags, rename_tag, write_note,
@@ -72,7 +72,6 @@ pub fn run() {
                         | tauri_plugin_window_state::StateFlags::POSITION
                         | tauri_plugin_window_state::StateFlags::MAXIMIZED,
                 )
-                .with_filter(|label| !label.starts_with("export-pdf-"))
                 .build(),
         )
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -188,8 +187,6 @@ pub fn run() {
             get_sidebar_state,
             save_sidebar_state,
             read_note_raw,
-            export_markdown,
-            export_pdf,
             write_file,
             move_entry,
             set_property,

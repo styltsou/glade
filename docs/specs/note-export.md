@@ -1,5 +1,7 @@
 # Glade — Export Note Spec
 
+> Removed on 2026-12-29. Notes are already Markdown files, and PDF export was never reachable in the app. Kept for reference.
+
 ## Overview
 
 Notes in Glade are already stored as `.md` files, so markdown export is essentially a clean copy with optional frontmatter stripping. PDF export renders the note content to a styled PDF via the Tauri backend. Export is triggered from the context menu in the sidebar or from a command palette command.

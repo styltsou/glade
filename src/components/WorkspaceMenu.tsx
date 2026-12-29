@@ -89,13 +89,13 @@ export function WorkspaceMenu({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={openSwitcher}>
-          <FolderOpen className="size-4" /> Open recent
+          <FolderOpen className="size-4" /> Show recent folders and files
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={pickFolder}>
-          <FolderOpen className="size-4" /> Open folder
+          <FolderOpen className="size-4" /> {target?.kind === "folder" ? "Open another folder…" : "Open folder…"}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={pickFile}>
-          <FileText className="size-4" /> Open file
+          <FileText className="size-4" /> Open a file…
         </DropdownMenuItem>
         {folderTarget && (
           <>
@@ -112,11 +112,11 @@ export function WorkspaceMenu({
             </DropdownMenuItem>
             {pinned ? (
               <DropdownMenuItem onSelect={() => unpinFolder(folderTarget.path)}>
-                <PinOff className="size-4" /> Unpin folder
+                <PinOff className="size-4" /> <span className="max-w-56 truncate">Unpin “{label}”</span>
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem onSelect={() => pinFolder(folderTarget.path)}>
-                <Pin className="size-4" /> Pin folder
+                <Pin className="size-4" /> <span className="max-w-56 truncate">Pin “{label}”</span>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => {
@@ -125,7 +125,7 @@ export function WorkspaceMenu({
               <FolderSearch className="size-4" /> Reveal in file manager
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={closeTarget}>
-              <X className="size-4" /> Close folder
+              <X className="size-4" /> <span className="max-w-56 truncate">Close “{label}”</span>
             </DropdownMenuItem>
           </>
         )}
