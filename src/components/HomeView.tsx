@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/store";
 import { baseName, isPdfPath } from "@/lib/paths";
+import { isListed, useShownEntries } from "@/lib/shownFiles";
 import type { VaultEntry } from "@/types";
 
 function NoteCardSkeleton() {
@@ -41,7 +42,9 @@ function FolderCardSkeleton() {
 
 /** The overview of one folder (`null` = the root). Each pane passes its own tab's: two can show side by side. */
 export function HomeView({ folder: currentFolder }: { folder: string | null }) {
-  const entries = useStore((state) => state.entries);
+  const entries = useShownEntries();
+  const allEntries = useStore((state) => state.entries);
+  const showPdfs = useStore((state) => state.showPdfs);
   const rootName = useStore((state) => (state.target ? baseName(state.target.path) : "Home"));
   const folderNotes = useStore((state) => state.folderNotes[currentFolder ?? ""]);
   const isVaultLoading = useStore((state) => state.isVaultLoading);
@@ -57,7 +60,7 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
   }, [loadAll, currentFolder]);
 
   // Pinned first, then by title.
-  const cards = [...(folderNotes ?? [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.title.localeCompare(b.title));
+  const cards = (folderNotes ?? []).filter((card) => isListed(card.path, showPdfs)).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.title.localeCompare(b.title));
   const notes = cards.filter((card) => !isPdfPath(card.path));
   const pdfs = cards.filter((card) => isPdfPath(card.path));
   const hasCards = cards.length > 0;
@@ -72,7 +75,8 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
   // Files the tree already knows about, for the skeletons and the empty state.
   const knownFiles = (currentFolder ? currentEntry?.children ?? [] : entries).filter((e) => !e.is_dir);
   const expectedNoteCount = knownFiles.filter((e) => !isPdfPath(e.path)).length;
-
+  const allHere = currentFolder ? findEntryByPath(allEntries, currentFolder)?.children ?? [] : allEntries;
+  const hiddenPdfs = showPdfs ? 0 : allHere.filter((e) => !e.is_dir && isPdfPath(e.path)).length;
 
   // Skeletons only while the folder is first read, or while notes the tree
   // already knows about load. Never for a folder known to be empty: that
@@ -144,6 +148,7 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
 
         {isEmpty && (
           <EmptyFolder
+            hiddenPdfs={hiddenPdfs}
             onNewNote={() => void createNote(currentFolder ?? undefined)}
             onNewFolder={() => openCreateFolder(currentFolder ?? undefined)}
           />
@@ -204,15 +209,24 @@ function findEntryByPath(
   return null;
 }
 
-/** A folder with no notes or subfolders: say so, and offer to start one. */
-function EmptyFolder({ onNewNote, onNewFolder }: { onNewNote: () => void; onNewFolder: () => void }) {
+/** A folder with nothing to list: say so, and offer to start a note. PDFs left out by the setting are mentioned, so they don't seem lost. */
+function EmptyFolder({ hiddenPdfs, onNewNote, onNewFolder }: { hiddenPdfs: number; onNewNote: () => void; onNewFolder: () => void }) {
   const noteKey = bindingFor("new-note");
   const folderKey = bindingFor("new-folder");
+  const setShowPdfs = useStore((state) => state.setShowPdfs);
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-16 text-center">
       <div className="space-y-1">
         <p className="text-base font-medium">This folder is empty</p>
         <p className="text-sm text-muted-foreground">Notes and folders you add here will show up here.</p>
+        {hiddenPdfs > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {hiddenPdfs === 1 ? "1 PDF is hidden." : `${hiddenPdfs} PDFs are hidden.`}{" "}
+            <button type="button" onClick={() => setShowPdfs(true)} className="cursor-pointer rounded-sm text-foreground underline decoration-foreground/30 underline-offset-3 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50">
+              Show PDFs
+            </button>
+          </p>
+        )}
       </div>
       <div className="flex gap-2">
         <Button variant="outline" onClick={onNewFolder}>

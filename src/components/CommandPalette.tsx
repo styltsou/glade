@@ -59,6 +59,7 @@ import { rankFiles, searchTerms } from "@/lib/fileSearch";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
 import { FILE_TYPES, parseTypeQuery, type FileType } from "@/lib/typeQuery";
 import { baseName, isPdfPath } from "@/lib/paths";
+import { isListed } from "@/lib/shownFiles";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import {
   KEYBINDINGS,
@@ -497,6 +498,7 @@ export function CommandPalette() {
   useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
 
   const entries = useStore((s) => s.entries);
+  const showPdfs = useStore((s) => s.showPdfs);
   const recentPaths = useStore((s) => s.recentPaths);
   // The file already on screen is not worth offering; under Home it is.
   const shownPath = useStore((s) => (s.homeOpen ? null : activeTab(s.tabsState).path));
@@ -653,26 +655,28 @@ export function CommandPalette() {
   const noteRows: NoteRow[] = useMemo(() => {
     const { types } = typeQuery;
     const q = tagQuery.rest;
+    // Hidden PDFs are left out, recents included, unless `type:pdf` asks for them.
+    const listed = types ? allNotes : allNotes.filter((n) => isListed(n.path, showPdfs));
     if (!q && !isTagQuery(tagQuery) && !types) {
       // Recent files from this folder first, then the rest.
       const prefix = rootPath ? `${rootPath.replace(/\/$/, "")}/` : null;
       const fromOutside = (recentFiles ?? [])
         .filter((f) => prefix && f.path.startsWith(prefix))
         .map((f) => f.path.slice(prefix!.length));
-      const byPath = new Map(allNotes.map((n) => [n.path, n]));
+      const byPath = new Map(listed.map((n) => [n.path, n]));
       const recent = [...new Set([...recentPaths, ...fromOutside])]
         .filter((p) => p !== shownPath)
         .flatMap((p) => (byPath.has(p) ? [{ ...byPath.get(p)!, recent: true }] : []))
         .slice(0, MAX_RECENT_ROWS);
       const seen = new Set(recent.map((n) => n.path));
-      return [...recent, ...allNotes.filter((n) => !seen.has(n.path))].slice(0, 50);
+      return [...recent, ...listed.filter((n) => !seen.has(n.path))].slice(0, 50);
     }
-    const byPath = new Map(allNotes.map((n) => [n.path, n]));
+    const byPath = new Map(listed.map((n) => [n.path, n]));
     const passes = (n: NoteSearchResult) => matchesTagQuery(n.tags, tagQuery) && (!types || types.includes(fileType(n)));
     // Nothing is searched for once the text is gone, but the last results may still be here.
     const inText = q ? searchResults.map((n) => ({ ...byPath.get(n.path), id: n.id, title: n.title, path: n.path, tags: n.tags, preview: n.preview })).filter(passes) : [];
-    return rankFiles<NoteRow>(allNotes.filter(passes), inText, q, recentPaths).slice(0, 50);
-  }, [typeQuery, tagQuery, allNotes, recentPaths, shownPath, recentFiles, rootPath, searchResults]);
+    return rankFiles<NoteRow>(listed.filter(passes), inText, q, recentPaths).slice(0, 50);
+  }, [typeQuery, tagQuery, allNotes, showPdfs, recentPaths, shownPath, recentFiles, rootPath, searchResults]);
   const recentRows = noteRows.filter((n) => n.recent);
   const otherRows = noteRows.filter((n) => !n.recent);
   const rowGroups = [

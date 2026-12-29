@@ -185,6 +185,12 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ## Change log
 
+### 2026-12-29 — Hidden PDFs in chat mentions
+
+- **Implemented:** with Settings → Notes → **Show PDFs** off, the composer's `@` picker leaves PDFs out. Folders, existing references and attachments, and an open PDF's context are unchanged.
+- **Automated verification:** TypeScript and the existing `AssistantPanel` tests passed; the picker filter has no test of its own.
+- **Not run:** live provider or desktop checks.
+
 ### 2026-12-23 — Settings → AI in the wider Settings window
 
 - **Implemented:** Settings has a sidebar (Appearance, Notes, AI) instead of tabs, and AI follows its layout. The note on what the agent can reach and where its data goes moved from the foot of the page to under **Agent**; its private-home sentence is left out for Antigravity, which uses its own profile. The permissions explanation is now a row in the selected agent's group. "Panel positions" became **Sidebar position** (Left or Right, in Appearance); the chat takes the other side, and the saved values are unchanged.

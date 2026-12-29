@@ -6,6 +6,7 @@ import type { VaultEntry } from '@/types';
 import { useStore } from '@/store';
 import { invoke } from '@tauri-apps/api/core';
 import { relativeLink } from '@/lib/links';
+import { isListed } from '@/lib/shownFiles';
 import { paneNotePath } from './extensions/PaneNote';
 
 export interface SuggestionItem {
@@ -41,7 +42,7 @@ export function createNoteSearch() {
   let nearby: { file: string; notes: Promise<NearbyNote[]> } | undefined;
 
   async function items(query: string, file?: string | null): Promise<SuggestionItem[]> {
-    const { entries, target } = useStore.getState();
+    const { entries, target, showPdfs } = useStore.getState();
     const needle = query.trim().toLowerCase();
 
     // A loose file has no folder to search: offer the files next to it.
@@ -62,7 +63,7 @@ export function createNoteSearch() {
       for (const item of items ?? []) {
         if (item.is_dir) {
           flatten(item.children, item.path);
-        } else {
+        } else if (isListed(item.path, showPdfs)) {
           allNotes.push({ id: item.id, label: item.name, folder: parentFolder, modified: item.modified });
         }
       }

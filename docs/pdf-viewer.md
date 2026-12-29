@@ -9,6 +9,16 @@ Alt-click to open beside a note. PDFs use Glade's existing tab history, splits,
 dragging, pins, close/reopen and per-folder tab restoration. Local PDF links in
 notes open in Glade too. Open File and the command line also accept PDFs.
 
+Settings → Notes → **Show PDFs** (on by default, `showPdfs` in the store) decides
+only whether PDFs are listed. Turned off, they are left out of the file tree,
+folder overviews and counts, palette results and recents, Home and quick
+switcher recents, link suggestions and chat mentions (`src/lib/shownFiles.ts`).
+Nothing is forgotten: the scan, the saved recents and the pins keep them, so
+they all return when it is turned on. Folders stay listed even when PDFs are all
+they hold; their overview reads as empty and says how many PDFs are hidden, with
+a button to show them. Links, pinned files, open tabs, Open File, the command
+line and an explicit `type:pdf` search still reach them.
+
 The read-only viewer uses `@embedpdf/viewer-react` 3.6 (Apache-2.0). EmbedPDF
 provides page rendering, navigation, zoom, search, text selection and its own
 password/error UI. Glade supplies local bytes, the one loading state, and a

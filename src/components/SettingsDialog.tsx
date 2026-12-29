@@ -4,6 +4,7 @@ import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SEGMENT_SLIDE_MS, Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
 import { ThemePicker } from "@/components/ThemePicker";
 import { useStore } from "@/store";
 import type { ThemeMode } from "@/themes";
@@ -65,6 +66,8 @@ export function SettingsDialog() {
   const setLayout = useAssistant((s) => s.setLayout);
   const noteLabel = useStore((s) => s.noteLabel);
   const setNoteLabel = useStore((s) => s.setNoteLabel);
+  const showPdfs = useStore((s) => s.showPdfs);
+  const setShowPdfs = useStore((s) => s.setShowPdfs);
   const iconStyle = useStore((s) => s.iconStyle);
   const setIconStyle = useStore((s) => s.setIconStyle);
 
@@ -150,11 +153,18 @@ export function SettingsDialog() {
                   </Row>
                 </Section>}
               </>}
-              {id === "notes" && <Section heading="Names">
-                <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
-                  <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
-                </Row>
-              </Section>}
+              {id === "notes" && <>
+                <Section heading="Names">
+                  <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
+                    <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
+                  </Row>
+                </Section>
+                <Section heading="Files">
+                  <Row label="Show PDFs" hint="Lists PDFs in the sidebar, folder overviews, search and recent files. Links to them open either way.">
+                    <Switch aria-label="Show PDFs" checked={showPdfs} onCheckedChange={setShowPdfs} />
+                  </Row>
+                </Section>
+              </>}
               {id === "ai" && <AssistantSettings />}
             </Tabs.Content>
           ))}

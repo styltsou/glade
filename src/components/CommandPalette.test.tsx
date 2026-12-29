@@ -364,6 +364,30 @@ describe("CommandPalette recent files", () => {
     expect(paths("Other files")).toEqual(["a.md", "z.md"]);
   });
 
+  it("leaves hidden PDFs out of recents and results, unless `type:pdf` asks for them", async () => {
+    const recentPaths = ["paper.pdf", "plan.md"];
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      showPdfs: false,
+      entries: ["plan.md", "paper.pdf", "plan.pdf"].map(file),
+      recentPaths,
+      searchNotes: vi.fn(async () => {}),
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    expect(paths("Recent")).toEqual(["plan.md"]);
+    expect(paths("Other files")).toEqual([]);
+    await act(async () => typeRaw("plan"));
+    expect(paths("Results")).toEqual(["plan.md"]);
+    await act(async () => typeRaw("type:pdf plan"));
+    expect(paths("Results")).toEqual(["plan.pdf"]);
+    // Only hidden: the list itself still has them, for when they are shown again.
+    expect(useStore.getState().recentPaths).toBe(recentPaths);
+    await act(async () => { typeRaw(""); useStore.getState().setShowPdfs(true); });
+    expect(paths("Recent")).toEqual(["paper.pdf", "plan.md"]);
+  });
+
   it("ranks an exact title over a folder match and marks what each file is", async () => {
     useStore.setState({
       target: { kind: "folder", path: "/notes" },

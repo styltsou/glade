@@ -37,6 +37,19 @@ it("opens on Appearance, and on AI when asked for the agents", async () => {
   expect(document.body.textContent).toContain("Agents here");
 });
 
+it("hides PDFs from the Notes section, and remembers it", async () => {
+  await act(async () => openSettings());
+  const notes = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Notes")!;
+  await act(async () => notes.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
+  const toggle = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Show PDFs"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  await act(async () => toggle.click());
+  expect(useStore.getState().showPdfs).toBe(false);
+  expect(JSON.parse(localStorage.getItem("glade-store")!).state.showPdfs).toBe(false);
+  await act(async () => toggle.click());
+  expect(useStore.getState().showPdfs).toBe(true);
+});
+
 it("moves the sidebar, and the chat to the other side", async () => {
   useAssistant.getState().setLayout("chat-right");
   await act(async () => openSettings());

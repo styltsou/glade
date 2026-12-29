@@ -12,6 +12,9 @@ export interface SettingsSlice {
   setNoteLabel: (noteLabel: NoteLabel) => void;
   iconStyle: IconStyle;
   setIconStyle: (iconStyle: IconStyle) => void;
+  /** Whether PDFs are listed. Hidden ones still open from links, pins and tabs. */
+  showPdfs: boolean;
+  setShowPdfs: (showPdfs: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
 }
@@ -21,6 +24,8 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
   setNoteLabel: (noteLabel) => set({ noteLabel }),
   iconStyle: "rich",
   setIconStyle: (iconStyle) => set({ iconStyle }),
+  showPdfs: true,
+  setShowPdfs: (showPdfs) => set({ showPdfs }),
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
 });

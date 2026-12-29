@@ -3,6 +3,7 @@ import { FolderOpen, FileText, ArrowLeft } from "lucide-react";
 import { bindingFor, formatShortcut, isEditableTarget } from "@/lib/keybindings";
 import { useStore } from "@/store";
 import { filterHome, flattenHome } from "@/lib/fuzzy";
+import { isListed } from "@/lib/shownFiles";
 import { HomeSection } from "@/components/HomeList";
 import type { HomeData, HomeEntry } from "@/types";
 
@@ -11,6 +12,7 @@ const EMPTY: HomeData = { pinned_folders: [], recent_folders: [], recent_files: 
 /** Filter box + grouped lists. Shared by the Home screen and the quick switcher. */
 export function useHomeList(active: boolean, afterOpen?: () => void, highlightFirst = true) {
   const home = useStore((s) => s.home) ?? EMPTY;
+  const showPdfs = useStore((s) => s.showPdfs);
   const openPath = useStore((s) => s.openPath);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -18,7 +20,10 @@ export function useHomeList(active: boolean, afterOpen?: () => void, highlightFi
   // clears when the pointer leaves; only keyboard navigation draws a "selected" row.
   const [pointer, setPointer] = useState(!highlightFirst);
 
-  const filtered = useMemo(() => filterHome(home, query), [home, query]);
+  const filtered = useMemo(
+    () => filterHome({ ...home, recent_files: home.recent_files.filter((f) => isListed(f.path, showPdfs)) }, query),
+    [home, query, showPdfs],
+  );
   const flat = useMemo(() => flattenHome(filtered), [filtered]);
 
   useEffect(() => {

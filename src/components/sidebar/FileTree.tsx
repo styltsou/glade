@@ -13,6 +13,7 @@ import type { VaultEntry } from "@/types";
 import type { TabDrop } from "@/lib/tabs";
 import { hitTest, sameDrop } from "@/lib/paneDnd";
 import { noteLabel } from "@/lib/noteLabel";
+import { useShownEntries } from "@/lib/shownFiles";
 
 function isDescendant(ancestorPath: string, nodePath: string): boolean {
   const ancestorParts = ancestorPath.split("/");
@@ -90,7 +91,7 @@ function DragGhost({ label, path, type, pos }: { label: string; path: string; ty
 }
 
 export function FileTree() {
-  const entries = useStore((state) => state.entries);
+  const entries = useShownEntries();
   const isVaultsLoading = useStore((state) => state.isVaultLoading);
   const createNote = useStore((state) => state.createNote);
   const openCreateFolder = useStore((state) => state.openCreateFolder);

@@ -44,6 +44,7 @@ export const useStore = create<StoreState>()(
         mode: state.mode,
         noteLabel: state.noteLabel,
         iconStyle: state.iconStyle,
+        showPdfs: state.showPdfs,
         onboarded: state.onboarded,
         tocOpen: state.tocOpen,
         referencesOpen: state.referencesOpen,

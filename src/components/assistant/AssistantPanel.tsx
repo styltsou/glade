@@ -26,6 +26,7 @@ import type { ChatReference } from "@/lib/assistantReferences";
 import { SingleFileNotice } from "@/components/assistant/SingleFileNotice";
 import { focusedPath } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
+import { isListed } from "@/lib/shownFiles";
 import { pdfSnapshot, pdfTitle } from "@/lib/pdfContext";
 
 const STARTERS = [
@@ -48,6 +49,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     : activePdf ? { path: activePdf, title: pdfTitle(activePdf), pdf: true } : null;
   const singleFile = useStore((s) => s.target?.kind === "file");
   const entries = useStore((s) => s.entries);
+  const showPdfs = useStore((s) => s.showPdfs);
   const noteCache = useStore((s) => s.noteCache);
   const [prompt, setPrompt] = useState("");
   const [includeNote, setIncludeNote] = useState(true);
@@ -115,7 +117,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const targetByPath = useMemo(() => new Map(targets.map((t) => [t.path, t])), [targets]);
   const pickerOpen = !!match && !pickerDismissed;
   const waitingPermission = run ? messages?.find((m) => m.id === run.id)?.permissions?.find((card) => !card.answer) : undefined;
-  const candidates = match && !pickerDismissed ? rankMentions(targets, match.query, () => false) : [];
+  const candidates = match && !pickerDismissed ? rankMentions(targets, match.query, (t) => !t.isDir && !isListed(t.path, showPdfs)) : [];
   const titleOf = (path: string) => noteCache[path]?.title || targetByPath.get(path)?.name || path.split("/").pop()?.replace(/\.md$/, "") || path;
 
   useEffect(() => {

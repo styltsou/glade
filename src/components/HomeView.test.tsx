@@ -40,6 +40,19 @@ it("shows no empty sections", async () => {
   expect(empty.text).toContain("This folder is empty");
 });
 
+it("lists no PDFs when they are hidden, but keeps their folders and says what an empty one holds", async () => {
+  const { sections } = await show({
+    showPdfs: false,
+    entries: [file("Papers", [file("Papers/b.pdf")]), file("z.md"), file("a.pdf")],
+    folderNotes: { "": [card("z.md"), card("a.pdf", true)] },
+  });
+  expect(sections).toEqual([["Folders", "PapersEmpty"], ["Notes", "z.mdPDF document"]]);
+  const empty = await show({ showPdfs: false, entries: [file("a.pdf")], folderNotes: { "": [card("a.pdf")] } });
+  expect(empty.sections).toEqual([]);
+  expect(empty.text).toContain("This folder is empty");
+  expect(empty.text).toContain("1 PDF is hidden. Show PDFs");
+});
+
 it("counts the cards in a board's columns, and shows its text when it can't be read", async () => {
   const board = (path: string, excerpt: string) => ({ ...card(path), excerpt });
   const { sections } = await show({
