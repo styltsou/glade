@@ -107,12 +107,18 @@ Already checked in the real app, in a separate GNOME 50 session at 125%: tiling 
 - [ ] Close the sidebar in a wide window, then tile and maximize: it stays closed.
 - [ ] Drag the window's edge slowly narrower and wider. Is 560px the right moment for the sidebar to close?
 - [ ] Split the pane, and open the chat, in half the screen. The sidebar gives way each time, never the chat.
-- [ ] With two panes and the chat in half the screen, each pane is about 210px and the left tab shows no name. Good enough?
+- [ ] With two panes and the chat in half the screen, each pane is about 210px and the left tab shows only its icon. Good enough?
 - [ ] Ask the chat for something long, close it while it answers, and open it again: the answer went on.
 - [ ] Under 640px wide the chat floats over the page instead of sitting beside it (that was 850px).
-- [ ] At the smallest size with two panes, tabs have no room for their names. Does it matter?
-- [ ] With the sidebar on the right (Settings → Appearance), the same things hold. Not checked at all yet.
+- [ ] With the sidebar on the right (Settings → Appearance), the same things hold. The tabs were checked there at several widths; tiling and dragging were not.
 
-To look at in the code: `src/hooks/useSidebarRoom.ts` (when it closes, the two widths) and `setSidebarCramped` in `src/store/slices/sidebarSlice.ts` (what it goes back to).
+Tabs as they narrow (open five or six, then shrink the window):
+
+- [ ] A long name runs under the × and fades out there. A short one is not faded.
+- [ ] Once tabs are under 140px, only the active one shows its ×, the others when you point at them.
+- [ ] The smallest tabs show only their icon. Point at one and wait a moment: the × takes its place. A quick click switches to the tab and never closes it. Is the wait (0.35s) right?
+- [ ] A pinned tab does the same with its pin.
+
+To look at in the code: `src/hooks/useSidebarRoom.ts` (when it closes, the two widths) and `setSidebarCramped` in `src/store/slices/sidebarSlice.ts` (what it goes back to). The tabs are in `src/styles/tabs.css`.
 
 ## Notes

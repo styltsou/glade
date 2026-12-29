@@ -5,6 +5,7 @@
 ### Find and organize notes
 
 - Glade fits in half of a small screen: its window can be 480px wide instead of 800px. The sidebar closes by itself when the pages run out of room and comes back when there is space; you can still open it meanwhile.
+- Narrow tabs always show which note they are. Long names fade out under the close button, only the active tab keeps that button in view, and the smallest tabs show their icon until you point at them for a moment.
 - Open the Links drawer to see both the notes that link to the current note and the notes it links to. Resize the drawer or the table of contents as you work.
 - Choose whether Glade shows note titles or full file names in the sidebar, tabs, breadcrumbs, and Home.
 - Hide PDFs with **Show PDFs** in Settings → Notes. They leave the sidebar, folder overviews, search, link suggestions, and recent files, and come back when you turn it on again. Every folder stays listed. Links, pins, and open tabs still open PDFs, and `type:pdf` in the command palette still finds them.

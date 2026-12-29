@@ -1,0 +1,46 @@
+/*
+ * What a tab shows as it narrows (its container is named `tab`; see TabStrip).
+ *
+ * - The close button sits over the end of the name, which fades out beneath it.
+ *   A name too short to reach it is not touched.
+ * - Under 140px only the active tab shows it at rest, the others under the pointer.
+ * - Under 60px there is only the icon, and the button takes its place under the
+ *   pointer. After a pause: at once, a click meant to switch tabs would close one.
+ */
+@property --tab-close-room {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.tab-name {
+  --tab-close-room: 18px;
+  mask-image: linear-gradient(to left, transparent var(--tab-close-room), #000 calc(var(--tab-close-room) + 18px));
+  transition: --tab-close-room 100ms ease-out;
+}
+
+.tab-close {
+  transition: color 100ms, background-color 100ms, opacity 100ms ease-out, visibility 0s;
+}
+
+@container tab (max-width: 140px) {
+  [aria-selected="false"] > .tab-name { --tab-close-room: 0px; }
+  [aria-selected="false"] ~ .tab-close { opacity: 0; visibility: hidden; }
+  .group:hover .tab-name { --tab-close-room: 18px; }
+  .group:hover > .tab-close { opacity: 1; visibility: visible; }
+}
+
+/* Beside the button there would be a sliver of one letter: just the icon then. */
+@container tab (max-width: 80px) {
+  [aria-selected="true"] > .tab-name,
+  .group:hover .tab-name { visibility: hidden; }
+}
+
+@container tab (max-width: 60px) {
+  .group > [role="tab"] { justify-content: center; padding-inline: 0; }
+  .tab-name { display: none; }
+  .tab-icon { transition: opacity 100ms ease-out; }
+  .group > .tab-close { right: 50%; translate: 50% -50%; opacity: 0; visibility: hidden; }
+  .group:hover .tab-icon { opacity: 0; transition-delay: 350ms; }
+  .group:hover > .tab-close { opacity: 1; visibility: visible; transition-delay: 0s, 0s, 350ms, 350ms; }
+}

@@ -70,6 +70,11 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
   const leftWidth = sidebarVisible && !chatLeft ? `var(--sidebar-live-width, ${sidebarWidth}px)` : collapsedWidth;
   const paneOffset = sidebarVisible && !chatLeft ? 0 : FRAME_GAP - collapsedWidth;
 
+  // The window's buttons lie over the strip's end. A panel open on that side is wider than
+  // they are, and the strip already stops short of it. Mirrored, the sidebar toggle is there too.
+  const controlsWidth = 148 + (folderOpen && chatLeft ? 36 : 0);
+  const trailingInset = (chatLeft ? sidebarVisible : assistantOpen) ? 0 : controlsWidth - FRAME_GAP;
+
   const handleMinimize = () => appWindow.minimize();
   const handleMaximize = () => appWindow.toggleMaximize();
   const handleClose = () => appWindow.close();
@@ -138,7 +143,7 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
         </div>
       )}
       </div>
-      {target && !homeOpen ? <TabStrip trailingInset={assistantOpen ? 0 : 148 - FRAME_GAP} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
+      {target && !homeOpen ? <TabStrip trailingInset={trailingInset} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
       <div className="absolute right-1 top-0 flex h-full items-center">
 
       <div className="flex shrink-0 items-center gap-1">

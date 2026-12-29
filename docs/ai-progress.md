@@ -192,7 +192,8 @@ Current limits: attached external files are reference-only; only attached notes 
 - The sidebar closes when the pages have less than 560px (720px with two panes) beside it and the chat, and returns with the room. Opening it by hand is respected until then. The chat is never closed automatically.
 - Lowered the width under which the chat floats over the pages from 850px to 640px; at half of a 1536px-wide desktop it covered most of a second pane.
 - Automated: `useSidebarRoom.test.tsx` and the full frontend suite pass. Linux desktop (isolated GNOME 50, 125% scale): chat with one and two panes at 768px, with the sidebar closed and open, and at 480px.
-- Not checked: a running answer while the chat is closed and reopened, the mirrored layout at these widths, Windows and macOS.
+- Fixed the tab bar's room beside the window buttons: under a narrow window it was taken twice with the chat closed, and in the mirrored layout not taken at all with the sidebar closed and the chat open. Checked live in the mirrored layout at 600, 768, 900 and 1200px.
+- Not checked: a running answer while the chat is closed and reopened, Windows and macOS.
 
 ### 2026-12-29 — Hidden PDFs in chat mentions
 

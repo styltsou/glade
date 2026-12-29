@@ -276,26 +276,18 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
               !focused && "opacity-65 hover:opacity-100 data-[state=open]:opacity-100",
               // The tab being dragged keeps its shape (which also marks where it came from), with a quieter title.
               draggingId === tab.id && "text-muted-foreground")} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(index, tab.id); } }}>
-              <Tip label={draggingId ? null : tab.graph ? `Graph of ${rootName}` : tab.path ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} /> : typeof tab.folder === "string" ? tab.folder : rootName} align="start"><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-8 text-[13px] outline-none @max-[100px]/tab:pr-1.5 @max-[60px]/tab:justify-center @max-[60px]/tab:px-0" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
+              <Tip label={draggingId ? null : tab.graph ? `Graph of ${rootName}` : tab.path ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} /> : typeof tab.folder === "string" ? tab.folder : rootName} align="start"><button type="button" role="tab" id={`file-tab-${tab.id}`} aria-label={label} aria-selected={active} aria-controls={`editor-workspace-${group.id}`} data-group-focused={focused} tabIndex={active ? 0 : -1} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 pr-1.5 text-[13px] outline-none" onPointerDown={(e) => { if (e.button === 0) activate(index, tab.id); }} onClick={() => { if (!focused || !active) activate(index, tab.id); }} onKeyDown={(e) => {
                 if (e.altKey || e.ctrlKey || e.metaKey) return;
                 const at = group.tabs.findIndex((t) => t.id === tab.id);
                 const next = e.key === "ArrowRight" ? group.tabs[(at + 1) % group.tabs.length] : e.key === "ArrowLeft" ? group.tabs[(at - 1 + group.tabs.length) % group.tabs.length] : e.key === "Home" ? group.tabs[0] : e.key === "End" ? group.tabs[group.tabs.length - 1] : null;
                 if (e.key === "Delete") { e.preventDefault(); close(index, tab.id); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[role=tab][data-group-focused=true][aria-selected=true]')?.focus()); }
                 if (next) { e.preventDefault(); activate(index, next.id); document.getElementById(`file-tab-${next.id}`)?.focus(); }
-              }}>{(() => {
-                // When the close button shows, it takes the icon's place on a tiny tab.
-                const iconClass = cn("size-3.5 shrink-0 opacity-60", active ? "@max-[60px]/tab:hidden" : "@max-[60px]/tab:group-hover:hidden");
-                if (tab.graph) return <KindIcon kind="graph" className={iconClass} richClassName="size-4 opacity-100" />;
-                return !tab.path ? <KindIcon kind="folder" className={iconClass} richClassName="size-4 opacity-100" /> : <FileIcon path={tab.path} className={iconClass} richClassName="size-4 opacity-100" />;
-              })()}<span className={cn("min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left @max-[60px]/tab:hidden",
-                // Like Chrome, a long name is clipped and fades out at the end
-                // (no ellipsis). On a narrow tab the close button sits over the
-                // end of the name, so the fade starts further in.
-                "[mask-image:linear-gradient(to_left,transparent,black_20px)]",
-                active ? "@max-[100px]/tab:[mask-image:linear-gradient(to_left,transparent_18px,black_34px)]" : "@max-[100px]/tab:group-hover:[mask-image:linear-gradient(to_left,transparent_18px,black_34px)]")}>{label}</span></button></Tip>
-              <button type="button" data-tab-close aria-label={tab.pinned ? `Unpin ${label}` : `Close ${label}`} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onClick={() => (tab.pinned ? setTabPinned(index, tab.id, false) : close(index, tab.id))} className={cn("group/close","absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground/70 transition-[color,background-color,opacity] duration-100 hover:bg-foreground/[0.12] hover:text-foreground @max-[60px]/tab:right-1/2 @max-[60px]/tab:translate-x-1/2",
-                // Narrow inactive tabs show their close button only on hover, like a browser's.
-                active ? "text-foreground/70" : "@max-[100px]/tab:pointer-events-none @max-[100px]/tab:opacity-0 @max-[100px]/tab:group-hover:pointer-events-auto @max-[100px]/tab:group-hover:opacity-100")}>
+              }}><span className="tab-icon flex shrink-0">{tab.path && !tab.graph
+                ? <FileIcon path={tab.path} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />
+                : <KindIcon kind={tab.graph ? "graph" : "folder"} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />}</span>
+              {/* Like Chrome, a long name is clipped and fades out at the end (no ellipsis). */}
+              <span className="tab-name min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left">{label}</span></button></Tip>
+              <button type="button" data-tab-close aria-label={tab.pinned ? `Unpin ${label}` : `Close ${label}`} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onClick={() => (tab.pinned ? setTabPinned(index, tab.id, false) : close(index, tab.id))} className={cn("tab-close group/close absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.12] hover:text-foreground", active && "text-foreground/70")}>
                 {/* A pinned tab shows its pin in the close button's place, turning
                     into unpin under the pointer; pressing it unpins. The icons
                     crossfade like every other icon swap. */}
@@ -377,7 +369,7 @@ export function TabStrip({ trailingInset = 0, paneOffset = 0 }: { trailingInset?
   const split = state.groups.length > 1;
   const last = state.groups.length - 1;
   return (
-    <div className="assistant-tab-strip sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingLeft: chatLeft && assistantOpen ? `calc(var(--assistant-live-width, ${assistantWidth}px) - ${FRAME_GAP}px)` : undefined, paddingRight: chatLeft ? sidebarWidth + FRAME_GAP : assistantOpen ? `var(--assistant-live-width, ${assistantWidth}px)` : FRAME_GAP }}>
+    <div data-chat-open={AI_ENABLED && assistantOpen ? "" : undefined} className="assistant-tab-strip sidebar-motion pointer-events-none flex h-full min-w-0 flex-1" style={{ marginLeft: paneOffset, paddingLeft: chatLeft && assistantOpen ? `calc(var(--assistant-live-width, ${assistantWidth}px) - ${FRAME_GAP}px)` : undefined, paddingRight: chatLeft ? sidebarWidth + FRAME_GAP : assistantOpen ? `var(--assistant-live-width, ${assistantWidth}px)` : FRAME_GAP }}>
       {state.groups.map((group, index) => (
         <div key={group.id} className="h-full min-w-0 flex-1" style={paneBox(index, split, state.ratio)}>
           <GroupTabs group={group} index={index} lead={index === 0 && !(chatLeft && assistantOpen) ? -paneOffset : 0} overlayLead={index === 0 && chatLeft && assistantOpen ? -paneOffset : undefined} trailing={index === last ? trailingInset : 0} />
