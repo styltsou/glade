@@ -681,6 +681,8 @@ const noteActions = (
     try {
       await invoke("delete_entry", { path });
       get().loadFolderNotes();
+      // What was pinned in a deleted folder is no longer pinned.
+      get().loadPinned();
       return null;
     } catch (e) {
       await get().loadVault();

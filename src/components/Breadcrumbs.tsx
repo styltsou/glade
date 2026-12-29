@@ -1,5 +1,6 @@
 import { useStore } from "@/store";
 import { KindIcon } from "@/components/KindIcon";
+import { useIsBoard } from "@/components/FileIcon";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -36,37 +37,42 @@ interface BreadcrumbsProps {
 const CRUMB =
   "flex h-7 cursor-pointer items-center rounded-lg px-2 outline-none transition-colors";
 const FOLDER_CRUMB = "text-muted-foreground hover:text-foreground focus-visible:text-foreground";
-/** The note's segment, shared by its button and the field that takes its place, so editing moves nothing. */
-const NOTE_CRUMB = "max-w-[480px] gap-1 font-semibold text-foreground";
+/** The fill behind the root and the last segment while pointed at or focused. */
+const CRUMB_FILL = "hover:bg-foreground/[0.07] focus-visible:bg-foreground/[0.07]";
+/** The last segment, shared by its button and the field that takes its place, so editing moves nothing. */
+const NAME_CRUMB = "max-w-[480px] gap-1 font-semibold text-foreground";
 /** Two presses this close in time and place are a double-click. */
 const DOUBLE_CLICK_MS = 400;
 const DOUBLE_CLICK_SLOP = 6;
 /** A path segment that only shows where the file lives: nothing to press. */
 const PATH_CRUMB = "flex h-7 max-w-[160px] items-center px-2 text-muted-foreground";
 
+/** What a new name in the trail goes to: a note's title, or the file or folder itself. */
+type Renames = "title" | "file" | "folder";
+const FIELD_LABEL: Record<Renames, string> = { title: "Title", file: "File name", folder: "Folder name" };
+
 interface NameEdit {
-  /** The file being renamed, which may no longer be the one the trail shows. */
-  file: string;
+  /** The file or folder being renamed, which may no longer be the one the trail shows. */
+  path: string;
   /** What the field held at first: the name as the trail showed it. */
   initial: string;
   value: string;
-  /** What it renames: the file, or the note's title. */
-  renamesFile: boolean;
+  renames: Renames;
 }
 
 /**
- * Renaming a note from its name in the trail, in place: the file when the trail
- * shows file names (and for PDFs and loose files), the note's title otherwise.
+ * Renaming a file or folder from its name in the trail, in place.
  * Enter or leaving the field keeps the change; Escape drops it.
  */
-function useNameEdit(file: string, label: string, renamesFile: boolean) {
+function useNameEdit(path: string, label: string, renames: Renames) {
   const commitTitle = useStore((state) => state.commitTitle);
   const renameFile = useStore((state) => state.renameFile);
+  const renameFolder = useStore((state) => state.renameFolder);
   const [edit, setEdit] = useState<NameEdit | null>(null);
   // Read by blur and unmount, which must not see an edit that already ended.
   const editRef = useRef<NameEdit | null>(null);
   // Shown while it is being written, so the old name doesn't flash back.
-  const [saving, setSaving] = useState<{ file: string; value: string } | null>(null);
+  const [saving, setSaving] = useState<{ path: string; value: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   // Left from the keyboard: focus goes back to the name, not to the page.
@@ -77,8 +83,8 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
     setEdit(next);
   };
 
-  const shown = saving?.file === file ? saving.value : label;
-  const start = () => update({ file, initial: shown, value: shown, renamesFile });
+  const shown = saving?.path === path ? saving.value : label;
+  const start = () => update({ path, initial: shown, value: shown, renames });
 
   const commit = () => {
     const current = editRef.current;
@@ -86,22 +92,22 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
     update(null);
     const value = current.value.trim();
     if (!value || value === current.initial) return;
-    const written = { file: current.file, value };
+    const written = { path: current.path, value };
     setSaving(written);
-    const done = current.renamesFile
-      ? renameFile(current.file, value).then((failed) => {
-          if (failed) toast.error("Couldn't rename the file", { description: failed });
-        })
-      : commitTitle(current.file, value);
+    const done = current.renames === "title"
+      ? commitTitle(current.path, value)
+      : (current.renames === "folder" ? renameFolder : renameFile)(current.path, value).then((failed) => {
+          if (failed) toast.error(`Couldn't rename the ${current.renames}`, { description: failed });
+        });
     void done.finally(() => setSaving((s) => (s === written ? null : s)));
   };
   const commitRef = useRef(commit);
   commitRef.current = commit;
 
-  // The pane went on to another note with the field still open.
+  // The pane went on to something else with the field still open.
   useEffect(() => {
-    if (editRef.current && editRef.current.file !== file) commitRef.current();
-  }, [file]);
+    if (editRef.current && editRef.current.path !== path) commitRef.current();
+  }, [path]);
 
   // Removing a focused input fires no blur. StrictMode also runs this cleanup
   // on mount, so only commit if it really went away.
@@ -123,7 +129,7 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
       if (!input) return;
       input.focus();
       // The name, ready to be typed over; a file's extension stays out of it.
-      const end = editRef.current?.renamesFile ? splitExtension(input.value).stem.length : input.value.length;
+      const end = editRef.current?.renames === "file" ? splitExtension(input.value).stem.length : input.value.length;
       input.setSelectionRange(0, end);
     } else if (refocus.current) {
       refocus.current = false;
@@ -157,7 +163,7 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
   const field = edit && (
     // The border stands in for a pixel of padding, so the text stays where the name was.
     // The chevron goes: while it is a field there is no menu to open.
-    <span className={cn(CRUMB, NOTE_CRUMB, "cursor-text border border-primary bg-muted/60 px-[7px]")}>
+    <span className={cn(CRUMB, NAME_CRUMB, "cursor-text border border-primary bg-muted/60 px-[7px]")}>
       <span className="relative min-w-6">
         {/* Sizes the box to what is typed, as the name sized the button. */}
         <span aria-hidden="true" className="invisible block truncate whitespace-pre pr-px">
@@ -166,7 +172,7 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
         <input
           ref={inputRef}
           type="text"
-          aria-label={edit.renamesFile ? "File name" : "Title"}
+          aria-label={FIELD_LABEL[edit.renames]}
           value={edit.value}
           onChange={(e) => update({ ...edit, value: e.target.value })}
           onBlur={commit}
@@ -182,35 +188,23 @@ function useNameEdit(file: string, label: string, renamesFile: boolean) {
 }
 
 /**
- * The note's actions, from its name in the trail, as in a chat's title menu.
- * A double-click on the name renames it in place instead.
- * A single opened file has no folder around it to pin, copy or delete it in,
- * so its menu also carries the ways to open the folders around it.
+ * The last name in the trail: a press opens its actions, as in a chat's title
+ * menu, and a double-click renames it in place instead.
  */
-function NoteMenu({ file, label, loose }: { file: string; label: string; loose?: boolean }) {
-  const openRename = useStore((state) => state.openRename);
-  const openDelete = useStore((state) => state.openDelete);
-  const duplicateNote = useStore((state) => state.duplicateNote);
-  const pinNote = useStore((state) => state.pinNote);
-  const unpinNote = useStore((state) => state.unpinNote);
-  const openPath = useStore((state) => state.openPath);
-  const pinned = useStore((state) => state.pinnedNotePaths.includes(file));
-  // What the name in the trail is: the file's name, or the note's title.
-  const renamesFile = useStore((state) => !!loose || state.noteLabel === "filename" || isPdfPath(file));
-  const dir = dirName(file);
-  // For a loose file, the repository around it (if any) is another place to open.
-  const [repoRoot, setRepoRoot] = useState<string | null>(null);
-  useEffect(() => {
-    if (!loose) return;
-    invoke<string | null>("repo_root_of", { path: file })
-      .then(setRepoRoot)
-      .catch(() => setRepoRoot(null));
-  }, [file, loose]);
+function NameMenu({ path, label, renames, current = true, children }: {
+  path: string;
+  label: string;
+  renames: Renames;
+  /** It is the page shown, as part of a trail of links. */
+  current?: boolean;
+  /** The menu's items. */
+  children: React.ReactNode;
+}) {
   // Set when an item is chosen: focus then goes where the action takes it (the rename
-  // dialog, the note), not back to the crumb, which made the two fight over it.
+  // dialog, the copy), not back to the crumb, which made the two fight over it.
   const chose = useRef(false);
   const [open, setOpen] = useState(false);
-  const name = useNameEdit(file, label, renamesFile);
+  const name = useNameEdit(path, label, renames);
   const rename = () => {
     chose.current = true;
     setOpen(false);
@@ -252,14 +246,14 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
           <button
             ref={name.buttonRef}
             type="button"
-            aria-current={loose ? undefined : "page"}
+            aria-current={current ? "page" : undefined}
             onPointerDown={(event) => {
               if (event.button === 0 && !event.ctrlKey && !open) watchForSecondPress(event);
             }}
             // Should the first press not have opened the menu.
             onDoubleClick={rename}
             // Open from aria-expanded: the tooltip shares this element and writes its own data-state over the menu's.
-            className={cn(CRUMB, NOTE_CRUMB, "group/crumb hover:bg-foreground/[0.07] focus-visible:bg-foreground/[0.07] aria-expanded:bg-foreground/[0.11]")}
+            className={cn(CRUMB, NAME_CRUMB, CRUMB_FILL, "group/crumb aria-expanded:bg-foreground/[0.11]")}
           >
             <span data-truncate className="min-w-0 truncate">{name.shown}</span>
             <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-[color,rotate] duration-100 ease-[var(--ease-ui)] group-hover/crumb:text-foreground group-aria-expanded/crumb:rotate-180 group-aria-expanded/crumb:text-foreground" />
@@ -277,62 +271,126 @@ function NoteMenu({ file, label, loose }: { file: string; label: string; loose?:
           event.preventDefault();
         }}
       >
-        {!loose && (
-          <>
-            {pinned ? (
-              <DropdownMenuItem onSelect={() => unpinNote(file)}>
-                <PinOff /> Unpin note
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onSelect={() => pinNote(file)}>
-                <Pin /> Pin note
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuItem onSelect={() => openRename(file)}>
-          <Pencil /> Rename file
-          <DropdownMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        {!loose && !isPdfPath(file) && (
-          <DropdownMenuItem onSelect={() => duplicateNote(file)}>
-            <Copy /> Duplicate
-          </DropdownMenuItem>
-        )}
-        {isPdfPath(file) && (
-          <DropdownMenuItem onSelect={() => void createNoteFromPdf(file)}>
-            <FilePen />
-            Create Markdown note
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        {loose && (
-          <DropdownMenuItem onSelect={() => void openPath(dir)}>
-            <FolderOpen /> Open containing folder
-          </DropdownMenuItem>
-        )}
-        {loose && repoRoot && repoRoot !== dir && (
-          <DropdownMenuItem onSelect={() => void openPath(repoRoot)}>
-            <FolderGit2 /> Open repository root
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={() => revealInFileManager(file)}>
-          <FolderSearch /> Reveal in file manager
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void copyPath(file)}>
-          <ClipboardCopy /> Copy path
-        </DropdownMenuItem>
-        {!loose && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => openDelete(file, label)}>
-              <Trash2 /> Delete note
-            </DropdownMenuItem>
-          </>
-        )}
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** Pins a file or folder to the top of the sidebar, or takes it off. */
+function PinItem({ path, kind }: { path: string; kind: string }) {
+  const pinNote = useStore((state) => state.pinNote);
+  const unpinNote = useStore((state) => state.unpinNote);
+  const pinned = useStore((state) => state.pinnedNotePaths.includes(path));
+  return (
+    <DropdownMenuItem onSelect={() => void (pinned ? unpinNote : pinNote)(path)}>
+      {pinned ? <PinOff /> : <Pin />} {pinned ? "Unpin" : "Pin"} {kind}
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * The actions of a note, board or PDF.
+ * A single opened file has no folder around it to pin, copy or delete it in,
+ * so its menu also carries the ways to open the folders around it.
+ */
+function FileMenu({ file, label, loose }: { file: string; label: string; loose?: boolean }) {
+  const openRename = useStore((state) => state.openRename);
+  const openDelete = useStore((state) => state.openDelete);
+  const duplicateNote = useStore((state) => state.duplicateNote);
+  const openPath = useStore((state) => state.openPath);
+  const pdf = isPdfPath(file);
+  // What the name in the trail is: the file's name, or the note's title.
+  const renamesFile = useStore((state) => !!loose || state.noteLabel === "filename" || pdf);
+  const board = useIsBoard(file);
+  const kind = pdf ? "PDF" : board ? "board" : "note";
+  const dir = dirName(file);
+  // For a loose file, the repository around it (if any) is another place to open.
+  const [repoRoot, setRepoRoot] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loose) return;
+    invoke<string | null>("repo_root_of", { path: file })
+      .then(setRepoRoot)
+      .catch(() => setRepoRoot(null));
+  }, [file, loose]);
+
+  return (
+    <NameMenu path={file} label={label} renames={renamesFile ? "file" : "title"} current={!loose}>
+      {!loose && (
+        <>
+          <PinItem path={file} kind={kind} />
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuItem onSelect={() => openRename(file)}>
+        <Pencil /> Rename file
+        <DropdownMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      {!loose && !pdf && (
+        <DropdownMenuItem onSelect={() => duplicateNote(file)}>
+          <Copy /> Duplicate
+        </DropdownMenuItem>
+      )}
+      {pdf && (
+        <DropdownMenuItem onSelect={() => void createNoteFromPdf(file)}>
+          <FilePen />
+          Create Markdown note
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSeparator />
+      {loose && (
+        <DropdownMenuItem onSelect={() => void openPath(dir)}>
+          <FolderOpen /> Open containing folder
+        </DropdownMenuItem>
+      )}
+      {loose && repoRoot && repoRoot !== dir && (
+        <DropdownMenuItem onSelect={() => void openPath(repoRoot)}>
+          <FolderGit2 /> Open repository root
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onSelect={() => revealInFileManager(file)}>
+        <FolderSearch /> Reveal in file manager
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void copyPath(file)}>
+        <ClipboardCopy /> Copy path
+      </DropdownMenuItem>
+      {!loose && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={() => openDelete(file, label)}>
+            <Trash2 /> Delete {kind}
+          </DropdownMenuItem>
+        </>
+      )}
+    </NameMenu>
+  );
+}
+
+/** The actions of the folder whose overview is shown. */
+function FolderMenu({ folder, label }: { folder: string; label: string }) {
+  const openRename = useStore((state) => state.openRename);
+  const openDelete = useStore((state) => state.openDelete);
+
+  return (
+    <NameMenu path={folder} label={label} renames="folder">
+      <PinItem path={folder} kind="folder" />
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => openRename(folder, true)}>
+        <Pencil /> Rename folder
+        <DropdownMenuShortcut>{formatShortcut(bindingFor("rename-file")!)}</DropdownMenuShortcut>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={() => revealInFileManager(folder)}>
+        <FolderSearch /> Reveal in file manager
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void copyPath(folder)}>
+        <ClipboardCopy /> Copy path
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" onSelect={() => openDelete(folder, label, true)}>
+        <Trash2 /> Delete folder
+      </DropdownMenuItem>
+    </NameMenu>
   );
 }
 
@@ -376,8 +434,12 @@ export function Breadcrumbs({ path, file, className }: BreadcrumbsProps) {
   // Everything between the root and the last item can collapse.
   const items: Crumb[] = [
     { key: "root", label: rootName, folderPath: null },
-    ...segments.map((folder, i) => ({ key: segments.slice(0, i + 1).join("/"), label: folder, folderPath: segments.slice(0, i + 1).join("/") })),
-    ...(file ? [{ key: "active", label: labelOf(file, fileTitle), folderPath: undefined, file }] : []),
+    ...segments.map((folder, i) => {
+      const folderPath = segments.slice(0, i + 1).join("/");
+      // The last segment stays the same one when it is renamed, so it keeps the focus. No folder's path starts with a slash.
+      return { key: !file && i === segments.length - 1 ? "/last" : folderPath, label: folder, folderPath };
+    }),
+    ...(file ? [{ key: "/last", label: labelOf(file, fileTitle), folderPath: undefined, file }] : []),
   ];
 
   return (
@@ -394,7 +456,7 @@ interface Crumb {
   label: string;
   /** Folder to open when clicked; `undefined` = the current (non-link) item. */
   folderPath: string | null | undefined;
-  /** The note this item is: clicking it opens the note's actions. */
+  /** The file this item is: clicking it opens the file's actions. */
   file?: string;
   /** The file was opened on its own, with no folder around it. */
   loose?: boolean;
@@ -463,7 +525,8 @@ function CollapsingCrumbs({
     const iconRoot = isRoot && rootIcon;
     const content = iconRoot ? <KindIcon kind="folder" className="size-4" label={item.label} /> : item.label;
     const isLast = item.folderPath === undefined || item === items[items.length - 1];
-    if (item.file) return <NoteMenu file={item.file} label={item.label} loose={item.loose} />;
+    if (item.file) return <FileMenu file={item.file} label={item.label} loose={item.loose} />;
+    if (isLast && item.folderPath) return <FolderMenu folder={item.folderPath} label={item.label} />;
     // The text is what gets measured for being cut off; the root's icon is not text.
     const text = iconRoot ? content : <span data-truncate className="block truncate">{content}</span>;
     return (
@@ -478,7 +541,7 @@ function CollapsingCrumbs({
         ) : (
           <BreadcrumbLink
             onClick={() => onNavigate?.(item.folderPath ?? null)}
-            className={cn(CRUMB, FOLDER_CRUMB, "max-w-[160px]", isRoot && "press w-7 justify-center px-0")}
+            className={cn(CRUMB, FOLDER_CRUMB, "max-w-[160px]", isRoot && [CRUMB_FILL, "press w-7 justify-center px-0"])}
           >
             {text}
           </BreadcrumbLink>

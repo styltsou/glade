@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { VaultEntry } from "@/types";
-import type { TabDrop } from "@/lib/tabs";
+import { focusedItem, type TabDrop } from "@/lib/tabs";
 import { hitTest, sameDrop } from "@/lib/paneDnd";
 import { noteLabel } from "@/lib/noteLabel";
 import { useShownEntries } from "@/lib/shownFiles";
@@ -26,6 +26,33 @@ function isDescendant(ancestorPath: string, nodePath: string): boolean {
   }
   return true;
 }
+
+/**
+ * Brings the row of what the focused pane shows into view, or that of the
+ * folded folder holding it, when something else is shown. Not when the tree is
+ * scrolled or folded: it only follows what is open.
+ */
+function useRevealFocused(box: React.RefObject<HTMLElement | null>) {
+  const item = useStore((state) => focusedItem(state.tabsState));
+  const entries = useShownEntries();
+  const loading = useStore((state) => state.isVaultLoading);
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!item) revealed.current = null;
+    if (!item || revealed.current === item) return;
+    const row = box.current?.querySelector('[data-shown="focused"], [data-holds-focused]');
+    // Not listed yet: a new file, or the tree is still being read.
+    if (!box.current || !row) return;
+    revealed.current = item;
+    const view = box.current.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    // A row that was just clicked is mostly in view already, and stays put.
+    const middle = (top + bottom) / 2;
+    if (middle < view.top) box.current.scrollTop -= view.top - top + REVEAL_MARGIN;
+    else if (middle > view.bottom) box.current.scrollTop += bottom - view.bottom + REVEAL_MARGIN;
+  }, [box, item, entries, loading]);
+}
+const REVEAL_MARGIN = 8;
 
 function FileTreeSkeleton() {
   const rows = [
@@ -102,6 +129,9 @@ export function FileTree() {
 
   const filteredByTags = filterByTags(entries, activeTagFilters);
   const sortedEntries = sortEntries(filteredByTags);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useRevealFocused(scrollRef);
 
   const [dragState, setDragState] = useState<{ id: string; name: string; type: string } | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -329,7 +359,7 @@ export function FileTree() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto px-2 pb-1 [scrollbar-gutter:stable]">
+      <div ref={scrollRef} className="flex-1 overflow-auto px-2 pb-1 [scrollbar-gutter:stable]">
         {isVaultsLoading ? (
           <FileTreeSkeleton />
         ) : sortedEntries.length === 0 ? (

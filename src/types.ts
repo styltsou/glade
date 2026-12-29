@@ -91,6 +91,8 @@ export interface NoteCard {
   /** The start of the body, as markdown: all of it for a board, none for a PDF. */
   excerpt: string;
   pinned: boolean;
+  /** A folder: only among what is pinned. */
+  is_dir?: boolean;
 }
 
 /** Note result for command palette search. */

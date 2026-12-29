@@ -177,6 +177,12 @@ export function formatShortcut(kb: Shortcut): string {
   return shortcutKeys(kb).join(isMac() ? "" : "+");
 }
 
+/** A click with a key held, as a menu shows it, e.g. "Ctrl+Click" or "⌘Click". */
+export function formatClick(key: "mod" | "alt"): string {
+  if (isMac()) return `${key === "mod" ? "⌘" : "⌥"}Click`;
+  return `${key === "mod" ? "Ctrl" : "Alt"}+Click`;
+}
+
 export function isEditableTarget(event: KeyboardEvent): boolean {
   const target = event.target as HTMLElement | null;
   return (

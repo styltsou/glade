@@ -1,4 +1,4 @@
-import { focusedPath } from "@/lib/tabs";
+import { focusedItem, shownIn } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/store";
@@ -13,6 +13,7 @@ import {
   PinOff as PinOffIcon,
   Trash2 as TrashIcon,
   Plus as PlusIcon,
+  PanelTop as NewTabIcon,
   Columns2 as ColumnsIcon,
   FolderSearch as FolderSearchIcon,
   ClipboardCopy as ClipboardCopyIcon,
@@ -27,9 +28,9 @@ import {
 } from "@/components/ui/context-menu";
 import { FileIcon } from "@/components/FileIcon";
 import { KindIcon } from "@/components/KindIcon";
-import { sortEntries } from "./file-tree-helpers";
+import { findEntryByPath, sortEntries } from "./file-tree-helpers";
 import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
-import { bindingFor, formatShortcut } from "@/lib/keybindings";
+import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import { Tip } from "@/components/ui/tooltip";
@@ -54,8 +55,15 @@ export function FileTreeNodeStatic({ entry }: { entry: VaultEntry }) {
   );
 }
 
+const PLAIN_ROW =
+  "text-sidebar-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground";
+/** The row of what a pane shows. The other pane's is much quieter: only one row says where you are. */
+const SHOWN_ROW = {
+  focused: "bg-foreground/[0.09] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]",
+  other: `bg-foreground/[0.035] ${PLAIN_ROW}`,
+};
+
 function useFileTreeStore() {
-  const activeNotePath = useStore((state) => focusedPath(state.tabsState));
   const openNote = useStore((state) => state.openNote);
   const duplicateNote = useStore((state) => state.duplicateNote);
   const createNote = useStore((state) => state.createNote);
@@ -66,12 +74,13 @@ function useFileTreeStore() {
   const openRename = useStore((state) => state.openRename);
   const openDelete = useStore((state) => state.openDelete);
   const navigateToFolder = useStore((state) => state.navigateToFolder);
+  const openFolderInNewTab = useStore((state) => state.openFolderInNewTab);
+  const openFolderToSide = useStore((state) => state.openFolderToSide);
   const expandedFolders = useStore((state) => state.expandedFolders);
   const pinnedNotePaths = useStore((state) => state.pinnedNotePaths);
   const toggleFolderExpanded = useStore((state) => state.toggleFolderExpanded);
 
   return {
-    activeNotePath,
     openNote,
     duplicateNote,
     createNote,
@@ -82,6 +91,8 @@ function useFileTreeStore() {
     openRename,
     openDelete,
     navigateToFolder,
+    openFolderInNewTab,
+    openFolderToSide,
     expandedFolders,
     pinnedNotePaths,
     toggleFolderExpanded,
@@ -98,7 +109,6 @@ interface FileTreeNodeProps {
 
 export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onToggleFolder }: FileTreeNodeProps) {
   const {
-    activeNotePath,
     openNote,
     duplicateNote,
     createNote,
@@ -109,6 +119,8 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
     openRename,
     openDelete,
     navigateToFolder,
+    openFolderInNewTab,
+    openFolderToSide,
     expandedFolders,
     pinnedNotePaths,
     toggleFolderExpanded,
@@ -118,7 +130,14 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
   const expanded = expandedFolders.includes(entry.path);
   const isDraggingThis = isDraggingId === entry.path;
   const isOverFolder = dropTarget === entry.path;
-  const isPinned = !entry.is_dir && pinnedNotePaths.includes(entry.path);
+  const isPinned = pinnedNotePaths.includes(entry.path);
+  const shown = useStore((state) => shownIn(state.tabsState, entry.path));
+  // A folded folder stands in for what the focused pane shows, when that is inside it.
+  const holdsFocused = useStore((state) => {
+    if (!entry.is_dir || expanded) return false;
+    const item = focusedItem(state.tabsState);
+    return !!item?.startsWith(`${entry.path}/`) && !!findEntryByPath(entry.children, item);
+  });
 
   // A note made from this menu takes the keyboard (its title field).
   const madeNote = useRef(false);
@@ -143,6 +162,9 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
 
   const handleClick = (e?: React.MouseEvent) => {
     if (entry.is_dir) {
+      // As for a note: Ctrl/Cmd-click for a new tab, Alt-click beside what is open.
+      if (e && (e.ctrlKey || e.metaKey)) return openFolderInNewTab(entry.path);
+      if (e?.altKey) return openFolderToSide(entry.path);
       // The later clicks of a double-click open the folder (onDoubleClick), so only
       // the first one folds or unfolds it. From the keyboard, detail is 0.
       if (e && e.detail > 1) return;
@@ -185,14 +207,22 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               <Tip label={entry.name} side="right">
                 <button
                   onClick={handleClick}
-                  onDoubleClick={() => navigateToFolder(entry.path)}
+                  // With a modifier the first click has already opened it elsewhere.
+                  onDoubleClick={(e) => !e.ctrlKey && !e.metaKey && !e.altKey && navigateToFolder(entry.path)}
+                  onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openFolderInNewTab(entry.path))}
                   onMouseDown={handleMouseDown}
+                  data-shown={shown ?? undefined}
+                  data-holds-focused={holdsFocused || undefined}
                   className={cn(
-                    "flex items-center gap-1.5 w-full rounded-lg px-2.5 py-[7px] text-sm font-medium tracking-[-0.005em] transition-colors cursor-pointer text-sidebar-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
+                    "flex items-center gap-1.5 w-full rounded-lg px-2.5 py-[7px] text-sm font-medium tracking-[-0.005em] transition-colors cursor-pointer",
+                    shown ? SHOWN_ROW[shown] : PLAIN_ROW,
                   )}
                 >
                   <KindIcon kind="folder" open={expanded} className="size-4 shrink-0" />
                   <MarqueeText disabled={!!isDraggingId}>{entry.name}</MarqueeText>
+                  {holdsFocused && (
+                    <span role="img" aria-label="Holds what is open" className="size-1.5 shrink-0 rounded-full bg-primary/70 animate-in fade-in-0 duration-100" />
+                  )}
                 </button>
               </Tip>
             </div>
@@ -209,10 +239,17 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
             <ContextMenuItem onClick={() => navigateToFolder(entry.path)}>
               <FolderOpen className="mr-2 h-4 w-4" />
               Open folder
+              <ContextMenuShortcut>Double-click</ContextMenuShortcut>
             </ContextMenuItem>
-            <ContextMenuItem onClick={() => useStore.getState().openFolderToSide(entry.path)}>
+            <ContextMenuItem onClick={() => openFolderInNewTab(entry.path)}>
+              <NewTabIcon className="mr-2 h-4 w-4" />
+              Open in new tab
+              <ContextMenuShortcut>{formatClick("mod")}</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => openFolderToSide(entry.path)}>
               <ColumnsIcon className="mr-2 h-4 w-4" />
               Open to the side
+              <ContextMenuShortcut>{formatClick("alt")}</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
@@ -228,6 +265,18 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               <Folder className="mr-2 h-4 w-4" />
               New folder
             </ContextMenuItem>
+            <ContextMenuSeparator />
+            {isPinned ? (
+              <ContextMenuItem onClick={() => unpinNote(entry.path)}>
+                <PinOffIcon className="mr-2 h-4 w-4" />
+                Unpin folder
+              </ContextMenuItem>
+            ) : (
+              <ContextMenuItem onClick={() => pinNote(entry.path)}>
+                <DrawingPinFilledIcon className="mr-2 h-4 w-4" />
+                Pin folder
+              </ContextMenuItem>
+            )}
             <ContextMenuSeparator />
             <ContextMenuItem onClick={() => openRename(entry.path, true)}>
               <PencilIcon className="mr-2 h-4 w-4" />
@@ -289,7 +338,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
     );
   }
 
-  const isActive = activeNotePath === entry.path;
+  const isActive = shown === "focused";
 
   return (
     <ContextMenu>
@@ -301,11 +350,11 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openNote(entry.path, "tab"))}
               onMouseDown={handleMouseDown}
               onMouseEnter={() => prefetchNote(entry.path)}
+              data-shown={shown ?? undefined}
               className={cn(
                 "flex items-center w-full rounded-lg py-[7px] px-2.5 text-sm tracking-[-0.005em] text-left transition-colors cursor-pointer",
-                isActive
-                  ? "bg-foreground/[0.09] text-foreground font-[450] shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]"
-                  : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground"
+                isActive ? "font-[450]" : "font-normal",
+                shown ? SHOWN_ROW[shown] : PLAIN_ROW,
               )}
             >
               {/* A heavier line beside the active name's heavier text. */}
@@ -318,12 +367,14 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
 
       <ContextMenuContent className="min-w-48">
         <ContextMenuItem onClick={() => openNote(entry.path, "tab")}>
-          <PlusIcon className="mr-2 h-4 w-4" />
+          <NewTabIcon className="mr-2 h-4 w-4" />
           Open in new tab
+          <ContextMenuShortcut>{formatClick("mod")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onClick={() => openNote(entry.path, "side")}>
           <ColumnsIcon className="mr-2 h-4 w-4" />
           Open to the side
+          <ContextMenuShortcut>{formatClick("alt")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSeparator />
         {isPinned ? (

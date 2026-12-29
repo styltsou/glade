@@ -7,8 +7,10 @@
 - Open the Links drawer to see both the notes that link to the current note and the notes it links to. Resize the drawer or the table of contents as you work.
 - Choose whether Glade shows note titles or full file names in the sidebar, tabs, breadcrumbs, and Home.
 - Hide PDFs with **Show PDFs** in Settings → Notes. They leave the sidebar, folder overviews, search, link suggestions, and recent files, and come back when you turn it on again. Every folder stays listed. Links, pins, and open tabs still open PDFs, and `type:pdf` in the command palette still finds them.
-- Open the note’s actions from the last breadcrumb. Rename, duplicate, pin, reveal the note in your file manager, or copy its path from the menu.
-- Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it.
+- Open the actions of a note, board, PDF, or folder from the last breadcrumb: rename it, reveal it in your file manager, pin it, copy its path, or delete it. Notes and boards can also be duplicated. Double-click the name to rename it in place.
+- Pin folders to the top of the sidebar, next to your pinned notes. A pinned folder opens its overview.
+- The sidebar shows where you are in more cases. An open folder is highlighted like a note, and with two panes the other pane’s note or folder has a fainter highlight. If what you have open is inside a collapsed folder, that folder gets a dot. Opening something from search or a link scrolls the sidebar to it.
+- Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it. Ctrl/Cmd-click or middle-click opens it in a new tab, and Alt-click opens it to the side, as for notes. Pinned notes and folders take the same clicks, and the cards in a folder’s overview take Ctrl/Cmd-click and Alt-click. The right-click menus show them.
 - Open a different folder in the current window. A file from outside the open folder gets its own window, so your folder stays where it is. The list of recent folders and files now uses the same layout as the command palette.
 
 ### Use Glade from the terminal
@@ -35,7 +37,8 @@
 
 - Folders, notes, boards, PDFs, tags, and the graph have new shaded icons in the theme’s color, in the sidebar, tabs, search, and folder overviews. Actions in the command palette are drawn to match: a paint palette in the theme’s own colors, a moon for dark mode. Primary and delete buttons and ticked checkboxes have a soft light of their own. Prefer everything flat? Pick **Minimal** in Settings → Appearance → Style.
 - The command palette’s actions are tidier. The first ones are about the file or folder in the focused pane, and say its name. **Create** says which folder new things go in: the one on screen, or the one the open note is in. The shortcuts shown beside them now work while the list is open. **Delete** and the switch between reading and editing are listed right away, while Back, Forward, and Reopen closed tab appear when you search for them. **Export note** is gone: notes are already Markdown files.
-- Opening and closing a folder says what will happen: **Open another folder…** when one is open already, and **Close “Notes”**, with the folder’s own name, in the folder menu.
+- A main menu now sits at the top left of the window, whatever is open: Home, opening folders and files, recent ones, keyboard shortcuts, Settings, and About. It is there with the sidebar closed too. The menu at the bottom of the sidebar is now only about the open folder: its overview and graph, pinning, revealing, switching to another folder, and closing it.
+- Opening and closing a folder says what will happen: **Open another folder…** in the main menu when one is open already, and **Close “Notes”**, with the folder’s own name, in the folder menu.
 - The graph’s search and zoom controls sit in the page instead of floating over it. Search results look like the command palette’s, and the filters use Glade’s own dropdowns and checkboxes, with folders shown as a tree, like in the sidebar. Its notes are softly shaded like the icons, or flat with the **Minimal** style.
 - Glade has a new icon: a handwritten hash. It is light by default; pick the dark one in Settings → Appearance → App icon.
 - Expand the floating sidebar into the docked sidebar without a jump in height. Empty folders show a clear empty state.

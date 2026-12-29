@@ -231,7 +231,7 @@ function ContextMenuShortcut({
     <span
       data-slot="context-menu-shortcut"
       className={cn(
-        "ml-auto text-xs tracking-widest text-muted-foreground",
+        "ml-auto pl-4 text-xs tracking-widest text-muted-foreground",
         className
       )}
       {...props}

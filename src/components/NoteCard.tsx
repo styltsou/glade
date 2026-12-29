@@ -1,6 +1,6 @@
 import { isPdfPath } from "@/lib/paths";
 import { useState, useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, FilePen as FilePenIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
+import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, FilePen as FilePenIcon, PanelTop as NewTabIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
 import { useStore } from "@/store";
 import { FileIcon, useIsBoard } from "@/components/FileIcon";
 import { PdfCover } from "@/components/PdfCover";
@@ -22,7 +22,7 @@ import { CardTip, TruncatedTip } from "@/components/ui/tooltip";
 import type { NoteCard as NoteCardType } from "@/types";
 import { parseBoard } from "@/lib/board";
 import { useNoteLabel } from "@/lib/noteLabel";
-import { bindingFor, formatShortcut } from "@/lib/keybindings";
+import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import { MAX_VISIBLE_TAGS, visibleTagCount } from "@/lib/tagOverflow";
@@ -169,6 +169,7 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
       preview: card.preview,
     };
     if (e.ctrlKey || e.metaKey) void openNote(card.path, "tab", partial);
+    else if (e.altKey) void openNote(card.path, "side", partial);
     else selectNote(card.path, partial);
     onOpen?.();
   }, [card, selectNote, openNote, onOpen]);
@@ -280,12 +281,14 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
 
       <ContextMenuContent className="min-w-48">
         <ContextMenuItem onClick={() => openNote(card.path, "tab")}>
-          <PlusIcon className="mr-2 h-4 w-4" />
+          <NewTabIcon className="mr-2 h-4 w-4" />
           Open in new tab
+          <ContextMenuShortcut>{formatClick("mod")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onClick={() => openNote(card.path, "side")}>
           <ColumnsIcon className="mr-2 h-4 w-4" />
           Open to the side
+          <ContextMenuShortcut>{formatClick("alt")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSeparator />
         {card.pinned ? (

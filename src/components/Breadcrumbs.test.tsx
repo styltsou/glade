@@ -13,6 +13,9 @@ import { Breadcrumbs } from "./Breadcrumbs";
 const initial = useStore.getState();
 const commitTitle = vi.fn(async () => true);
 const renameFile = vi.fn(async () => null as string | null);
+const renameFolder = vi.fn(async () => null as string | null);
+const openRename = vi.fn();
+const openDelete = vi.fn();
 let host: HTMLDivElement;
 let root: Root;
 
@@ -22,12 +25,18 @@ beforeEach(() => {
     ...initial,
     commitTitle,
     renameFile,
+    renameFolder,
+    openRename,
+    openDelete,
     noteLabel: "title",
     target: { kind: "folder", path: "/home/me/Notes" } as any,
     noteCache: { "ideas/plan.md": { title: "The Plan" } } as any,
   });
   commitTitle.mockClear();
   renameFile.mockClear();
+  renameFolder.mockClear();
+  openRename.mockClear();
+  openDelete.mockClear();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -39,7 +48,7 @@ afterEach(() => {
   useStore.setState(initial, true);
 });
 
-async function show(file: string, path: string | null = "ideas") {
+async function show(file: string | undefined, path: string | null = "ideas") {
   await act(async () => {
     root.render(
       <StrictMode>
@@ -71,6 +80,15 @@ async function doubleClickName(gap = 120) {
   await act(async () => void (second = pointerDown(document.body, 1000 + gap)));
   await tick();
   return second;
+}
+
+const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+/** The menu's items by name, without their shortcuts. */
+const itemNames = () => items().map((i) => [...i.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join("").trim());
+
+async function openMenu() {
+  await act(async () => name()!.focus());
+  await press(name()!, "Enter");
 }
 
 const clickName = () => act(async () => void name()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
@@ -231,5 +249,73 @@ describe("Breadcrumbs: the note's segment", () => {
     await press(name()!, "Enter");
     expect(menu()?.textContent).toContain("Duplicate");
     expect(menu()?.textContent).not.toContain("Create Markdown note");
+  });
+});
+
+describe("Breadcrumbs: boards, PDFs and folders", () => {
+  it("names each kind of file in its menu", async () => {
+    useStore.setState({ noteCache: { "ideas/tasks.md": { title: "tasks", properties: { entries: [{ key: "kanban-plugin", value: "board" }] } } } as any });
+    await show("ideas/tasks.md");
+    await openMenu();
+    expect(itemNames()).toEqual(["Pin board", "Rename file", "Duplicate", "Reveal in file manager", "Copy path", "Delete board"]);
+
+    await show("papers/paper.pdf", "papers");
+    expect(itemNames()).toEqual(["Pin PDF", "Rename file", "Create Markdown note", "Reveal in file manager", "Copy path", "Delete PDF"]);
+  });
+
+  it("opens the folder's actions from its overview's last segment", async () => {
+    await show(undefined, "ideas/v1.2");
+    expect(name()!.textContent).toBe("v1.2");
+    expect(name()!.getAttribute("aria-current")).toBe("page");
+    await openMenu();
+    expect(itemNames()).toEqual(["Pin folder", "Rename folder", "Reveal in file manager", "Copy path", "Delete folder"]);
+    await act(async () => items()[4].click());
+    expect(openDelete).toHaveBeenCalledExactlyOnceWith("ideas/v1.2", "v1.2", true);
+    await openMenu();
+    await act(async () => items()[1].click());
+    expect(openRename).toHaveBeenCalledExactlyOnceWith("ideas/v1.2", true);
+  });
+
+  it("pins the folder, and unpins one that is pinned", async () => {
+    const pinNote = vi.fn(async () => {});
+    const unpinNote = vi.fn(async () => {});
+    useStore.setState({ pinNote, unpinNote, pinnedNotePaths: [] });
+    await show(undefined, "ideas");
+    await openMenu();
+    await act(async () => items()[0].click());
+    expect(pinNote).toHaveBeenCalledExactlyOnceWith("ideas");
+    act(() => useStore.setState({ pinnedNotePaths: ["ideas"] }));
+    await openMenu();
+    expect(itemNames()[0]).toBe("Unpin folder");
+    await act(async () => items()[0].click());
+    expect(unpinNote).toHaveBeenCalledExactlyOnceWith("ideas");
+  });
+
+  it("renames a folder in place on a double-click", async () => {
+    await show(undefined, "ideas/v1.2");
+    await doubleClickName();
+    expect(menu()).toBeNull();
+    expect(input()!.getAttribute("aria-label")).toBe("Folder name");
+    // A folder has no extension: all of its name is selected.
+    expect([input()!.selectionStart, input()!.selectionEnd]).toEqual([0, "v1.2".length]);
+    await type("v2");
+    await press(input()!, "Enter");
+    expect(renameFolder).toHaveBeenCalledExactlyOnceWith("ideas/v1.2", "v2");
+    expect(renameFile).not.toHaveBeenCalled();
+    expect(commitTitle).not.toHaveBeenCalled();
+    // The overview follows the folder, and the keyboard stays on its name.
+    await show(undefined, "ideas/v2");
+    expect(name()!.textContent).toBe("v2");
+    expect(document.activeElement).toBe(name());
+  });
+
+  it("goes back to the folder's old name when it can't be renamed", async () => {
+    renameFolder.mockResolvedValueOnce("A folder with that name already exists");
+    await show(undefined, "ideas");
+    await clickName();
+    await type("papers");
+    await press(input()!, "Enter");
+    await tick();
+    expect(name()!.textContent).toBe("ideas");
   });
 });

@@ -492,7 +492,7 @@ pub async fn duplicate_note(window: tauri::Window, path: String) -> Result<NoteD
     Ok(note_data(relative_of(&vault_path, &new_full), &new_full, &new_content))
 }
 
-/// Retrieve all pinned notes as NoteCards. Pins live in app state, not files.
+/// Everything pinned, notes and folders, as NoteCards. Pins live in app state, not files.
 #[tauri::command]
 pub async fn get_pinned_notes(window: tauri::Window) -> Result<Vec<NoteCard>, AppError> {
     let vault_path = crate::workspace::root_for(&window)?;
@@ -514,7 +514,7 @@ pub async fn get_recent_notes(window: tauri::Window) -> Result<Vec<NoteCard>, Ap
         .collect())
 }
 
-/// Pin a note. The pin is stored in app state; the file is not touched.
+/// Pin a note or folder. The pin is stored in app state; the file is not touched.
 #[tauri::command]
 pub async fn pin_note(window: tauri::Window, path: String) -> Result<(), AppError> {
     let vault_path = crate::workspace::root_for(&window)?;
@@ -525,7 +525,7 @@ pub async fn pin_note(window: tauri::Window, path: String) -> Result<(), AppErro
     Ok(())
 }
 
-/// Unpin a note.
+/// Unpin a note or folder.
 #[tauri::command]
 pub async fn unpin_note(window: tauri::Window, path: String) -> Result<(), AppError> {
     let vault_path = crate::workspace::root_for(&window)?;
@@ -684,6 +684,22 @@ changed
         let before = fs::read(root.join("a.md")).unwrap();
         workspace_state::pin(root, "a.md").unwrap();
         assert_eq!(fs::read(root.join("a.md")).unwrap(), before);
+
+        // Folders can be pinned too, and go before the files.
+        fs::create_dir_all(root.join("work/Ideas")).unwrap();
+        fs::create_dir_all(root.join("archive")).unwrap();
+        workspace_state::pin(root, "work/Ideas").unwrap();
+        workspace_state::pin(root, "archive").unwrap();
+        let pinned = || -> Vec<(String, bool)> {
+            vault::pinned_cards(root).unwrap().into_iter().map(|c| (c.path, c.is_dir)).collect()
+        };
+        assert_eq!(pinned(), [("archive".into(), true), ("work/Ideas".into(), true), ("a.md".into(), false)]);
+
+        // A pinned folder follows a rename of the one it is in, and goes when it is gone.
+        fs::rename(root.join("work"), root.join("jobs")).unwrap();
+        workspace_state::rename_path(root, "work", "jobs").unwrap();
+        fs::remove_dir(root.join("archive")).unwrap();
+        assert_eq!(pinned(), [("jobs/Ideas".into(), true), ("a.md".into(), false)]);
     }
 
     #[test]

@@ -379,18 +379,47 @@ pub fn note_card(root: &Path, relative: &str, pinned: bool) -> Option<NoteCard> 
             make_excerpt(&body)
         },
         pinned,
+        is_dir: false,
     })
 }
 
-/// Pinned notes of a folder, from app state (never from file contents).
+/// A pinned folder. It is only a way to open the folder: nothing in it is read.
+fn folder_card(root: &Path, relative: &str) -> Option<NoteCard> {
+    let full = root.join(relative);
+    if relative.is_empty() || !full.is_dir() {
+        return None;
+    }
+    Some(NoteCard {
+        id: relative.to_string(),
+        path: relative.to_string(),
+        title: full.file_name()?.to_string_lossy().to_string(),
+        tags: Vec::new(),
+        modified: None,
+        preview: String::new(),
+        excerpt: String::new(),
+        pinned: true,
+        is_dir: true,
+    })
+}
+
+/// What is pinned in a folder, from app state (never from file contents):
+/// folders by name, then files, the last changed first.
 pub fn pinned_cards(root: &Path) -> Result<Vec<NoteCard>, AppError> {
     let state = workspace_state::load(root)?;
     let mut cards: Vec<NoteCard> = state
         .pinned
         .iter()
-        .filter_map(|p| note_card(root, p, true))
+        .filter_map(|p| folder_card(root, p).or_else(|| note_card(root, p, true)))
         .collect();
-    cards.sort_by(|a, b| b.modified.cmp(&a.modified));
+    cards.sort_by(|a, b| {
+        b.is_dir.cmp(&a.is_dir).then_with(|| {
+            if a.is_dir {
+                a.title.to_lowercase().cmp(&b.title.to_lowercase())
+            } else {
+                b.modified.cmp(&a.modified)
+            }
+        })
+    });
     Ok(cards)
 }
 

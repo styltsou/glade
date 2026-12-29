@@ -62,3 +62,27 @@ it("toggles from the keyboard, whose clicks have no count", () => {
   click(0);
   expect(expanded()).toBe(true);
 });
+
+it("opens a folder in a new tab or to the side with a modifier, as notes do, without folding it", () => {
+  const openFolderInNewTab = vi.fn();
+  const openFolderToSide = vi.fn();
+  act(() => useStore.setState({ openFolderInNewTab, openFolderToSide }));
+  const fire = (type: string, init: MouseEventInit) =>
+    act(() => void host.querySelector("button")!.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init })));
+  fire("click", { ctrlKey: true, detail: 1 });
+  fire("click", { metaKey: true, detail: 1 });
+  fire("auxclick", { button: 1 });
+  expect(openFolderInNewTab.mock.calls).toEqual([["docs"], ["docs"], ["docs"]]);
+  fire("click", { altKey: true, detail: 1 });
+  expect(openFolderToSide).toHaveBeenCalledExactlyOnceWith("docs");
+  // A double-click with the key held doesn't also open it in the current tab.
+  fire("dblclick", { ctrlKey: true, detail: 2 });
+  expect(navigateToFolder).not.toHaveBeenCalled();
+  expect(expanded()).toBe(false);
+});
+
+it("says in the folder's menu which click does the same", async () => {
+  await act(async () => void host.querySelector("button")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })));
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent);
+  expect(items.slice(0, 3)).toEqual(["Open folderDouble-click", "Open in new tabCtrl+Click", "Open to the sideAlt+Click"]);
+});

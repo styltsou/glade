@@ -53,7 +53,7 @@ Developers, technical writers and people who keep markdown in folders (repos, Ob
 - Per-note read/edit mode, find and replace, table of contents.
 
 ### Navigation
-- File tree with drag-and-drop, pinned notes, tags (from frontmatter), full-text search, command palette (`Cmd/Ctrl+P`).
+- File tree with drag-and-drop, pinned notes and folders, tags (from frontmatter), full-text search, command palette (`Cmd/Ctrl+P`).
 - Standard relative markdown links (`[API](../reference/api.md)`), inserted with `@`. Links outside the open folder are marked and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it. Backlinks panel.
 - Links to a section (`#heading`, `note.md#heading`, `[[Note#Heading]]`) scroll to it.
 - Collapsing breadcrumbs with a hover card for hidden segments.

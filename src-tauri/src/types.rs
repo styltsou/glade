@@ -96,6 +96,8 @@ pub struct NoteCard {
     pub excerpt: String,
     /// Whether the note is pinned
     pub pinned: bool,
+    /// A folder: only among what is pinned
+    pub is_dir: bool,
 }
 
 /// Persistent sound mixer state for one sound.

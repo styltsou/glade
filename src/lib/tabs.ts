@@ -121,6 +121,22 @@ export function focusedPath(state: TabsState): string | null {
 	return activeTab(state).path;
 }
 
+/** The note, PDF or folder a tab shows, by path. The root's overview, the graph and a new tab show none. */
+function itemOf(tab: Tab): string | null {
+	return tab.path ?? (!tab.graph && typeof tab.folder === "string" ? tab.folder : null);
+}
+
+/** What the focused pane shows. */
+export function focusedItem(state: TabsState): string | null {
+	return itemOf(activeTab(state));
+}
+
+/** Which pane shows a note, PDF or folder: the focused one, or the other one in a split. */
+export function shownIn(state: TabsState, path: string): "focused" | "other" | null {
+	if (focusedItem(state) === path) return "focused";
+	return state.groups.some((group) => itemOf(activeTabOf(group)) === path) ? "other" : null;
+}
+
 function mapGroup(state: TabsState, index: number, fn: (g: Group) => Group): TabsState {
 	return { ...state, groups: state.groups.map((g, i) => (i === index ? fn(g) : g)) };
 }

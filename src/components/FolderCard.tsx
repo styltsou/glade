@@ -1,6 +1,9 @@
 import {
   FolderOpen,
   Pencil as PencilIcon,
+  Pin as PinIcon,
+  PanelTop as NewTabIcon,
+  PinOff as PinOffIcon,
   Trash2 as TrashIcon,
   Columns2 as ColumnsIcon,
   FolderSearch as FolderSearchIcon,
@@ -12,12 +15,14 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { CardTip } from "@/components/ui/tooltip";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { isPdfPath } from "@/lib/paths";
+import { formatClick } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import type { VaultEntry } from "@/types";
 
@@ -31,11 +36,15 @@ export function FolderCard({ folder }: FolderCardProps) {
   const openFolderInNewTab = useStore((state) => state.openFolderInNewTab);
   const openFolderToSide = useStore((state) => state.openFolderToSide);
   const openDelete = useStore((state) => state.openDelete);
+  const pinNote = useStore((state) => state.pinNote);
+  const unpinNote = useStore((state) => state.unpinNote);
+  const pinned = useStore((state) => state.pinnedNotePaths.includes(folder.path));
 
   const handleClick = useCallback((e: MouseEvent | KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey) openFolderInNewTab(folder.path);
+    else if (e.altKey) openFolderToSide(folder.path);
     else setCurrentFolder(folder.path);
-  }, [folder.path, setCurrentFolder, openFolderInNewTab]);
+  }, [folder.path, setCurrentFolder, openFolderInNewTab, openFolderToSide]);
 
   const rich = useStore((state) => state.iconStyle === "rich");
 
@@ -96,14 +105,32 @@ export function FolderCard({ folder }: FolderCardProps) {
       </ContextMenuTrigger>
 
       <ContextMenuContent className="min-w-48">
-        <ContextMenuItem onClick={handleClick}>
+        <ContextMenuItem onClick={() => setCurrentFolder(folder.path)}>
           <FolderOpen className="mr-2 h-4 w-4" />
           Open folder
+        </ContextMenuItem>
+        <ContextMenuItem onClick={() => openFolderInNewTab(folder.path)}>
+          <NewTabIcon className="mr-2 h-4 w-4" />
+          Open in new tab
+          <ContextMenuShortcut>{formatClick("mod")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem onClick={() => openFolderToSide(folder.path)}>
           <ColumnsIcon className="mr-2 h-4 w-4" />
           Open to the side
+          <ContextMenuShortcut>{formatClick("alt")}</ContextMenuShortcut>
         </ContextMenuItem>
+        <ContextMenuSeparator />
+        {pinned ? (
+          <ContextMenuItem onClick={() => unpinNote(folder.path)}>
+            <PinOffIcon className="mr-2 h-4 w-4" />
+            Unpin folder
+          </ContextMenuItem>
+        ) : (
+          <ContextMenuItem onClick={() => pinNote(folder.path)}>
+            <PinIcon className="mr-2 h-4 w-4" />
+            Pin folder
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem
           onClick={() => openRename(folder.path, true)}
