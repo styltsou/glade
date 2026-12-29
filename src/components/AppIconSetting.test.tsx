@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppIconSetting } from "./AppIconSetting";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -9,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 let host: HTMLDivElement;
 let root: Root;
 const icon = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
-const show = () => act(async () => root.render(<AppIconSetting />));
+const show = () => act(async () => root.render(<TooltipProvider><AppIconSetting /></TooltipProvider>));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,10 +27,10 @@ it("shows the saved icon and changes it", async () => {
   invoke.mockImplementation(async (command: string, args?: { icon: string }) =>
     ({ icon: command === "set_app_icon" ? args!.icon : "light", support: "launcher" }));
   await show();
-  expect(icon("Light").dataset.state).toBe("on");
+  expect(icon("Light").getAttribute("aria-checked")).toBe("true");
   await act(async () => icon("Dark").click());
   expect(invoke).toHaveBeenCalledWith("set_app_icon", { icon: "dark" });
-  expect(icon("Dark").dataset.state).toBe("on");
+  expect(icon("Dark").getAttribute("aria-checked")).toBe("true");
 });
 
 it("goes back and says so when the change fails", async () => {
@@ -39,7 +40,7 @@ it("goes back and says so when the change fails", async () => {
   });
   await show();
   await act(async () => icon("Dark").click());
-  expect(icon("Light").dataset.state).toBe("on");
+  expect(icon("Light").getAttribute("aria-checked")).toBe("true");
   expect(host.querySelector('[role="alert"]')).not.toBeNull();
 });
 

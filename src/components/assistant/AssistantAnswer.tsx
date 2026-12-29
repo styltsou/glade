@@ -58,7 +58,7 @@ function EditLine({ edit }: { edit: AppliedEdit }) {
     ? <span className="font-medium">{label}</span>
     : lookup(path).exists
     ? <button type="button" className="assistant-edit-note" onClick={() => void useStore.getState().openNote(path)}>{label}</button>
-    : <span className="assistant-ref-missing" title="This note is no longer in the folder">{label}</span>;
+    : <Tip label="This note is no longer in the folder"><span className="assistant-ref-missing">{label}</span></Tip>;
   if (edit.status === "declined") {
     return <li className="assistant-edit" data-status="declined"><Ban className="assistant-edit-icon" aria-hidden /><span>Not allowed: {edit.title}</span></li>;
   }

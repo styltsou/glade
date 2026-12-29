@@ -8,7 +8,8 @@ import { classifyLinks, resolveTypedHref } from "@/lib/openLink";
 import { paneNotePath } from "./extensions/PaneNote";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { HoverTip, Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { linkTitle } from "./extensions/LinkBehavior";
 
 type ActiveLink = { anchor: HTMLAnchorElement; href: string };
 
@@ -185,8 +186,12 @@ export function LinkInteractionPopover({ editor }: { editor: Editor }) {
     setEditing(null);
   };
 
+  const title = hovered && linkTitle(hovered.anchor);
+
   return (
     <>
+      {/* Below, clear of the card. `NoteLinkPreview` says it for a broken link. */}
+      {title && !hovered.anchor.querySelector(".link-missing") && <HoverTip label={title} at={hovered.anchor.getBoundingClientRect()} />}
       {hovered && (
         <Popover open onOpenChange={(o) => !o && closeHover()} modal={false}>
           <PopoverAnchor virtualRef={{ current: hovered.anchor }} />

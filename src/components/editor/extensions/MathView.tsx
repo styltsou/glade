@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Tip } from "@/components/ui/tooltip";
 import { blockTex, cleanInlineTex } from "@/lib/math";
 import { loadMath, mathReady, renderMath } from "@/lib/renderMath";
 import { EDIT_MATH_EVENT, type EditMathDetail } from "./Math";
@@ -76,9 +77,11 @@ export function MathView({ node, editor, getPos, selected, updateAttributes, del
 						{rendered?.html != null ? (
 							<Tag dangerouslySetInnerHTML={{ __html: rendered.html }} />
 						) : (
-							<Tag className={rendered?.error ? "math-source math-error" : "math-source"} title={rendered?.error ?? undefined}>
-								{tex.trim() || "Empty formula"}
-							</Tag>
+							<Tip label={rendered?.error}>
+								<Tag className={rendered?.error ? "math-source math-error" : "math-source"}>
+									{tex.trim() || "Empty formula"}
+								</Tag>
+							</Tip>
 						)}
 					</Tag>
 				</PopoverAnchor>

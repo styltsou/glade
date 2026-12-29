@@ -97,7 +97,9 @@ export async function renderMermaid(source: string): Promise<{ svg: string }> {
 
   const m = await loadMermaid()
   const id = `mermaid-render-${++renderCounter}`
-  const { svg } = await m.render(id, source)
+  const rendered = await m.render(id, source)
+  // A diagram's `accTitle` names it for a screen reader, which `<desc>` does without a native tooltip.
+  const svg = rendered.svg.replace(/<(\/?)title\b/g, "<$1desc")
 
   // Cache the result
   svgCache.set(source, svg)

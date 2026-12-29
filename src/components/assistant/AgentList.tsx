@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { AGENTS_CHANGED, describeAgent, describeProgress, getAgents, type AgentId, type AgentInfo, type AuthChoice, type InstallProgress } from "@/lib/assistantAgents";
 import { cn } from "@/lib/utils";
 
@@ -165,7 +166,7 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                     <Button variant="outline" size="sm" onClick={() => void signIn(agent.id)}>Sign in</Button>
                   ) : (
                     <>
-                      {agent.update && <Button variant="ghost" size="sm" title={`Update to v${agent.update}`} onClick={() => void install(agent.id)}>Update</Button>}
+                      {agent.update && <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => void install(agent.id)}>Update</Button></Tip>}
                       <span className="assistant-agent-state" data-tone={tone}>{state}</span>
                     </>
                   )}
@@ -175,7 +176,7 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                 <div className="assistant-agent-methods">
                   <span className="assistant-agent-detail">Sign in with</span>
                   {step.methods.map((method) => (
-                    <Button key={method.id} variant="outline" size="sm" title={method.description ?? undefined} onClick={() => void signIn(agent.id, method)}>{method.name}</Button>
+                    <Tip key={method.id} label={method.description}><Button variant="outline" size="sm" onClick={() => void signIn(agent.id, method)}>{method.name}</Button></Tip>
                   ))}
                   <Button variant="ghost" size="sm" onClick={() => setFor(setSignIns, agent.id, undefined)}>Cancel</Button>
                 </div>

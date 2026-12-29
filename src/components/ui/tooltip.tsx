@@ -1,4 +1,5 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
@@ -94,6 +95,25 @@ function Tip({
   )
 }
 
+/** A tooltip already open at a place on screen, for what React doesn't render, such as a note's text. */
+function HoverTip({ label, at, side = "bottom", sideOffset, className }: {
+  label: React.ReactNode
+  at: DOMRect
+  side?: React.ComponentProps<typeof TooltipPrimitive.Content>["side"]
+  sideOffset?: number
+  className?: string
+}) {
+  return createPortal(
+    <Tooltip open>
+      <TooltipTrigger asChild>
+        <span aria-hidden className="pointer-events-none fixed" style={{ left: at.left, top: at.top, width: at.width, height: at.height }} />
+      </TooltipTrigger>
+      <TooltipContent side={side} sideOffset={sideOffset} className={className}>{label}</TooltipContent>
+    </Tooltip>,
+    document.body,
+  )
+}
+
 /** Whether a text is cut off, on its line or after its last one. `data-truncate` marks the text inside a larger trigger. */
 function isCutOff(element: HTMLElement): boolean {
   const text = element.querySelector<HTMLElement>("[data-truncate]") ?? element
@@ -167,4 +187,4 @@ function CardTip({ name, children }: { name: string; children: React.ReactElemen
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Tip, TruncatedTip, CardTip }
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Tip, HoverTip, TruncatedTip, CardTip }

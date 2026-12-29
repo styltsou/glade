@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ToggleGroup } from "radix-ui";
 import { Row } from "@/components/SettingsParts";
+import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import lightIcon from "../../assets/icon/white/128.png";
 import darkIcon from "../../assets/icon/black/128.png";
@@ -62,19 +63,18 @@ export function AppIconSetting() {
         className="flex gap-2"
       >
         {ICONS.map((o) => (
-          <ToggleGroup.Item
-            key={o.id}
+          <Tip key={o.id} label={o.label}><ToggleGroup.Item
             value={o.id}
             aria-label={o.label}
-            title={o.label}
             className={cn(
               "size-11 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               "disabled:pointer-events-none disabled:opacity-50",
-              "data-[state=on]:ring-2 data-[state=on]:ring-primary",
+              // Not `data-state`, which the tooltip takes for its own.
+              "aria-checked:ring-2 aria-checked:ring-primary",
             )}
           >
             <img src={o.image} alt="" draggable={false} className="size-full" />
-          </ToggleGroup.Item>
+          </ToggleGroup.Item></Tip>
         ))}
       </ToggleGroup.Root>
     </Row>

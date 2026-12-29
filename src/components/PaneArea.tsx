@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef } from "react";
 import { useStore } from "@/store";
 import { isPdfPath } from "@/lib/paths";
 import { activeTabOf } from "@/lib/tabs";
+import { ContentTip } from "@/components/ContentTip";
 import { HomeView } from "@/components/HomeView";
 import { EditorSkeleton } from "@/components/editor/EditorSkeleton";
 import { PdfLoading } from "@/components/PdfLoading";
@@ -130,6 +131,7 @@ export function PaneArea() {
           </div>
         </div>
       ); })}
+      <ContentTip />
     </div>
   );
 }

@@ -2,20 +2,26 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { Columns2, ExternalLink } from "lucide-react";
+import { isOpenableWebHref } from "@/lib/links";
 import { classifyLinks } from "@/lib/openLink";
 import { useStore } from "@/store";
 import { openEditorsFor } from "@/lib/fileChanges";
 import { isMac } from "@/lib/keybindings";
 import { splitNoteTitle } from "@/lib/noteTitle";
-import { Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { HoverTip, Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { linkTitle } from "@/components/editor/extensions/LinkBehavior";
 import { NoteExcerpt } from "@/components/NoteExcerpt";
 import type { NoteData } from "@/types";
 
-type Preview = { path: string; note: NoteData; x: number; y: number };
+/** `title` is the one written in the link, and `at` where the link is. */
+type Link = { title: string | null; at: DOMRect };
+type Preview = Link & { path: string; note: NoteData; x: number; y: number };
 
-/** Preview local note links without changing the focused note or tab. */
+/** Preview local note links without changing the focused note or tab. One to nothing says so. */
 export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTMLElement>; from: string; paneIndex: number }) {
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** The hovered link, when there is nothing at the end of it. */
+  const [missing, setMissing] = useState<Link | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
   const openTimer = useRef<ReturnType<typeof setTimeout>>();
   const revision = useRef(0);
@@ -23,21 +29,25 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
   useEffect(() => {
     const host = pane.current;
     setPreview(null);
+    setMissing(null);
     if (!host) return;
-    const close = () => { clearTimeout(openTimer.current); revision.current++; closeTimer.current = setTimeout(() => setPreview(null), 180); };
+    const close = () => { setMissing(null); clearTimeout(openTimer.current); revision.current++; closeTimer.current = setTimeout(() => setPreview(null), 180); };
     const enter = (event: MouseEvent) => {
       const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>(".tiptap a[href]");
       if (!anchor || !host.contains(anchor) || anchor.contains(event.relatedTarget as Node | null)) return;
       clearTimeout(closeTimer.current);
       clearTimeout(openTimer.current);
       setPreview(null);
+      setMissing(null);
       const href = anchor.getAttribute("href");
       if (!href) return;
       const current = ++revision.current;
       openTimer.current = setTimeout(async () => {
         try {
           const [info] = await classifyLinks(from, [href]);
-          if (current !== revision.current || !anchor.isConnected || (info.kind !== "inside" && info.kind !== "outside")) return;
+          if (current !== revision.current || !anchor.isConnected) return;
+          if (info.kind === "missing" && !info.url && !isOpenableWebHref(href)) return setMissing({ title: linkTitle(anchor), at: anchor.getBoundingClientRect() });
+          if (info.kind !== "inside" && info.kind !== "outside") return;
           const path = info.kind === "inside" ? info.rel : info.abs;
           if (!path) return;
           const note = useStore.getState().noteCache[path] ?? await invoke<NoteData>("read_note", { path });
@@ -46,7 +56,7 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
           const width = 320;
           const live = openEditorsFor(path).find((editor) => editor.unsaved());
           const displayed = live ? { ...note, preview: "", body: live.content() } : note;
-          setPreview({ path, note: displayed, x: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), y: rect.bottom + 8 });
+          setPreview({ path, note: displayed, title: linkTitle(anchor), at: rect, x: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), y: rect.bottom + 8 });
         } catch { /* Unreadable links don't have a preview. */ }
       }, 350);
     };
@@ -54,7 +64,7 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
       const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>(".tiptap a[href]");
       if (anchor && !anchor.contains(event.relatedTarget as Node | null)) close();
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { revision.current++; clearTimeout(openTimer.current); setPreview(null); } };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { revision.current++; clearTimeout(openTimer.current); setPreview(null); setMissing(null); } };
     window.addEventListener("keydown", escape);
     host.addEventListener("mouseover", enter);
     host.addEventListener("mouseout", leave);
@@ -67,6 +77,8 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
     };
   }, [pane, from]);
 
+  // Below, as above is where a link's own card goes.
+  if (missing) return <HoverTip label={missing.title ? `${missing.title} (not found)` : "Not found"} at={missing.at} />;
   if (!preview) return null;
   const body = splitNoteTitle(preview.note.body).body;
   const open = (mode: "tab" | "side") => {
@@ -75,8 +87,9 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
     store.focusGroup(paneIndex);
     void store.openNote(preview.path, mode);
   };
-  return createPortal(
-    <div role="dialog" aria-label={`Preview ${preview.note.title}`} onMouseEnter={() => clearTimeout(closeTimer.current)} onMouseLeave={() => { closeTimer.current = setTimeout(() => setPreview(null), 180); }}
+  return <>
+    {preview.title && <HoverTip label={preview.title} at={preview.at} side="top" />}
+    {createPortal(<div role="dialog" aria-label={`Preview ${preview.note.title}`} onMouseEnter={() => clearTimeout(closeTimer.current)} onMouseLeave={() => { closeTimer.current = setTimeout(() => setPreview(null), 180); }}
       className="fixed z-[100] w-80 max-w-[calc(100vw-16px)] rounded-xl border border-border bg-popover px-4 pt-4 text-popover-foreground shadow-xl"
       style={{ left: preview.x, top: Math.min(preview.y, Math.max(8, window.innerHeight - 220)) }}>
       <div className="flex items-start gap-2">
@@ -94,6 +107,6 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
         {body.trim() ? <NoteExcerpt text={body.slice(0, 12000)} className="text-[13px]" /> : <p className="text-[13px]">This note is empty.</p>}
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-b from-transparent to-popover" />
       </div>
-    </div>, document.body,
-  );
+    </div>, document.body)}
+  </>;
 }

@@ -40,7 +40,7 @@ markdown.renderer.rules.link_open = (tokens, index, _options, env) => {
   }
   if (url) {
     env.links.push('<span class="assistant-external-icon" aria-hidden="true">↗</span></a>');
-    return `<a class="assistant-external-link" href="${markdown.utils.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Open in browser">`;
+    return `<a class="assistant-external-link" href="${markdown.utils.escapeHtml(url)}" target="_blank" rel="noopener noreferrer">`;
   }
   env.links.push("</span>");
   return '<span class="underline decoration-muted-foreground/40">';

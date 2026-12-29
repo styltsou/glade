@@ -230,6 +230,9 @@ export const LocalImage = Image.extend({
             state.doc.descendants((node, pos) => {
               if (node.type.name === "image") {
                 const src = node.attrs.src as string | null;
+                const title = node.attrs.title as string | null;
+                // An empty `title` is no native tooltip. The file and what is copied keep the real one.
+                if (title) found.push(Decoration.node(pos, pos + node.nodeSize, { title: "", "data-title": title, "aria-description": title }));
                 if (src && (!/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("file:"))) {
                   const display = displayImageSrc(src, paneNotePath(editor));
                   if (display) found.push(Decoration.node(pos, pos + node.nodeSize, { src: display }));

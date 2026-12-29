@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { DOMSerializer } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { classifyLinks, openLink, type LinkInfo } from "@/lib/openLink";
@@ -16,9 +17,13 @@ const CLASS_BY_KIND: Partial<Record<LinkInfo["kind"], string>> = {
   file: "link-file",
 };
 
+/** The title written in a link, or in a picture that is one. */
+export const linkTitle = (anchor: Element) =>
+  anchor.getAttribute("data-title") || anchor.querySelector("img[data-title]")?.getAttribute("data-title") || null;
+
 /**
  * Link presentation and navigation: marks links to files outside the open
- * folder (↗, full path on hover), web links (icon), broken links, and reveal-only file links, and
+ * folder (↗), web links (icon), broken links, and reveal-only file links, and
  * routes clicks (read mode, or Ctrl/Cmd+click while editing).
  */
 export const LinkBehavior = Extension.create({
@@ -36,6 +41,19 @@ export const LinkBehavior = Extension.create({
           apply: (tr, value) => (tr.getMeta(pluginKey) ? value + 1 : value),
         },
         props: {
+          // Only what is shown: copied and saved, a link keeps its `title`, which here would be a native tooltip.
+          markViews: {
+            link(mark, _view, inline) {
+              const spec = DOMSerializer.renderSpec(document, mark.type.spec.toDOM!(mark, inline));
+              const dom = spec.dom as HTMLElement;
+              dom.removeAttribute("title");
+              if (mark.attrs.title) {
+                dom.setAttribute("data-title", mark.attrs.title);
+                dom.setAttribute("aria-description", mark.attrs.title);
+              }
+              return { dom, contentDOM: spec.contentDOM };
+            },
+          },
           decorations(state) {
             const from = paneNotePath(editor);
             const decorations: Decoration[] = [];
@@ -52,12 +70,7 @@ export const LinkBehavior = Extension.create({
               }
               const cls = hit && CLASS_BY_KIND[hit.info.kind];
               if (!hit || !cls) return;
-              decorations.push(
-                Decoration.inline(pos, pos + node.nodeSize, {
-                  class: cls,
-                  title: hit.info.kind === "missing" ? "Not found" : (hit.info.abs ?? undefined),
-                }),
-              );
+              decorations.push(Decoration.inline(pos, pos + node.nodeSize, { class: cls }));
             });
             return DecorationSet.create(state.doc, decorations);
           },

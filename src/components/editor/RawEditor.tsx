@@ -5,6 +5,7 @@ import { EditorView, Decoration, DecorationSet } from "@codemirror/view";
 import { StateField, StateEffect, RangeSetBuilder } from "@codemirror/state";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { withoutNativeTips } from "@/lib/codemirrorTips";
 import { findInText, type FindOptions, type FindRange } from "@/lib/find";
 
 interface RawEditorProps {
@@ -176,6 +177,7 @@ export const RawEditor = forwardRef<RawEditorHandle, RawEditorProps>(function Ra
     syntaxHighlighting(rawHighlightStyle),
     baseTheme,
     rawSearchHighlightField,
+    withoutNativeTips,
     EditorView.editable.of(!readOnly),
   ], [readOnly]);
 

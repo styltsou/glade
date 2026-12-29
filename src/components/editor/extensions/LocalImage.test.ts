@@ -33,3 +33,12 @@ it("reloads local image bytes after an image changed while preserving the docume
   expect(restoreImageSrc(images[0].getAttribute("src"))).toBe("/notes/picture.png");
   expect(restoreImageSrc("https://example.com/image.png?glade_version=1")).toBe("https://example.com/image.png?glade_version=1");
 });
+
+it("shows no native tooltip for a title, and keeps it in what is saved", () => {
+  editor.commands.setContent('<p><img src="picture.png" title="The old town"></p>');
+  const image = editor.view.dom.querySelector("img")!;
+  expect(image.title).toBe("");
+  expect(image.dataset.title).toBe("The old town");
+  expect(editor.getHTML()).toContain('title="The old town"');
+  expect(editor.getHTML()).not.toContain("data-title");
+});

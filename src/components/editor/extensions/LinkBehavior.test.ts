@@ -76,3 +76,19 @@ it("routes a wiki link through the same file navigation", () => {
   expect(event.defaultPrevented).toBe(true);
   expect(openLink).toHaveBeenCalledWith("[[My note]]", false, expect.any(String), "active");
 });
+
+it("shows no native tooltip for a title, and keeps it in what is saved and copied", () => {
+  vi.mocked(classifyLinks).mockResolvedValue(info("inside"));
+  editor.commands.setContent('<p><a href="target.md" title="Read this">Target</a></p>');
+  const anchor = editor.view.dom.querySelector("a")!;
+  expect(anchor.hasAttribute("title")).toBe(false);
+  expect(anchor.dataset.title).toBe("Read this");
+  expect(editor.getHTML()).toContain('title="Read this"');
+  expect(editor.getHTML()).not.toContain("data-title");
+  editor.commands.selectAll();
+  const copied = editor.view.serializeForClipboard(editor.state.selection.content()).dom;
+  expect(copied.querySelector("a")!.getAttribute("title")).toBe("Read this");
+  // Typing in the link reads it back from what is shown.
+  editor.commands.insertContentAt(3, "x");
+  expect(editor.getHTML()).toContain('title="Read this"');
+});

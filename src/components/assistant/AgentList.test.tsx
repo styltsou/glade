@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { AgentList } from "./AgentList";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 
@@ -15,7 +16,7 @@ it("offers Antigravity terminal sign-in when keyring status is unknown", async (
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<AgentList selected="antigravity" />));
+    await act(async () => root.render(<TooltipProvider><AgentList selected="antigravity" /></TooltipProvider>));
     expect(host.textContent).toContain("Sign-in status unknown");
     const signIn = [...host.querySelectorAll("button")].find((button) => button.textContent === "Sign in");
     expect(signIn).toBeDefined();

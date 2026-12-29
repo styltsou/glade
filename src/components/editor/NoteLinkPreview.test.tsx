@@ -34,3 +34,22 @@ it("previews a relative note and opens it beside the source pane", async () => {
   expect(openNote).toHaveBeenCalledWith("folder/target.md", "side");
   act(() => root.unmount());
 });
+
+it("says so when a link leads to nothing, until the pointer leaves it", async () => {
+  vi.useFakeTimers();
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div"); document.body.append(host);
+  const pane = document.createElement("div"); document.body.append(pane);
+  pane.innerHTML = '<div class="tiptap"><a href="gone.md">Gone</a></div>';
+  const ref = createRef<HTMLElement>(); Object.defineProperty(ref, "current", { value: pane });
+  vi.mocked(classifyLinks).mockResolvedValue([{ href: "gone.md", kind: "missing", rel: null, abs: "/notes/gone.md" }]);
+  const root = createRoot(host);
+  act(() => root.render(<TooltipProvider><NoteLinkPreview pane={ref} from="source.md" paneIndex={0} /></TooltipProvider>));
+  const link = pane.querySelector("a")!;
+  act(() => link.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toContain("Not found");
+  act(() => link.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+  expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+  act(() => root.unmount());
+});

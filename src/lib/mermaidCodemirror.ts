@@ -2,6 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { countColumn } from "@codemirror/state";
 import { HighlightStyle, StreamLanguage, foldGutter, foldService, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { withoutNativeTips } from "@/lib/codemirrorTips";
 
 const DIAGRAM =
   /^(?:graph|flowchart|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram|C4\w+|sankey-beta|xychart-beta|block-beta|packet-beta|architecture-beta|kanban)\b/;
@@ -171,13 +172,12 @@ const foldMarkers = foldGutter({
     const el = document.createElement("span");
     el.className = "cm-fold-marker";
     if (!open) el.dataset.folded = "";
-    el.title = open ? "Fold" : "Unfold";
     el.innerHTML = CHEVRON;
     return el;
   },
 });
 
-export const mermaidEditorExtensions = [mermaidLanguage, indentFold, foldMarkers, syntaxHighlighting(highlight), theme, EditorView.lineWrapping];
+export const mermaidEditorExtensions = [withoutNativeTips, mermaidLanguage, indentFold, foldMarkers, syntaxHighlighting(highlight), theme, EditorView.lineWrapping];
 
 /**
  * The block's own code view, in the note: the same highlighting, sized like a
@@ -189,4 +189,4 @@ const inlineTheme = EditorView.theme({
   "&.cm-editor .cm-line": { padding: "0 1rem" },
 });
 
-export const mermaidInlineExtensions = [mermaidLanguage, syntaxHighlighting(highlight), theme, inlineTheme, EditorView.lineWrapping];
+export const mermaidInlineExtensions = [withoutNativeTips, mermaidLanguage, syntaxHighlighting(highlight), theme, inlineTheme, EditorView.lineWrapping];
