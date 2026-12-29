@@ -31,7 +31,7 @@
 
 - [ ] Add an alternate layout setting with the sidebar on the right and chat on the left.
 - [x] Add a command palette for common actions.
-- [ ] Make keyboard shortcuts searchable in the keybinds modal.
+- [x] Make keyboard shortcuts searchable in the keybinds modal. *(2026-12-30)*
 - [ ] Add quick filters for notes with unchecked tasks.
 - [ ] Add a copy-link action for individual headings.
 - [ ] Preserve the cursor position and scroll position when switching notes.

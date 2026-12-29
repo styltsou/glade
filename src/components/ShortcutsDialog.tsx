@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Search as SearchIcon, X as XIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { KbdGroup } from "@/components/ui/kbd";
 import { FIND_SHORTCUTS, KEYBINDINGS, formatShortcut, isMac, shortcutKeys, type GlobalCommand, type Shortcut, type TabDigit } from "@/lib/keybindings";
@@ -93,6 +94,27 @@ function bindingsOf(command: ListedCommand): Shortcut[] {
   });
 }
 
+/** Words behind the platform's symbols, so searching "option" or "enter" finds them too. */
+const KEY_ALIASES: Record<string, string> = {
+  "⌘": "cmd command meta ctrl control",
+  "⌥": "option alt",
+  "⇧": "shift",
+  "←": "left arrow",
+  "→": "right arrow",
+  "↑": "up arrow",
+  "↓": "down arrow",
+  "↵": "enter return",
+};
+
+function matches(label: string, keyGroups: string[][], query: string): boolean {
+  if (!query) return true;
+  const keys = keyGroups.map((group) => {
+    const words = group.map((key) => `${key} ${KEY_ALIASES[key] ?? ""}`).join(" ");
+    return `${group.join("+")} ${group.join(" ")} ${words}`;
+  }).join(" ");
+  return `${label} ${keys}`.toLowerCase().includes(query);
+}
+
 export function ShortcutsDialog() {
   const open = useSyncExternalStore(
     (cb) => {
@@ -101,38 +123,89 @@ export function ShortcutsDialog() {
     },
     () => isOpen,
   );
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Each opening starts with the full list.
+  useEffect(() => { if (!open) setQuery(""); }, [open]);
+
+  const needle = query.trim().toLowerCase();
+  const groups = GROUPS.map((group) => ({
+    heading: group.heading,
+    rows: group.rows.flatMap((row) => {
+      const label = typeof row === "string" ? LABELS[row] : row.label;
+      const shortcuts = typeof row === "string" ? bindingsOf(row) : row.shortcuts;
+      const fixedKeys = typeof row === "string" ? undefined : row.keys;
+      const keyGroups = fixedKeys ?? shortcuts.map(shortcutKeys);
+      return matches(label, keyGroups, needle) ? [{ label, keyGroups }] : [];
+    }),
+  })).filter((group) => group.rows.length > 0);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[min(40rem,85vh)] w-[min(34rem,calc(100%-2rem))] max-w-none gap-0 overflow-hidden p-0">
-        <div className="border-b border-border/50 px-5 py-4">
+      <DialogContent
+        className="flex max-h-[min(40rem,85vh)] w-[min(34rem,calc(100%-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0"
+        onOpenAutoFocus={(event) => {
+          // Start typing straight away instead of on the close button.
+          event.preventDefault();
+          inputRef.current?.focus();
+        }}
+        onEscapeKeyDown={(event) => {
+          // Escape clears a search first, then closes the dialog.
+          if (query) {
+            event.preventDefault();
+            setQuery("");
+            inputRef.current?.focus();
+          }
+        }}
+      >
+        <div className="shrink-0 border-b border-border/50 px-5 py-4">
           <DialogTitle className="text-[15px] font-medium">Keyboard shortcuts</DialogTitle>
           <DialogDescription className="sr-only">Every shortcut in Glade, grouped by what it does.</DialogDescription>
+          <div className="relative mt-3">
+            <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search by name or keys"
+              aria-label="Search shortcuts"
+              spellCheck={false}
+              autoComplete="off"
+              className="h-8 w-full rounded-md border border-border/70 bg-muted/40 pr-8 pl-8 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => { setQuery(""); inputRef.current?.focus(); }}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-5 pb-4 [&::-webkit-scrollbar]:hidden" style={{ maxHeight: "calc(min(40rem, 85vh) - 3.5rem)" }}>
-          {GROUPS.map((group) => (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 [&::-webkit-scrollbar]:hidden">
+          {groups.length === 0 ? (
+            <p className="py-10 text-center text-[14px] text-muted-foreground">No shortcuts found.</p>
+          ) : groups.map((group) => (
             <section key={group.heading} aria-label={group.heading}>
               <h3 className="pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{group.heading}</h3>
               <ul>
-                {group.rows.map((row) => {
-                  const label = typeof row === "string" ? LABELS[row] : row.label;
-                  const shortcuts = typeof row === "string" ? bindingsOf(row) : row.shortcuts;
-                  const fixedKeys = typeof row === "string" ? undefined : row.keys;
-                  const keyGroups = fixedKeys ?? shortcuts.map(shortcutKeys);
-                  return (
-                    <li key={label} className="flex min-h-9 items-center gap-4 py-1 text-[14px]">
-                      <span className="min-w-0 flex-1 truncate">{label}</span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        {keyGroups.map((keys, i) => (
-                            <span key={i} className="inline-flex items-center gap-2">
-                              {i > 0 ? <span className="text-xs text-muted-foreground/70">or</span> : null}
-                              <KbdGroup keys={keys} />
-                            </span>
-                          ))}
-                      </span>
-                    </li>
-                  );
-                })}
+                {group.rows.map(({ label, keyGroups }) => (
+                  <li key={label} className="flex min-h-9 items-center gap-4 py-1 text-[14px]">
+                    <span className="min-w-0 flex-1 truncate">{label}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {keyGroups.map((keys, i) => (
+                        <span key={i} className="inline-flex items-center gap-2">
+                          {i > 0 ? <span className="text-xs text-muted-foreground/70">or</span> : null}
+                          <KbdGroup keys={keys} />
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                ))}
               </ul>
             </section>
           ))}
