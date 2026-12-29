@@ -12,7 +12,7 @@ import {
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tip } from "@/components/ui/tooltip";
+import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE } from "@/lib/utils";
 
 /** The folder's tags, most used first. Picking some narrows the file tree to notes that have all of them. */
@@ -94,7 +94,7 @@ export function TagsSection() {
                       )}
                     >
                       {/* Lowercase tags have few ascenders, so the line box looks low: lift the text a pixel. */}
-                      <span className="min-w-0 flex-1 -translate-y-px truncate">{tag.name}</span>
+                      <TruncatedTip label={tag.name} side="right"><span className="min-w-0 flex-1 -translate-y-px truncate">{tag.name}</span></TruncatedTip>
                       {/* Centred in the chevron's column above (14px, like the chevron), so the numbers line up under it. */}
                       <span className="flex w-3.5 shrink-0 -translate-y-px justify-center text-xs tabular-nums text-muted-foreground/75">{tag.count}</span>
                     </button>

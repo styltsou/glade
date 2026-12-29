@@ -6,7 +6,7 @@ import {
   FolderSearch as FolderSearchIcon,
   ClipboardCopy as ClipboardCopyIcon,
 } from "lucide-react";
-import { useCallback } from "react";
+import { Fragment, useCallback, type KeyboardEvent, type MouseEvent } from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -14,9 +14,10 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { formatShortDate } from "@/lib/dates";
+import { CardTip } from "@/components/ui/tooltip";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
+import { isPdfPath } from "@/lib/paths";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import type { VaultEntry } from "@/types";
 
@@ -27,70 +28,71 @@ interface FolderCardProps {
 export function FolderCard({ folder }: FolderCardProps) {
   const setCurrentFolder = useStore((state) => state.setCurrentFolder);
   const openRename = useStore((state) => state.openRename);
+  const openFolderInNewTab = useStore((state) => state.openFolderInNewTab);
   const openFolderToSide = useStore((state) => state.openFolderToSide);
   const openDelete = useStore((state) => state.openDelete);
 
-  const handleClick = useCallback(() => {
-    setCurrentFolder(folder.path);
-  }, [folder.path, setCurrentFolder]);
+  const handleClick = useCallback((e: MouseEvent | KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey) openFolderInNewTab(folder.path);
+    else setCurrentFolder(folder.path);
+  }, [folder.path, setCurrentFolder, openFolderInNewTab]);
 
-  const dateLabel = folder.modified ? formatShortDate(folder.modified) : "";
-  const noteCount = folder.children?.filter((c) => !c.is_dir).length || 0;
-  const folderCount = folder.children?.filter((c) => c.is_dir).length || 0;
+  const rich = useStore((state) => state.iconStyle === "rich");
+
+  const children = folder.children ?? [];
+  const folderCount = children.filter((c) => c.is_dir).length;
+  const pdfCount = children.filter((c) => !c.is_dir && isPdfPath(c.path)).length;
+  const noteCount = children.length - folderCount - pdfCount;
+  const counts = [[noteCount, "note"], [pdfCount, "PDF"], [folderCount, "folder"]] as const;
+  const shown = counts.filter(([count]) => count > 0);
 
   return (
     <ContextMenu>
       <ContextMenuTrigger className="group/menu block h-full">
-        <div
-          onClick={handleClick}
-          tabIndex={0}
-          role="button"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleClick();
-            }
-          }}
-          className="
-            group relative flex flex-col gap-1.5 text-left w-full h-full
-            rounded-lg p-3 cursor-pointer
-            bg-card border border-border/70 shadow-xs
-            transition-[border-color,background-color] duration-100
-            hover:border-foreground/15 hover:bg-accent/20
-            group-data-[state=open]/menu:border-foreground/15 group-data-[state=open]/menu:bg-accent/30
-            active:bg-accent/30
-            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50
-          "
-        >
-          {/* Icon + Title */}
-          <div className="flex items-center gap-2">
-            <KindIcon kind="folder" className="size-4 text-primary/70 shrink-0" />
-            <span className="text-sm font-semibold text-foreground leading-tight line-clamp-1">
-              {folder.name}
-            </span>
-          </div>
-
-          {/* Footer: Detailed info + date */}
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground/80 tabular-nums">
-            <div className="flex items-center gap-1.5">
-              {noteCount > 0 && (
-                <span>
-                  {noteCount} note{noteCount !== 1 ? "s" : ""}
-                </span>
-              )}
-              {noteCount > 0 && folderCount > 0 && (
-                <span className="opacity-40">•</span>
-              )}
-              {folderCount > 0 && (
-                <span>
-                  {folderCount} folder{folderCount !== 1 ? "s" : ""}
-                </span>
-              )}
-              {noteCount === 0 && folderCount === 0 && <span>Empty</span>}
+        <CardTip name={folder.name}>
+          <div
+            data-folder-card
+            onClick={handleClick}
+            tabIndex={0}
+            role="button"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleClick(e);
+              }
+            }}
+            className="
+              group relative flex flex-col gap-1.5 text-left w-full h-full
+              rounded-lg p-3 cursor-pointer
+              bg-card border border-border/70 shadow-xs
+              transition-[border-color,background-color] duration-100
+              hover:border-foreground/15 hover:bg-accent/20
+              group-data-[state=open]/menu:border-foreground/15 group-data-[state=open]/menu:bg-accent/30
+              active:bg-accent/30
+              focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50
+            "
+          >
+            {rich && <KindIcon kind="folder" large className="-ml-0.5 size-14" />}
+            {/* Icon + Title */}
+            <div className="flex items-center gap-2">
+              {!rich && <KindIcon kind="folder" className="size-4 text-primary/70 shrink-0" />}
+              <span data-truncate className="text-base font-semibold text-foreground leading-tight line-clamp-1 [overflow-wrap:anywhere]">
+                {folder.name}
+              </span>
             </div>
-            {dateLabel && <span className="shrink-0">{dateLabel}</span>}
+
+            {/* What it holds */}
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground/80 tabular-nums">
+              {shown.map(([count, kind], i) => (
+                <Fragment key={kind}>
+                  {i > 0 && <span aria-hidden className="h-3 w-px bg-border" />}
+                  <span>{count} {kind}{count !== 1 ? "s" : ""}</span>
+                </Fragment>
+              ))}
+              {shown.length === 0 && <span>Empty</span>}
+            </div>
           </div>
-        </div>
+        </CardTip>
       </ContextMenuTrigger>
 
       <ContextMenuContent className="min-w-48">

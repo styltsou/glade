@@ -8,37 +8,33 @@ import { NoteCard } from "@/components/NoteCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useStore } from "@/store";
-import { baseName } from "@/lib/paths";
+import { baseName, isPdfPath } from "@/lib/paths";
 import type { VaultEntry } from "@/types";
 
 function NoteCardSkeleton() {
   return (
     <div className="flex flex-col gap-2 p-4 rounded-lg border border-border bg-card/50">
       <Skeleton className="h-4 w-3/4 mb-1 bg-foreground/10" />
+      <div className="flex gap-1 mb-1">
+        <Skeleton className="h-3 w-10 bg-foreground/10" />
+        <Skeleton className="h-3 w-10 bg-foreground/10" />
+      </div>
       <Skeleton className="h-3 w-full bg-foreground/10" />
       <Skeleton className="h-3 w-5/6 bg-foreground/10" />
-      <div className="flex justify-between mt-auto pt-3">
-        <div className="flex gap-1">
-          <Skeleton className="h-3 w-10 bg-foreground/10" />
-          <Skeleton className="h-3 w-10 bg-foreground/10" />
-        </div>
-        <Skeleton className="h-3 w-12 bg-foreground/10" />
-      </div>
     </div>
   );
 }
 
 function FolderCardSkeleton() {
+  const rich = useStore((state) => state.iconStyle === "rich");
   return (
     <div className="flex flex-col gap-1.5 text-left w-full rounded-lg p-3 bg-card border border-border">
+      {rich && <Skeleton className="mb-1 h-13 w-14 rounded-md bg-foreground/10" />}
       <div className="flex items-center gap-2 mb-0.5">
-        <Skeleton className="h-4 w-4 shrink-0 rounded-[3px] bg-foreground/10" />
+        {!rich && <Skeleton className="h-4 w-4 shrink-0 rounded-[3px] bg-foreground/10" />}
         <Skeleton className="h-3 w-1/2 bg-foreground/10" />
       </div>
-      <div className="flex items-center justify-between mt-1">
-        <Skeleton className="h-2 w-16 bg-foreground/10" />
-        <Skeleton className="h-2 w-12 bg-foreground/10" />
-      </div>
+      <Skeleton className="h-2 w-16 mt-1 bg-foreground/10" />
     </div>
   );
 }
@@ -60,8 +56,11 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
     loadAll();
   }, [loadAll, currentFolder]);
 
-  const notes = folderNotes ?? [];
-  const hasNotes = notes.length > 0;
+  // Pinned first, then by title.
+  const cards = [...(folderNotes ?? [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.title.localeCompare(b.title));
+  const notes = cards.filter((card) => !isPdfPath(card.path));
+  const pdfs = cards.filter((card) => isPdfPath(card.path));
+  const hasCards = cards.length > 0;
   const currentEntry = currentFolder
     ? findEntryByPath(entries, currentFolder)
     : null;
@@ -70,9 +69,9 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
     : entries.filter((e) => e.is_dir)
   ).sort((a, b) => a.name.localeCompare(b.name));
 
-  const expectedNoteCount = currentFolder
-    ? currentEntry?.children.filter((e) => !e.is_dir).length || 0
-    : entries.filter((e) => !e.is_dir).length; // Depending on how home notes are fetched, this might just be 0 if home only shows pinned, but we'll assume folder notes if any exist. Just for skeletons.
+  // Files the tree already knows about, for the skeletons and the empty state.
+  const knownFiles = (currentFolder ? currentEntry?.children ?? [] : entries).filter((e) => !e.is_dir);
+  const expectedNoteCount = knownFiles.filter((e) => !isPdfPath(e.path)).length;
 
 
   // Skeletons only while the folder is first read, or while notes the tree
@@ -80,9 +79,9 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
   // would flash a "Notes" section that then vanishes.
   const shouldShowFolderSkeletons = isVaultLoading && subFolders.length === 0;
   const shouldShowNoteSkeletons =
-    (isVaultLoading && !hasNotes) ||
+    (isVaultLoading && !hasCards) ||
     (!folderNotes && expectedNoteCount > 0);
-  const isEmpty = isVaultLoaded && !isVaultLoading && subFolders.length === 0 && expectedNoteCount === 0 && !hasNotes;
+  const isEmpty = isVaultLoaded && !isVaultLoading && subFolders.length === 0 && knownFiles.length === 0 && !hasCards;
 
   return (
     <div className="flex flex-col flex-1 h-full w-full bg-background overflow-hidden relative">
@@ -164,15 +163,23 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
           )}
 
           {/* Notes section */}
-          {(shouldShowNoteSkeletons || hasNotes) && (
+          {(shouldShowNoteSkeletons || notes.length > 0) && (
             <section>
               <SectionHeader label="Notes" />
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
                 {shouldShowNoteSkeletons
                   ? [...Array(Math.min(6, !isVaultLoading ? expectedNoteCount : 6))].map((_, i) => <NoteCardSkeleton key={i} />)
-                  : [...notes]
-                      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.title.localeCompare(b.title))
-                      .map((card) => <NoteCard key={card.path} card={card} />)}
+                  : notes.map((card) => <NoteCard key={card.path} card={card} />)}
+              </div>
+            </section>
+          )}
+
+          {/* PDFs section */}
+          {pdfs.length > 0 && (
+            <section>
+              <SectionHeader label="PDFs" />
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
+                {pdfs.map((card) => <NoteCard key={card.path} card={card} />)}
               </div>
             </section>
           )}
@@ -223,7 +230,7 @@ function EmptyFolder({ onNewNote, onNewFolder }: { onNewNote: () => void; onNewF
 
 function SectionHeader({ label }: { label: string }) {
   return (
-    <h2 className="text-xs font-medium text-muted-foreground mb-4">
+    <h2 className="text-[13px] font-medium text-muted-foreground mb-4">
       {label}
     </h2>
   );

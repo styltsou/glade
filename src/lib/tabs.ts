@@ -339,6 +339,13 @@ export function openInNewTab(state: TabsState, path: string | null): TabsState {
 	return mapGroup(state, state.focused, (g) => insertTabAfterActive(g, makeTab(path)));
 }
 
+/** Open a folder overview in a new tab, or focus it where it is already open. */
+export function openFolderInNewTab(state: TabsState, folder: string | null): TabsState {
+	const open = findFolder(state, folder);
+	if (open) return reveal(state, open.group, open.tabId);
+	return mapGroup(state, state.focused, (g) => insertTabAfterActive(g, makeTab(null, folder)));
+}
+
 /** A blank "new tab" page in the focused pane. */
 export function newTab(state: TabsState): TabsState {
 	return openInNewTab(state, null);

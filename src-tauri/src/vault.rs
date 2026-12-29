@@ -6,7 +6,7 @@ use chrono::Utc;
 
 use crate::error::AppError;
 use crate::frontmatter;
-use crate::types::{NoteCard, NoteMeta, TagCount, VaultEntry, PREVIEW_LENGTH};
+use crate::types::{NoteCard, NoteMeta, TagCount, VaultEntry, EXCERPT_LENGTH, PREVIEW_LENGTH};
 use crate::workspace_state;
 
 static VAULT_TREE_CACHE: RwLock<Option<(PathBuf, Vec<VaultEntry>)>> = RwLock::new(None);
@@ -294,6 +294,16 @@ pub fn make_preview(body: &str) -> String {
     }
 }
 
+/// The start of a note body as markdown, for its card. Ends with a whole line, so
+/// that no link or emphasis is cut in half, unless that line is very long.
+pub fn make_excerpt(body: &str) -> String {
+    let body = body.trim();
+    let at = |chars: usize| body.char_indices().nth(chars).map_or(body.len(), |(i, _)| i);
+    let (limit, most) = (at(EXCERPT_LENGTH), at(EXCERPT_LENGTH * 4));
+    let end = body[limit..most].find('\n').map_or(most, |i| limit + i);
+    body[..end].trim_end().to_string()
+}
+
 /// Walk all markdown files under `root`, calling a callback for each.
 /// Callback receives: (full_path, relative_path, note_meta, body)
 /// Callback returns: Some(T) to include in results, None to skip
@@ -360,6 +370,14 @@ pub fn note_card(root: &Path, relative: &str, pinned: bool) -> Option<NoteCard> 
         tags: meta.tags,
         modified,
         preview: if pdf { "PDF document".into() } else { make_preview(&body) },
+        excerpt: if pdf {
+            String::new()
+        } else if is_board(&content) {
+            // Whole: the card counts what each column holds.
+            body.trim().to_string()
+        } else {
+            make_excerpt(&body)
+        },
         pinned,
     })
 }
@@ -407,12 +425,35 @@ mod tests {
         let card = note_card(root, &pdf.path, true).unwrap();
         assert_eq!(card.title, "Report.PDF");
         assert_eq!(card.preview, "PDF document");
+        assert_eq!(card.excerpt, "");
     }
 
     #[test]
     fn preview_renders_markdown_to_plain_text() {
         let body = "# Title\n\n> **Working document** · 19 November 2026 · [link](http://x)\n\n- one\n- `two`\n\n```\ncode\n```\n";
         assert_eq!(make_preview(body), "Working document · 19 November 2026 · link one two");
+    }
+
+    #[test]
+    fn a_board_card_gets_every_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = format!("## Todo\n\n{}\n## Done\n\n- [x] last", "- [ ] a card\n".repeat(1000));
+        fs::write(dir.path().join("board.md"), format!("---\nkanban-plugin: board\n---\n\n{body}\n")).unwrap();
+        fs::write(dir.path().join("note.md"), &body).unwrap();
+        assert_eq!(note_card(dir.path(), "board.md", false).unwrap().excerpt, body);
+        assert!(note_card(dir.path(), "note.md", false).unwrap().excerpt.len() < body.len());
+    }
+
+    #[test]
+    fn excerpt_keeps_markdown_and_cuts_between_lines() {
+        assert_eq!(make_excerpt("\n# Title\n\n- [ ] **one**\n"), "# Title\n\n- [ ] **one**");
+        let line = "**é** ".repeat(30);
+        let excerpt = make_excerpt(&vec![line.trim(); 20].join("\n"));
+        assert!(excerpt.lines().count() < 20);
+        assert!(excerpt.lines().all(|l| l == line.trim()));
+        // A long paragraph after the title still shows.
+        assert!(make_excerpt(&format!("# Title\n\n{}\n\nEnd", "word ".repeat(400))).ends_with("word"));
+        assert_eq!(make_excerpt(&"é".repeat(EXCERPT_LENGTH * 5)).chars().count(), EXCERPT_LENGTH * 4);
     }
 
     #[test]

@@ -63,14 +63,27 @@ pub async fn read_note(window: tauri::Window, path: String) -> Result<NoteData, 
     Ok(note_data(path, &full_path, &content))
 }
 
-/// Read PDF bytes without parsing or changing the document.
+/// Read PDF bytes without parsing or changing the document. A file over
+/// `max_bytes` is refused without being read.
 #[tauri::command]
-pub async fn read_pdf(window: tauri::Window, path: String) -> Result<tauri::ipc::Response, AppError> {
+pub async fn read_pdf(window: tauri::Window, path: String, max_bytes: Option<u64>) -> Result<tauri::ipc::Response, AppError> {
     let root = crate::workspace::root_for(&window)?;
-    let bytes = tauri::async_runtime::spawn_blocking(move || read_pdf_at(&root, &path))
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(max) = max_bytes {
+            check_size(&root.join(&path), max)?;
+        }
+        read_pdf_at(&root, &path)
+    })
         .await
         .map_err(|error| AppError::Internal(error.to_string()))??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn check_size(full: &Path, max: u64) -> Result<(), AppError> {
+    if fs::metadata(full)?.len() > max {
+        return Err(AppError::InvalidPath(format!("Larger than {} bytes: {}", max, full.display())));
+    }
+    Ok(())
 }
 
 pub(super) fn read_pdf_at(root: &Path, path: &str) -> Result<Vec<u8>, AppError> {
@@ -571,6 +584,9 @@ mod create_tests {
         fs::write(dir.path().join("Report.PDF"), bytes).unwrap();
         assert_eq!(read_pdf_at(dir.path(), "Report.PDF").unwrap(), bytes);
         assert!(read_pdf_at(dir.path(), "Report.md").is_err());
+        let full = dir.path().join("Report.PDF");
+        assert!(check_size(&full, bytes.len() as u64).is_ok());
+        assert!(check_size(&full, bytes.len() as u64 - 1).is_err());
         assert!(crate::workspace::resolve_markdown(dir.path(), "Report.PDF").is_err());
         assert_eq!(rename_file_at(dir.path(), "Report.PDF", "Renamed").unwrap(), "Renamed.PDF");
         assert_eq!(fs::read(dir.path().join("Renamed.PDF")).unwrap(), bytes);

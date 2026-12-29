@@ -73,3 +73,37 @@ export async function drawPageAreas(bytes: Uint8Array, areas: PageArea[]): Promi
     void Promise.resolve(document.close()).catch(() => {});
   }
 }
+
+/** How a first page is drawn: this many pixels wide, and this much of its width in height. */
+const COVER_WIDTH = 640;
+const COVER_SHAPE = 0.75;
+
+/** A raw picture as a JPEG. For a scanned page it is quicker to make than the engine's PNG, and smaller. */
+async function toJpeg(raw: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(raw);
+  const canvas = Object.assign(window.document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error("No picture"))), "image/jpeg", 0.85));
+}
+
+/** A picture of the top of a PDF's first page, as wide as the page. */
+export async function drawFirstPage(bytes: Uint8Array): Promise<Blob> {
+  const document = await pdfEngine().open({ kind: "bytes", id: `first-page#${++opens}`, bytes });
+  try {
+    const page = (await document.pages.list()).pages[0];
+    const { size, rotation } = page;
+    const [width, height] = rotation % 180 !== 0 ? [size.height, size.width] : [size.width, size.height];
+    const area = { left: 0, right: width, top: height, bottom: height - width * COVER_SHAPE };
+    const image = await document.page(page.ref).render.image({
+      target: { kind: "rect", rect: pageRect(area, size, rotation) },
+      viewport: { kind: "scale", scale: COVER_WIDTH / width },
+      rotation,
+      includeAnnotations: false,
+      format: "bmp",
+    });
+    return await toJpeg(await image.blob());
+  } finally {
+    void Promise.resolve(document.close()).catch(() => {});
+  }
+}

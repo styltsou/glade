@@ -8,7 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import React, { cloneElement, useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { HoverCard } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { baseName, dirName, isPdfPath, pathSegments, splitExtension } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
 import { usePanePath } from "@/components/editor/PaneContext";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TruncatedTip } from "@/components/ui/tooltip";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { ChevronDown, ClipboardCopy, Copy, Ellipsis, FilePen, FolderGit2, FolderOpen, FolderSearch, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -43,30 +43,6 @@ const DOUBLE_CLICK_MS = 400;
 const DOUBLE_CLICK_SLOP = 6;
 /** A path segment that only shows where the file lives: nothing to press. */
 const PATH_CRUMB = "flex h-7 max-w-[160px] items-center px-2 text-muted-foreground";
-
-/** What the pointer or focus is on is measured before the tooltip may open, so it shows only for text that is cut off. */
-function measureTruncation(element: HTMLElement): boolean {
-  const text = element.querySelector<HTMLElement>("[data-truncate]") ?? element;
-  return text.scrollWidth > text.clientWidth + 1;
-}
-
-/**
- * A tooltip with the full name, for text that is cut off. Where all of it shows,
- * there is nothing more to say, so none opens (`always`: the text is not shown at all).
- */
-function TruncatedTip({ label, always, children }: { label: ReactNode; always?: boolean; children: ReactElement }) {
-  const worth = useRef(!!always);
-  const [open, setOpen] = useState(false);
-  const measure = (e: { currentTarget: HTMLElement }) => {
-    worth.current = !!always || measureTruncation(e.currentTarget);
-  };
-  return (
-    <Tooltip open={open} onOpenChange={(next) => setOpen(next && worth.current)}>
-      <TooltipTrigger asChild>{cloneElement(children, { onPointerEnter: measure, onFocus: measure })}</TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 interface NameEdit {
   /** The file being renamed, which may no longer be the one the trail shows. */

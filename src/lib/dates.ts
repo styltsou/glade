@@ -15,18 +15,6 @@ export function formatNoteDate(iso: string): string {
   );
 }
 
-export function formatShortDate(iso: string): string {
-  const date = new Date(iso);
-  const now = new Date();
-  const diffDays = Math.floor(
-    (now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24)
-  );
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 6) return `${diffDays}d ago`;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
 export function formatRelativeDate(iso: string): string {
   const date = new Date(iso);
   const now = new Date();

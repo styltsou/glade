@@ -9,6 +9,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { TruncatedTip } from "@/components/ui/tooltip";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
 import { isPdfPath } from "@/lib/paths";
@@ -54,10 +55,12 @@ function Row({ entry, group, selected, onOpen, onHover }: RowProps) {
           <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
             <KindIcon kind={isFolder ? "folder" : isPdfPath(entry.path) ? "pdf" : "note"} className="size-3.5" richClassName="size-4.5" />
           </span>
-          <span className="truncate text-sm font-medium">{entry.name}</span>
-          <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">
-            {entry.exists ? shortenPath(entry.path, home) : "Missing — " + shortenPath(entry.path, home)}
-          </span>
+          <TruncatedTip label={entry.name} align="start"><span className="truncate text-sm font-medium">{entry.name}</span></TruncatedTip>
+          <TruncatedTip label={shortenPath(entry.path, home)} align="end">
+            <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">
+              {entry.exists ? shortenPath(entry.path, home) : "Missing — " + shortenPath(entry.path, home)}
+            </span>
+          </TruncatedTip>
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent>

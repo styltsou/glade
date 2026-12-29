@@ -332,6 +332,17 @@ describe("drag and drop", () => {
 	});
 });
 
+describe("folders in a new tab", () => {
+	it("opens a folder overview beside the active tab, or focuses it where open", () => {
+		let s = T.openFolderInNewTab(T.rootTabs(), "docs");
+		expect(s.groups[0].tabs.map((t) => t.folder)).toEqual([null, "docs"]);
+		expect(T.activeTab(s).folder).toBe("docs");
+		s = T.openFolderInNewTab(T.activateTab(s, 0, s.groups[0].tabs[0].id), "docs");
+		expect(s.groups[0].tabs).toHaveLength(2);
+		expect(T.activeTab(s).folder).toBe("docs");
+	});
+});
+
 describe("folders to the side", () => {
 	it("opens a folder overview in the other pane, or focuses it where open", () => {
 		let s = T.openFolderToTheSide(T.initialTabs("a.md"), "docs");

@@ -94,4 +94,77 @@ function Tip({
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Tip }
+/** Whether a text is cut off, on its line or after its last one. `data-truncate` marks the text inside a larger trigger. */
+function isCutOff(element: HTMLElement): boolean {
+  const text = element.querySelector<HTMLElement>("[data-truncate]") ?? element
+  // A hidden line is taller than the few pixels letters may reach past a tight line height.
+  return text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 8
+}
+
+/**
+ * A tooltip with the full text, for text that is cut off. Where all of it shows,
+ * there is nothing more to say, so none opens (`always`: the text is not shown at all).
+ * Measured as the pointer or focus arrives, before the tooltip may open.
+ */
+function TruncatedTip({
+  label,
+  always,
+  delay,
+  side = "bottom",
+  align,
+  className,
+  children,
+}: Omit<React.ComponentProps<typeof Tip>, "children"> & {
+  always?: boolean
+  /** Milliseconds before it opens, when not the usual wait. */
+  delay?: number
+  children: React.ReactElement
+}) {
+  const worth = React.useRef(!!always)
+  const measure = (e: React.SyntheticEvent<HTMLElement>) => {
+    worth.current = !!always || isCutOff(e.currentTarget)
+  }
+  // Radix leaves a prevented event alone. Refusing only as it opens would be too late: it would
+  // count as a tooltip shown, and the next one anywhere would skip its wait.
+  const unlessWorth = (e: React.SyntheticEvent<HTMLElement>) => {
+    if (!worth.current) e.preventDefault()
+  }
+  const { onPointerMove } = children.props as { onPointerMove?: React.PointerEventHandler<HTMLElement> }
+  return (
+    <Tooltip delayDuration={delay}>
+      <TooltipTrigger asChild>
+        {React.cloneElement(children, {
+          onPointerEnter: measure,
+          onPointerMove: (e: React.PointerEvent<HTMLElement>) => { onPointerMove?.(e); unlessWorth(e) },
+          onFocus: (e: React.FocusEvent<HTMLElement>) => { measure(e); unlessWorth(e) },
+        })}
+      </TooltipTrigger>
+      <TooltipContent side={side} align={align} className={className}>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** A card is a large target the pointer often just rests on, so its tooltip waits longer than a button's. */
+const CARD_DELAY = 700
+
+/**
+ * The full name of a card whose name (its first `data-truncate` text) is cut off,
+ * from anywhere on the card. A cut-off text in it with a tooltip of its own, such as
+ * a tag, shows that one instead.
+ */
+function CardTip({ name, children }: { name: string; children: React.ReactElement }) {
+  const yieldToInner = (e: React.PointerEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement
+    const inner = target.closest<HTMLElement>('[data-slot="tooltip-trigger"], [data-slot="popover-trigger"]')
+    const own = inner && inner !== e.currentTarget && (inner.dataset.slot === "popover-trigger" || isCutOff(inner))
+    // Radix leaves a prevented move alone. A popover opened from the card reports its moves here too.
+    if (own || !e.currentTarget.contains(target)) e.preventDefault()
+  }
+  return (
+    <TruncatedTip label={name} align="start" delay={CARD_DELAY}>
+      {React.cloneElement(children, { onPointerMove: yieldToInner })}
+    </TruncatedTip>
+  )
+}
+
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Tip, TruncatedTip, CardTip }

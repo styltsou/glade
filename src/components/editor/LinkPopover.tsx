@@ -8,7 +8,7 @@ import { classifyLinks, resolveTypedHref } from "@/lib/openLink";
 import { paneNotePath } from "./extensions/PaneNote";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { Tip } from "@/components/ui/tooltip";
+import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 
 type ActiveLink = { anchor: HTMLAnchorElement; href: string };
 
@@ -199,9 +199,11 @@ export function LinkInteractionPopover({ editor }: { editor: Editor }) {
             onPointerLeave={scheduleClose}
           >
             <div ref={cardRef} className="flex items-center gap-2">
-              <span className="block max-w-56 min-w-0 flex-1 truncate px-1.5 py-1 text-xs leading-5" title={readableHref(hovered.href)}>
-                {readableHref(hovered.href)}
-              </span>
+              <TruncatedTip label={readableHref(hovered.href)} side="top">
+                <span className="block max-w-56 min-w-0 flex-1 truncate px-1.5 py-1 text-xs leading-5">
+                  {readableHref(hovered.href)}
+                </span>
+              </TruncatedTip>
               <div className="flex items-center">
                 <Tip label={copied ? "Copied" : "Copy link"} side="top">
                   <Button type="button" variant="ghost" size="icon-xs" aria-label="Copy link" onClick={copyLink}>

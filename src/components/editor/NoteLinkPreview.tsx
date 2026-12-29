@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { Columns2, ExternalLink } from "lucide-react";
@@ -7,22 +7,11 @@ import { useStore } from "@/store";
 import { openEditorsFor } from "@/lib/fileChanges";
 import { isMac } from "@/lib/keybindings";
 import { splitNoteTitle } from "@/lib/noteTitle";
-import { Tip } from "@/components/ui/tooltip";
-import MarkdownIt from "markdown-it";
+import { Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { NoteExcerpt } from "@/components/NoteExcerpt";
 import type { NoteData } from "@/types";
 
 type Preview = { path: string; note: NoteData; x: number; y: number };
-
-// Preview content is inert: no raw HTML, network images, or navigable links.
-const markdown = new MarkdownIt({ html: false, linkify: false, breaks: true });
-markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
-markdown.renderer.rules.link_open = () => '<span class="underline decoration-muted-foreground/40">';
-markdown.renderer.rules.link_close = () => "</span>";
-
-function PreviewMarkdown({ text }: { text: string }) {
-  const html = useMemo(() => markdown.render(text.slice(0, 12000)), [text]);
-  return <div className="note-link-preview-markdown" dangerouslySetInnerHTML={{ __html: html }} />;
-}
 
 /** Preview local note links without changing the focused note or tab. */
 export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTMLElement>; from: string; paneIndex: number }) {
@@ -91,7 +80,7 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
       className="fixed z-[100] w-80 max-w-[calc(100vw-16px)] rounded-xl border border-border bg-popover px-4 pt-4 text-popover-foreground shadow-xl"
       style={{ left: preview.x, top: Math.min(preview.y, Math.max(8, window.innerHeight - 220)) }}>
       <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{preview.note.title}</p><p className="mt-0.5 truncate text-xs text-muted-foreground">{preview.path}</p></div>
+        <div className="min-w-0 flex-1"><TruncatedTip label={preview.note.title} side="top" align="start" className="z-[110]"><p className="truncate text-sm font-semibold">{preview.note.title}</p></TruncatedTip><TruncatedTip label={preview.path} align="start" className="z-[110]"><p className="mt-0.5 truncate text-xs text-muted-foreground">{preview.path}</p></TruncatedTip></div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Tip label={`Open in tab (${isMac() ? "⌘-click" : "Ctrl-click"})`} side="top" className="z-[110]">
             <button type="button" aria-label="Open in tab" onClick={() => open("tab")} className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"><ExternalLink className="size-4" /></button>
@@ -102,7 +91,7 @@ export function NoteLinkPreview({ pane, from, paneIndex }: { pane: RefObject<HTM
         </div>
       </div>
       <div className="relative mt-3 max-h-28 overflow-hidden text-muted-foreground">
-        {body.trim() ? <PreviewMarkdown text={body} /> : <p className="text-[13px]">This note is empty.</p>}
+        {body.trim() ? <NoteExcerpt text={body.slice(0, 12000)} className="text-[13px]" /> : <p className="text-[13px]">This note is empty.</p>}
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-b from-transparent to-popover" />
       </div>
     </div>, document.body,

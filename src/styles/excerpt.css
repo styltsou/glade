@@ -1,0 +1,57 @@
+/* Compact, inert Markdown: the start of a note on its card and in the linked-note preview. */
+.note-excerpt { line-height: 1.55; overflow-wrap: anywhere; }
+.note-excerpt > * + * { margin-top: 0.5em; }
+.note-excerpt :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 600; color: hsl(var(--foreground)); }
+.note-excerpt :is(ul, ol) { padding-left: 1.4em; }
+.note-excerpt ul { list-style: disc; }
+.note-excerpt ol { list-style: decimal; }
+.note-excerpt blockquote { padding-left: 0.65em; border-left: 2px solid hsl(var(--border)); }
+.note-excerpt :is(pre, code) { font-family: var(--font-mono); font-size: 0.9em; }
+.note-excerpt pre { white-space: pre-wrap; }
+.note-excerpt pre code { font-size: 1em; }
+.note-excerpt :not(pre) > code { border-radius: 3px; background: hsl(var(--muted)); padding: 1px 3px; }
+.note-excerpt .excerpt-link { text-decoration: underline; text-decoration-color: hsl(var(--muted-foreground) / 40%); text-underline-offset: 2px; }
+.note-excerpt hr { border-color: hsl(var(--border)); }
+.note-excerpt img { display: block; max-width: 100%; max-height: 5rem; border-radius: 4px; }
+/* The editor's table, smaller: one line a row, and columns past the edge are cut off. */
+.note-excerpt .excerpt-table { overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: 6px; }
+.note-excerpt table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.note-excerpt :is(th, td) { max-width: 11rem; padding: 0.2rem 0.5rem; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.note-excerpt :is(th, td) br { display: none; }
+.note-excerpt :is(th, td) + :is(th, td) { border-left: 1px solid hsl(var(--border)); }
+.note-excerpt td { border-top: 1px solid hsl(var(--border)); }
+.note-excerpt th { font-weight: 600; color: hsl(var(--foreground)); }
+.note-excerpt .katex-display { margin: 0; }
+
+.note-excerpt li.task { list-style: none; margin-left: -1.4em; }
+.note-excerpt li.done { text-decoration: line-through; opacity: 0.7; }
+.note-excerpt .task-box {
+  display: inline-block;
+  position: relative;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.45em;
+  vertical-align: -0.2em;
+  border: 1px solid hsl(var(--muted-foreground) / 50%);
+  border-radius: 3px;
+}
+.note-excerpt .task-box[data-checked] { border-color: hsl(var(--primary)); background: hsl(var(--primary)); }
+.note-excerpt .task-box[data-checked]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: hsl(var(--primary-foreground));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* On a card, a text with more to it fades out at the bottom edge. */
+.note-card-excerpt[data-clipped] {
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 2.5rem);
+  mask-image: linear-gradient(to top, transparent, #000 2.5rem);
+}
+
+/* A name kept to one line fades out at the end when it is longer. */
+.card-name[data-clipped] {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 2.5rem);
+  mask-image: linear-gradient(to left, transparent, #000 2.5rem);
+}

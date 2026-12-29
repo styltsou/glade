@@ -4,6 +4,8 @@ pub const MAX_RECENTS: usize = 6;
 /// Cap for the recent folders / recent files lists shown on Home.
 pub const MAX_RECENT_ITEMS: usize = 30;
 pub const PREVIEW_LENGTH: usize = 120;
+/// Markdown sent with a note's card, in characters: more than the card has room for.
+pub const EXCERPT_LENGTH: usize = 1200;
 
 /// A vault directory under ~/.glade/vaults/
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +92,8 @@ pub struct NoteCard {
     pub modified: Option<String>,
     /// Short preview of the body
     pub preview: String,
+    /// The start of the body, as markdown: all of it for a board, none for a PDF
+    pub excerpt: String,
     /// Whether the note is pinned
     pub pinned: bool,
 }

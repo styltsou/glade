@@ -11,7 +11,7 @@ import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/tooltip";
+import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import type { NoteData } from "@/types";
@@ -292,7 +292,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     <aside ref={panelRef} data-assistant className="assistant-panel sidebar-motion absolute right-0 top-0 bottom-0 flex min-h-0 flex-col bg-sidebar text-sidebar-foreground" style={{ width: `var(--assistant-live-width, ${width}px)` }} aria-label="AI assistant">
       <header className="flex h-10 shrink-0 items-center gap-2 pl-4 pr-2">
         {/* One header names what the panel shows: the open chat, or the list of chats. */}
-        <h2 className="assistant-panel-title" title={chatsOpen ? undefined : heading}>{chatsOpen ? "Chats" : heading}</h2>
+        <TruncatedTip label={heading} align="start"><h2 className="assistant-panel-title">{chatsOpen ? "Chats" : heading}</h2></TruncatedTip>
         <div className="ml-auto flex items-center gap-0.5">
           <ChatsButton open={chatsOpen} onToggle={() => setChatsOpen((o) => !o)} />
           <Tip label="New chat"><button type="button" className="assistant-icon" aria-label="New chat" onClick={() => { useAssistant.getState().newChat(scope); setChatsOpen(false); setError(""); }}><Plus className="size-4" /></button></Tip>
@@ -311,10 +311,10 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                 return <span key={i} className="assistant-user-context-item">
                   <KindIcon kind={folder ? "folder" : reference && !reference.external && isPdfPath(reference.path) ? "pdf" : "note"} className="size-3 shrink-0" richClassName="size-3.5" />
                   {gone
-                    ? <span className="assistant-ref-missing truncate" title={`${folder ? "This folder" : "This note"} is no longer in the folder`}>{reference.title || label}</span>
+                    ? <Tip label={`${folder ? "This folder" : "This note"} is no longer in the folder`}><span className="assistant-ref-missing truncate">{reference.title || label}</span></Tip>
                     : reference && !reference.external
-                    ? <button type="button" className="assistant-edit-note truncate" title={reference.path} onClick={() => folder ? useStore.getState().setCurrentFolder(reference.path) : void useStore.getState().openNote(reference.path)}>{label}</button>
-                    : <span className="truncate">{label}</span>}
+                    ? <Tip label={reference.path}><button type="button" className="assistant-edit-note truncate" onClick={() => folder ? useStore.getState().setCurrentFolder(reference.path) : void useStore.getState().openNote(reference.path)}>{label}</button></Tip>
+                    : <TruncatedTip label={label}><span className="truncate">{label}</span></TruncatedTip>}
                 </span>;
               })}</div> : null}
               <p className="whitespace-pre-wrap break-words">{message.text}</p>

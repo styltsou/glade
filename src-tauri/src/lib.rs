@@ -156,6 +156,8 @@ pub fn run() {
             list_vault,
             read_note,
             commands::read_pdf,
+            commands::pdf_cover,
+            commands::save_pdf_cover,
             commands::convert_pdf,
             commands::create_pdf_note,
             write_note,

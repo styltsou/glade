@@ -88,6 +88,8 @@ export interface NoteCard {
   tags: string[];
   modified: string | null;
   preview: string;
+  /** The start of the body, as markdown: all of it for a board, none for a PDF. */
+  excerpt: string;
   pinned: boolean;
 }
 

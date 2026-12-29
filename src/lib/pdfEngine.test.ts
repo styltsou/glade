@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 const engine = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@embedpdf/engine", () => ({ localEngine: () => engine }));
 
-import { drawPageAreas, pageRect } from "@/lib/pdfEngine";
+import { drawFirstPage, drawPageAreas, pageRect } from "@/lib/pdfEngine";
 
 const size = { width: 600, height: 800 };
 
@@ -33,5 +33,23 @@ it("draws what it can, and closes the document", async () => {
   const pictures = await drawPageAreas(new Uint8Array([1]), [{ page: 9, ...area }, { page: 1, ...area }]);
   expect(pictures[0]).toBeNull();
   expect(pictures[1]).toBeInstanceOf(Blob);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("draws the top of a first page as it is shown turned, and closes the document", async () => {
+  const close = vi.fn(async () => {});
+  const image = vi.fn(async (_options: unknown) => ({ blob: async () => new Blob(["png"]) }));
+  engine.open.mockResolvedValue({
+    pages: { list: async () => ({ pages: [{ ref: "p1", size, rotation: 90 }] }) },
+    page: () => ({ render: { image } }),
+    close,
+  });
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done, type) => done(new Blob(["jpeg"], { type })));
+  expect((await drawFirstPage(new Uint8Array([1]))).type).toBe("image/jpeg");
+  vi.unstubAllGlobals();
+  // Shown 800 wide: 600 of it from the top, which is the unturned page's left.
+  expect(image.mock.calls[0][0]).toMatchObject({ target: { rect: { x: 0, y: 0, width: 600, height: 800 } }, viewport: { scale: 0.8 }, rotation: 90 });
   expect(close).toHaveBeenCalledOnce();
 });

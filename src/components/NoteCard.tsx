@@ -1,8 +1,10 @@
 import { isPdfPath } from "@/lib/paths";
-import { useState, useCallback, useLayoutEffect, useRef } from "react";
+import { useState, useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Pin as DrawingPinFilledIcon, PinOff as PinOffIcon, Trash2 as TrashIcon, Pencil as PencilIcon, Copy as CopyIcon, FilePen as FilePenIcon, Plus as PlusIcon, Columns2 as ColumnsIcon, FolderSearch as FolderSearchIcon, ClipboardCopy as ClipboardCopyIcon } from "lucide-react";
 import { useStore } from "@/store";
-import { FileIcon } from "@/components/FileIcon";
+import { FileIcon, useIsBoard } from "@/components/FileIcon";
+import { PdfCover } from "@/components/PdfCover";
+import { NoteExcerpt } from "@/components/NoteExcerpt";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -16,8 +18,9 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { CardTip, TruncatedTip } from "@/components/ui/tooltip";
 import type { NoteCard as NoteCardType } from "@/types";
-import { formatShortDate } from "@/lib/dates";
+import { parseBoard } from "@/lib/board";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
@@ -33,6 +36,77 @@ const TAG_GAP = 6;
 // Line height of its own: a tighter one clips descenders (the g in "glade") where the label truncates.
 const CARD_TAG = cn(TAG_PILL, "px-2.5 py-0.5 text-xs leading-4");
 
+/** Space under a text that fits, in px: the card's own padding (p-4). */
+const EXCERPT_BOTTOM = 16;
+
+/** What a card shows of its note, down to the card's bottom edge. It fades out there when there is more of it. */
+function CardBody({ children }: { children: ReactNode }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const content = box?.firstElementChild as HTMLElement | null | undefined;
+    if (!box || !content) return;
+    const measure = () => setClipped(content.offsetHeight > box.clientHeight - EXCERPT_BOTTOM + 1);
+    measure();
+    // The text grows when a picture or a formula in it loads.
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={boxRef} data-clipped={clipped || undefined} className="note-card-excerpt -mb-4 min-h-0 flex-1 overflow-hidden pb-4">
+      <div className="text-[13px] text-muted-foreground">{children}</div>
+    </div>
+  );
+}
+
+/** A PDF's name under its picture, on one line. It fades out at the end when there is more of it. */
+function PdfName({ name }: { name: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setClipped(el.scrollWidth > el.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [name]);
+
+  return (
+    <span
+      ref={ref}
+      data-truncate
+      data-clipped={clipped || undefined}
+      className="card-name min-w-0 flex-1 overflow-hidden whitespace-nowrap text-base font-semibold leading-snug text-foreground"
+    >
+      {name}
+    </span>
+  );
+}
+
+/** A board's columns and how many cards each holds; its text when it can't be read as a board. */
+function BoardSummary({ text, path }: { text: string; path: string }) {
+  const parsed = useMemo(() => parseBoard(text), [text]);
+  if (!parsed.ok) return <NoteExcerpt text={text} notePath={path} />;
+  return (
+    <ul className="space-y-0.5 leading-5">
+      {parsed.board.columns.map((column, i) => (
+        <li key={i} className="flex items-baseline justify-between gap-3">
+          <TruncatedTip label={column.name} align="start"><span className="truncate">{column.name}</span></TruncatedTip>
+          <span className="shrink-0 tabular-nums text-foreground">{column.cards.length}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface NoteCardProps {
   card: NoteCardType;
   onOpen?: () => void;
@@ -42,6 +116,9 @@ interface NoteCardProps {
 export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
   const selectNote = useStore((state) => state.selectNote);
   const label = useNoteLabel()(card.path, card.title);
+  // A PDF has no text to show: its card is its first page and its name.
+  const pdf = isPdfPath(card.path);
+  const board = useIsBoard(card.path);
   const duplicateNote = useStore((state) => state.duplicateNote);
   const pinNote = useStore((state) => state.pinNote);
   const unpinNote = useStore((state) => state.unpinNote);
@@ -82,122 +159,123 @@ export function NoteCard({ card, onOpen, showPin = true }: NoteCardProps) {
     return () => observer.disconnect();
   }, [card.tags]);
 
-  const handleClick = useCallback(() => {
+  const handleClick = useCallback((e: MouseEvent | KeyboardEvent) => {
     // Pass partial data for optimistic UI
     // Do not await so navigation feels instant
-    selectNote(card.path, {
+    const partial = {
       path: card.path,
       title: card.title,
       tags: card.tags,
       preview: card.preview,
-    });
+    };
+    if (e.ctrlKey || e.metaKey) void openNote(card.path, "tab", partial);
+    else selectNote(card.path, partial);
     onOpen?.();
-  }, [card, selectNote, onOpen]);
+  }, [card, selectNote, openNote, onOpen]);
 
   const handleMouseEnter = useCallback(() => {
     prefetchNote(card.path);
   }, [card.path, prefetchNote]);
 
-  const dateLabel = card.modified ? formatShortDate(card.modified) : "";
-
   return (
     <ContextMenu>
       <ContextMenuTrigger className="group/menu block h-full">
-        <div
-          onClick={handleClick}
-          onMouseEnter={handleMouseEnter}
-          tabIndex={0}
-          role="button"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleClick();
-            }
-          }}
-          className="
-            group relative flex flex-col gap-2 text-left w-full h-full min-h-36
-            rounded-lg p-4 cursor-pointer
-            bg-card border border-border/70 shadow-xs
-            transition-[border-color,background-color] duration-100
-            hover:border-foreground/15 hover:bg-accent/20
-            group-data-[state=open]/menu:border-foreground/15 group-data-[state=open]/menu:bg-accent/30
-            active:bg-accent/30
-            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50
-          "
-        >
-          {/* Title */}
-          <div className="flex items-start gap-1.5 min-w-0">
-            {showPin && card.pinned && (
-              <DrawingPinFilledIcon className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary rotate-45" />
-            )}
-            <FileIcon path={card.path} plain={false} className="h-3.5 w-3.5 mt-0.5 shrink-0 text-muted-foreground" />
-            <span className="text-sm font-semibold text-foreground leading-snug line-clamp-2 pr-2">
-              {label}
-            </span>
-          </div>
+        <CardTip name={label}>
+          <div
+            onClick={handleClick}
+            onMouseEnter={handleMouseEnter}
+            tabIndex={0}
+            role="button"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleClick(e);
+              }
+            }}
+            className={cn(!pdf && "min-h-28 max-h-46 p-4", `
+              group relative flex flex-col gap-2 text-left w-full h-full
+              rounded-lg cursor-pointer
+              bg-card border border-border/70 shadow-xs
+              transition-[border-color,background-color] duration-100
+              hover:border-foreground/15 hover:bg-accent/20
+              group-data-[state=open]/menu:border-foreground/15 group-data-[state=open]/menu:bg-accent/30
+              active:bg-accent/30
+              focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50
+            `)}
+          >
+            {pdf && <PdfCover path={card.path} modified={card.modified} />}
 
-          {/* Preview */}
-          <div>
-            {card.preview ? (
-              <span className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                {card.preview}
-              </span>
-            ) : (
-              <div className="h-full w-full" />
-            )}
-          </div>
-
-          {/* Footer: tags + date */}
-          <div className="flex items-center justify-between gap-4 mt-auto pt-3">
-            <div ref={containerRef} className="relative flex items-center gap-1.5 overflow-hidden flex-1 min-w-0">
-              {/* A hidden copy of the tags and the "+N" tag: what is measured to see how many fit. */}
-              <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute flex gap-1.5 whitespace-nowrap">
-                {card.tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
-                  <span key={tag} className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
-                    <span className="truncate">{tag}</span>
-                  </span>
-                ))}
-                <span className={CARD_TAG}>+{card.tags.length}</span>
-              </div>
-              {card.tags.slice(0, visibleCount).map((tag) => (
-                <span key={tag} className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
-                  <span className="truncate">{tag}</span>
+            {/* Title */}
+            <div className={cn("flex items-start gap-1 min-w-0 shrink-0", pdf && "px-3 pt-0.5 pb-2.5")}>
+              {showPin && card.pinned && (
+                <DrawingPinFilledIcon className="size-3.5 mt-1 mr-0.5 shrink-0 text-primary rotate-45" />
+              )}
+              {/* Its outline starts where the text below does, as heavy as the title beside it. */}
+              <FileIcon path={card.path} plain={false} className="-ml-px mt-[3px] size-4 shrink-0 text-muted-foreground [stroke-width:2.5]" richClassName="mr-0.5 mt-0.5 size-[18px]" />
+              {pdf ? <PdfName name={label} /> : (
+                <span data-truncate className="text-base font-semibold text-foreground leading-snug line-clamp-2 pr-2 [overflow-wrap:anywhere]">
+                  {label}
                 </span>
-              ))}
-              {card.tags.length > visibleCount && (
-                <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-                  <PopoverTrigger asChild>
-                    <span
-                      onMouseEnter={() => setIsPopoverOpen(true)}
-                      onMouseLeave={() => setIsPopoverOpen(false)}
-                      className={cn(CARD_TAG, "shrink-0 cursor-pointer whitespace-nowrap hover:bg-primary/20 hover:border-primary/30 data-[state=open]:bg-primary/25 data-[state=open]:border-primary/40 transition-colors")}
-                    >
-                      +{card.tags.length - visibleCount}
-                    </span>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    side="top"
-                    align="start"
-                    className="w-auto p-2 flex flex-wrap gap-1.5 max-w-[280px]"
-                    onMouseEnter={() => setIsPopoverOpen(true)}
-                    onMouseLeave={() => setIsPopoverOpen(false)}
-                  >
-                    {card.tags.slice(visibleCount).map((tag) => (
-                      <span key={tag} className={cn(CARD_TAG, "max-w-full")}>
-                        <span className="truncate">{tag}</span>
-                      </span>
-                    ))}
-                  </PopoverContent>
-                </Popover>
               )}
             </div>
-            {dateLabel && (
-              <span className="text-[10px] font-medium text-muted-foreground/40 shrink-0 tabular-nums ml-auto">
-                {dateLabel}
-              </span>
+
+            {card.tags.length > 0 && (
+              <div ref={containerRef} className="relative mb-1 flex items-center gap-1.5 overflow-hidden min-w-0 shrink-0">
+                {/* A hidden copy of the tags and the "+N" tag: what is measured to see how many fit. */}
+                <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute flex gap-1.5 whitespace-nowrap">
+                  {card.tags.slice(0, MAX_VISIBLE_TAGS).map((tag) => (
+                    <span key={tag} className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
+                      <span className="truncate">{tag}</span>
+                    </span>
+                  ))}
+                  <span className={CARD_TAG}>+{card.tags.length}</span>
+                </div>
+                {card.tags.slice(0, visibleCount).map((tag) => (
+                  <TruncatedTip key={tag} label={tag}>
+                    <span className={cn(CARD_TAG, "max-w-[120px] shrink-0")}>
+                      <span data-truncate className="truncate">{tag}</span>
+                    </span>
+                  </TruncatedTip>
+                ))}
+                {card.tags.length > visibleCount && (
+                  <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <span
+                        onMouseEnter={() => setIsPopoverOpen(true)}
+                        onMouseLeave={() => setIsPopoverOpen(false)}
+                        className={cn(CARD_TAG, "shrink-0 cursor-pointer whitespace-nowrap hover:bg-primary/20 hover:border-primary/30 data-[state=open]:bg-primary/25 data-[state=open]:border-primary/40 transition-colors")}
+                      >
+                        +{card.tags.length - visibleCount}
+                      </span>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      side="top"
+                      align="start"
+                      className="w-auto p-2 flex flex-wrap gap-1.5 max-w-[280px]"
+                      onMouseEnter={() => setIsPopoverOpen(true)}
+                      onMouseLeave={() => setIsPopoverOpen(false)}
+                    >
+                      {card.tags.slice(visibleCount).map((tag) => (
+                        <span key={tag} className={cn(CARD_TAG, "max-w-full")}>
+                          <span className="truncate">{tag}</span>
+                        </span>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
+            )}
+
+            {/* Preview */}
+            {card.excerpt ? (
+              <CardBody>
+                {board ? <BoardSummary text={card.excerpt} path={card.path} /> : <NoteExcerpt text={card.excerpt} notePath={card.path} />}
+              </CardBody>
+            ) : (
+              !pdf && card.preview && <span className="text-[13px] text-muted-foreground leading-relaxed line-clamp-2">{card.preview}</span>
             )}
           </div>
-        </div>
+        </CardTip>
       </ContextMenuTrigger>
 
       <ContextMenuContent className="min-w-48">
