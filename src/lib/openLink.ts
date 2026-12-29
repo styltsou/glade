@@ -14,6 +14,8 @@ export interface LinkInfo {
   rel: string | null;
   /** Where a schemeless web link (`www.x.com`) really goes. */
   url?: string;
+  /** Last modified time of an existing target. */
+  modified?: string | null;
 }
 
 /**

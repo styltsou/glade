@@ -24,6 +24,8 @@ interface NoteHeaderProps {
   onToggleToc?: () => void;
   /** Whether any note links to this one or is linked from it. */
   hasLinks?: boolean;
+  /** Name of the links panel for this note: "Links", or one direction when only that exists. */
+  linksLabel?: string;
   isReferencesOpen?: boolean;
   onToggleReferences?: () => void;
   /** The find bar, shown while there is one. */
@@ -40,6 +42,7 @@ export function NoteHeader({
   isTocOpen = false,
   onToggleToc,
   hasLinks = false,
+  linksLabel = "Links",
   isReferencesOpen = false,
   onToggleReferences,
   find = null,
@@ -179,7 +182,7 @@ export function NoteHeader({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Links"
+              aria-label={linksLabel}
               aria-pressed={isReferencesOpen}
               className={cn(
                 !hasLinks && "text-muted-foreground/50 cursor-not-allowed",
@@ -192,7 +195,7 @@ export function NoteHeader({
             </Button>
           </TooltipTrigger>
           <TooltipContent side="bottom">
-            <p>{hasLinks ? "Links" : "No links"}</p>
+            <p>{hasLinks ? linksLabel : "No links"}</p>
           </TooltipContent>
         </Tooltip>
 

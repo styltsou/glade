@@ -51,6 +51,22 @@ describe("note graph reconciliation", () => {
     expect([...projected.visible]).toEqual(["a.md", "sub/b.md"]);
   });
 
+  it("includes PDFs by default and hides them only when requested", () => {
+    const withPdf: NoteGraphSnapshot = {
+      ...data,
+      nodes: [...data.nodes, { path: "sub/paper.pdf", title: "paper.pdf", tags: [] }],
+      edges: [...data.edges, ["a.md", "sub/paper.pdf"]],
+    };
+    const shown = projectNoteGraph(withPdf, DEFAULT_GRAPH_FILTERS, "paper");
+    expect([...shown.visible]).toContain("sub/paper.pdf");
+    expect(shown.results.map((n) => n.path)).toEqual(["sub/paper.pdf"]);
+    expect(shown.connections).toBe(2);
+    const hidden = projectNoteGraph(withPdf, { ...DEFAULT_GRAPH_FILTERS, showPdfs: false }, "paper");
+    expect([...hidden.visible]).not.toContain("sub/paper.pdf");
+    expect(hidden.results).toEqual([]);
+    expect(hidden.connections).toBe(1);
+  });
+
   it("starts notes added to an arranged graph next to the notes they link to", () => {
     const { graph } = graphSession("/test/seeding");
     syncNoteGraph(graph, data);

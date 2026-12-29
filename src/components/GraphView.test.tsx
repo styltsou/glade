@@ -127,7 +127,7 @@ it("opens the top result with Ctrl/Cmd+Enter instead of focusing it", async () =
 it("tells you when nothing matches the search", async () => {
   await render("/no-match"); await settle();
   await search("zzz");
-  expect(host.querySelector('[aria-label="Matching notes"]')?.textContent).toBe("No notes match.");
+  expect(host.querySelector('[aria-label="Matching notes"]')?.textContent).toBe("No notes or PDFs match.");
 });
 
 it("moves through results with the arrow keys while the field keeps the focus", async () => {
@@ -170,6 +170,28 @@ it("filters with the app's own controls and resets", async () => {
   await act(async () => reset()!.click());
   expect(host.textContent).toContain("3 notes");
   expect(reset()).toBeUndefined();
+});
+
+it("shows PDFs in the graph by default and hides them with the filter", async () => {
+  invoke.mockResolvedValue({
+    ...snapshot,
+    nodes: [...snapshot.nodes, { path: "papers/report.pdf", title: "report.pdf", tags: [] }],
+    edges: [...snapshot.edges, ["a.md", "papers/report.pdf"]],
+  });
+  await render("/pdf-filter"); await settle();
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).toContain("1 PDF");
+  expect(host.textContent).toContain("2 connections");
+  await act(async () => (host.querySelector('[aria-label="Graph filters"]') as HTMLButtonElement).click());
+  const panel = document.querySelector('[data-slot="popover-content"]')!;
+  const pdfs = [...panel.querySelectorAll("label")].find((l) => l.textContent === "Show PDFs")!;
+  await act(async () => (pdfs.querySelector('[role="checkbox"]') as HTMLButtonElement).click());
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).not.toContain("1 PDF");
+  expect(host.textContent).toContain("1 connection");
+  const reset = [...panel.querySelectorAll("[data-shown] button")].find((b) => b.textContent === "Reset filters") as HTMLButtonElement;
+  await act(async () => reset.click());
+  expect(host.textContent).toContain("1 PDF");
 });
 
 it("draws a line for each folder a folder is in", async () => {

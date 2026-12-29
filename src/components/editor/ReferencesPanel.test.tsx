@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "@/store";
-import { useNoteLinks } from "./ReferencesPanel";
+import { ReferencesPanel, useNoteLinks } from "./ReferencesPanel";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -52,4 +52,37 @@ it("shows a new backlink after Glade saves a link in another note, without a fol
   await act(async () => useStore.setState((s) => ({ savedVersion: s.savedVersion + 1 })));
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(host.textContent).toContain("Links here now");
+});
+
+it("switches between backlinks and outgoing links in tabs", async () => {
+  useStore.setState({ referencesWidth: 248, setReferencesWidth: vi.fn() });
+  await act(async () => root.render(<ReferencesPanel
+    links={{ referencedIn: [{ path: "b.md", title: "Backlink title" }], linksTo: [{ path: "c.md", title: "Outgoing title" }] }}
+    onClose={vi.fn()}
+  />));
+  const tabs = [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Backlinks", "Links to"]);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+  expect(host.textContent).toContain("Backlink title");
+  await act(async () => { tabs[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  expect(host.textContent).toContain("Outgoing title");
+});
+
+it("shows a single title with no tabs when only one direction exists", async () => {
+  useStore.setState({ referencesWidth: 248, setReferencesWidth: vi.fn() });
+  await act(async () => root.render(<ReferencesPanel
+    links={{ referencedIn: [], linksTo: [{ path: "c.md", title: "Outgoing title" }] }}
+    onClose={vi.fn()}
+  />));
+  expect(host.querySelector('[role="tablist"]')).toBeNull();
+  expect(host.textContent).toContain("Links to");
+  expect(host.textContent).toContain("Outgoing title");
+  await act(async () => root.render(<ReferencesPanel
+    links={{ referencedIn: [{ path: "b.md", title: "Backlink title" }], linksTo: [] }}
+    onClose={vi.fn()}
+  />));
+  expect(host.querySelector('[role="tablist"]')).toBeNull();
+  expect(host.textContent).toContain("Backlinks");
+  expect(host.textContent).toContain("Backlink title");
 });

@@ -15,7 +15,7 @@ import { NoteEditor } from "@/components/editor/NoteEditor";
 import { NoteLinkPreview } from "@/components/editor/NoteLinkPreview";
 import { NoteHeader } from "@/components/editor/NoteHeader";
 import { TableOfContents, glideToHeading } from "@/components/editor/TableOfContents";
-import { ReferencesPanel, useNoteLinks } from "@/components/editor/ReferencesPanel";
+import { ReferencesPanel, linksLabel, useNoteLinks } from "@/components/editor/ReferencesPanel";
 import { SearchHighlight } from "@/components/editor/SearchHighlight";
 import type { RawEditorHandle } from "@/components/editor/RawEditor";
 import { BoardView } from "@/components/board/BoardView";
@@ -810,6 +810,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
 
   const noteLinks = useNoteLinks(activeNote?.path, activeNote?.updated);
   const hasLinks = noteLinks.referencedIn.length + noteLinks.linksTo.length > 0;
+  const linksTitle = linksLabel(noteLinks);
 
   const isTocOpen = activeNote && !showBoard ? (tocOpen[activeNote.path] ?? false) : false;
 
@@ -961,6 +962,7 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         // A board has no contents to list, so no button for them either.
         onToggleToc={showBoard ? undefined : handleToggleToc}
         hasLinks={hasLinks}
+        linksLabel={linksTitle}
         isReferencesOpen={isReferencesOpen && hasLinks}
         onToggleReferences={handleToggleReferences}
         find={find.visible ? find.barProps : null}

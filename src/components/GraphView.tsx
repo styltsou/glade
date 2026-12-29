@@ -5,7 +5,7 @@ import { Maximize, Minus, Plus, RotateCcw, Search, SlidersHorizontal, X } from "
 import { HighlightedText } from "@/components/command-palette/HighlightedText";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
-import { baseName, dirName } from "@/lib/paths";
+import { baseName, dirName, isPdfPath } from "@/lib/paths";
 import { DEFAULT_GRAPH_FILTERS, graphSession, projectNoteGraph, type GraphFilters, type NoteGraphSnapshot } from "@/lib/graph";
 import { cn } from "@/lib/utils";
 import { GraphCanvas, type GraphControls } from "@/components/graph/GraphCanvas";
@@ -71,8 +71,10 @@ export function GraphView({ root }: { root: string }) {
     setQuery("");
   }
 
-  const filtering = !!filters.folder || !!filters.tag || !filters.showUnlinked;
+  const filtering = !!filters.folder || !!filters.tag || !filters.showUnlinked || !filters.showPdfs;
   const empty = !!projection && projection.visible.size === 0;
+  const pdfCount = useMemo(() => snapshot && projection ? snapshot.nodes.filter((note) => projection.visible.has(note.path) && isPdfPath(note.path)).length : 0, [snapshot, projection]);
+  const noteCount = (projection?.visible.size ?? 0) - pdfCount;
 
   return (
     <section className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden" aria-label={`Graph of ${baseName(root)}`}>
@@ -83,8 +85,8 @@ export function GraphView({ root }: { root: string }) {
             <GraphCanvas ref={controls} session={session} snapshot={snapshot} visible={projection.visible} matches={projection.matches} searching={!!deferredQuery.trim()} showLabels={filters.showLabels} />
             {empty && <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background px-8 text-center">
               <KindIcon kind="graph" className="mb-2 size-7 text-muted-foreground/50" richClassName="size-10" />
-              <p className="text-sm font-medium">{snapshot.nodes.length ? "No notes match these filters" : "No notes in this folder yet"}</p>
-              <p className="max-w-xs text-[13px] text-muted-foreground">{snapshot.nodes.length ? "Choose another folder or tag to explore its connections." : "Add Markdown notes and link them to see their connections here."}</p>
+              <p className="text-sm font-medium">{snapshot.nodes.length ? "No notes or PDFs match these filters" : "No notes or PDFs in this folder yet"}</p>
+              <p className="max-w-xs text-[13px] text-muted-foreground">{snapshot.nodes.length ? "Choose another folder or tag to explore its connections." : "Add Markdown notes or PDFs and link them to see their connections here."}</p>
               {filtering && <Button variant="secondary" size="sm" className="mt-2" onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)}>Clear filters</Button>}
             </div>}
             <div className={cn("absolute right-3 bottom-3 flex flex-col gap-0.5 p-0.5", insetClass)}>
@@ -94,7 +96,8 @@ export function GraphView({ root }: { root: string }) {
               <Tip label="Fit graph" side="left"><button type="button" aria-label="Fit graph" onClick={() => controls.current?.fit()} className={controlClass} disabled={empty}><Maximize className="size-3.5" /></button></Tip>
             </div>
             <p className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-2 text-xs text-muted-foreground">
-              <span>{`${projection.visible.size.toLocaleString()} ${projection.visible.size === 1 ? "note" : "notes"}`}</span>
+              <span>{`${noteCount.toLocaleString()} ${noteCount === 1 ? "note" : "notes"}`}</span>
+              {pdfCount > 0 && <><span aria-hidden className="h-3 w-px bg-foreground/15" /><span>{`${pdfCount.toLocaleString()} ${pdfCount === 1 ? "PDF" : "PDFs"}`}</span></>}
               <span aria-hidden className="h-3 w-px bg-foreground/15" />
               <span>{`${projection.connections.toLocaleString()} ${projection.connections === 1 ? "connection" : "connections"}`}</span>
               {snapshot.limited && <><span aria-hidden className="h-3 w-px bg-foreground/15" /><span>showing up to 20,000 notes</span></>}
@@ -130,7 +133,7 @@ export function GraphView({ root }: { root: string }) {
         >
           <Search aria-hidden className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground" />
           <CommandPrimitive.Input
-            placeholder="Find a note…"
+            placeholder="Find a note or PDF…"
             value={query}
             onValueChange={(value) => { setQuery(value); setPicked(""); setSearchOpen(true); }}
             className="h-7 min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-muted-foreground"
@@ -150,11 +153,11 @@ export function GraphView({ root }: { root: string }) {
                     onClickCapture={(event) => chooseNote(note.path, event)}
                     className="flex h-8 cursor-default items-center gap-2 rounded-sm px-2 text-[13px] outline-hidden select-none transition-none data-[selected=true]:bg-foreground/[0.09]"
                   >
-                    <KindIcon kind="note" className="size-3.5 shrink-0 text-muted-foreground" richClassName="size-4" />
+                    <KindIcon kind={isPdfPath(note.path) ? "pdf" : "note"} className="size-3.5 shrink-0 text-muted-foreground" richClassName="size-4" />
                     <span className="min-w-0 truncate"><HighlightedText text={note.title} query={deferredQuery} /></span>
                     {note.path.includes("/") && <span className="ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs text-muted-foreground">{dirName(note.path)}</span>}
                   </CommandPrimitive.Item>
-                )) : <p className="px-2 py-4 text-center text-[13px] text-muted-foreground">No notes match{filtering ? " these filters" : ""}.</p>}
+                )) : <p className="px-2 py-4 text-center text-[13px] text-muted-foreground">No notes or PDFs match{filtering ? " these filters" : ""}.</p>}
               </CommandPrimitive.List>
             </div>
           )}

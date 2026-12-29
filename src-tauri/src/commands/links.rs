@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::error::AppError;
 use crate::links::{self, LinkInfo};
 use crate::vault;
-use crate::workspace::{resolve_markdown, root_for};
+use crate::workspace::{resolve_document, resolve_markdown, root_for};
 
 /// Classify the links of a note (relative to the note's own directory).
 #[tauri::command]
@@ -113,11 +113,11 @@ pub struct Backlink {
     pub title: String,
 }
 
-/// Notes in the open folder that link to `path`.
+/// Notes in the open folder that link to `path` (a note or a PDF).
 #[tauri::command]
 pub async fn get_backlinks(window: tauri::Window, path: String) -> Result<Vec<Backlink>, AppError> {
     let root = root_for(&window)?;
-    let target = resolve_markdown(&root, &path)?;
+    let target = resolve_document(&root, &path)?;
     Ok(links::backlinks(&root, &target)?
         .into_iter()
         .map(|rel| {

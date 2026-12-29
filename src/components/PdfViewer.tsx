@@ -10,7 +10,8 @@ import { useSearch, useSearchEvent, useSearchState } from "@embedpdf/react/searc
 import { HANDLE_HEAD, useSelection, useSelectionEvent, useSelectionState } from "@embedpdf/react/selection";
 import { useStage, useStageEvent, useStageState } from "@embedpdf/react/stage";
 import { PDFViewer, Panel, Region, ToolbarItem, useCommand, type ViewerConfig } from "@embedpdf/viewer-react";
-import { ChevronLeft, ChevronRight, Copy, GalleryVerticalEnd, Search, CaseSensitive, ChevronDown, ChevronUp, SquarePaddingHorizontal, TextSearch, WholeWord, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ChevronLeft, ChevronRight, Copy, GalleryVerticalEnd, Link2, Search, CaseSensitive, ChevronDown, ChevronUp, SquarePaddingHorizontal, TextSearch, WholeWord, X } from "lucide-react";
 import { useStore } from "@/store";
 import { baseName, dirName } from "@/lib/paths";
 import { isAbsolutePath } from "@/lib/links";
@@ -21,6 +22,7 @@ import { SectionRail } from "@/components/SectionRail";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { PdfLoading } from "@/components/PdfLoading";
+import { ReferencesPanel, useNoteLinks } from "@/components/editor/ReferencesPanel";
 import { cachedPdf, pdfPlace, rememberPdf, rememberPdfPlace, sameBytes } from "@/lib/pdfCache";
 import { pdfEngine } from "@/lib/pdfEngine";
 
@@ -126,10 +128,13 @@ function ViewerBreadcrumbs({ path }: { path: string }) {
 }
 
 /** The toolbar's controls, right-aligned as in the note viewer: page
- *  navigation, fit-width and the pages drawer toggle. */
-function ViewerControls({ onOpenChange, onClosing }: {
+ *  navigation, fit-width, links and the pages drawer toggle. */
+function ViewerControls({ onOpenChange, onClosing, linksOpen, hasLinks, onToggleLinks }: {
   onOpenChange: (open: boolean) => void;
   onClosing: () => void;
+  linksOpen: boolean;
+  hasLinks: boolean;
+  onToggleLinks: () => void;
 }) {
   const page = useStageState((s) => s.currentPageIndex + 1);
   const count = useStageState((s) => s.pageCount);
@@ -183,6 +188,9 @@ function ViewerControls({ onOpenChange, onClosing }: {
       )}
       <ToolButton label="Fit width" onClick={() => fitWidth.run()} disabled={!fitWidth.enabled}>
         <SquarePaddingHorizontal />
+      </ToolButton>
+      <ToolButton label="Backlinks" active={linksOpen} onClick={onToggleLinks} disabled={!hasLinks}>
+        <Link2 />
       </ToolButton>
       <ToolButton label="Pages" active={sidebar.active} onClick={toggleSidebar}>
         <GalleryVerticalEnd />
@@ -685,6 +693,12 @@ export function PdfViewer({ path, tabId = "", focused = true }: { path: string; 
   const shown = useRef({ key: externalPath, bytes });
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const links = useNoteLinks(path, stamp, true);
+  const hasLinks = links.referencedIn.length > 0;
+  const isReferencesOpen = useStore((s) => s.referencesOpen[path] ?? false);
+  const toggleReferences = useStore((s) => s.toggleReferences);
+  const handleToggleReferences = useCallback(() => toggleReferences(path), [toggleReferences, path]);
+  const reduceMotion = useReducedMotion();
   // Glade's loading state covers the viewer until its document has opened (or
   // locked, or failed, which the viewer shows itself), so there is one.
   const [openStatus, setOpenStatus] = useState("loading");
@@ -794,47 +808,68 @@ export function PdfViewer({ path, tabId = "", focused = true }: { path: string; 
   }, [pollExternal, target?.kind]);
 
   return (
-    <section aria-label={`PDF viewer: ${baseName(path)}`} data-thumbnails-open={thumbnailsOpen ? "" : undefined} data-thumbnails-closing={thumbnailsClosing ? "" : undefined} className="pdf-viewer relative flex min-h-0 flex-1 flex-col">
-      {error ? (
-        <div role="alert" className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
-          <p className="text-sm font-medium">Couldn’t open {baseName(path)}</p>
-          <p className="break-words text-xs text-muted-foreground">{error}</p>
-          <Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Try again</Button>
-        </div>
-      ) : (
-        <>
-          {/* Mounted before the bytes arrive, so the viewer starts up while the
-              file is read; it opens the document when `src` comes. */}
-          <PDFViewer
-            {...viewerConfig}
-            engine={pdfEngine()}
-            onReady={watchOpening}
-            elementRef={keepViewerElement}
-            appState={findAppState}
-            // The engine's open input under our own id (see OpenBytes): the
-            // element opens it as it is, though the local door's type names
-            // only URLs, files and bytes.
-            src={src as unknown as ViewerConfig["src"]}
-            theme={mode}
-            style={{ flex: 1, minHeight: 0 }}
+    <section aria-label={`PDF viewer: ${baseName(path)}`} data-thumbnails-open={thumbnailsOpen ? "" : undefined} data-thumbnails-closing={thumbnailsClosing ? "" : undefined} className="pdf-viewer relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {error ? (
+          <div role="alert" className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
+            <p className="text-sm font-medium">Couldn’t open {baseName(path)}</p>
+            <p className="break-words text-xs text-muted-foreground">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => setReload((value) => value + 1)}>Try again</Button>
+          </div>
+        ) : (
+          <>
+            {/* Mounted before the bytes arrive, so the viewer starts up while the
+                file is read; it opens the document when `src` comes. */}
+            <PDFViewer
+              {...viewerConfig}
+              engine={pdfEngine()}
+              onReady={watchOpening}
+              elementRef={keepViewerElement}
+              appState={findAppState}
+              // The engine's open input under our own id (see OpenBytes): the
+              // element opens it as it is, though the local door's type names
+              // only URLs, files and bytes.
+              src={src as unknown as ViewerConfig["src"]}
+              theme={mode}
+              style={{ flex: 1, minHeight: 0 }}
+            >
+              <Region name="header">
+                <RememberPlace placeKey={placeKey} onPlaced={markPlaced} />
+                <FindBar open={findOpen} request={findRequest} onClose={() => setFindOpen(false)} />
+                <OutlineRail />
+                <ArrowScroll viewer={viewerElement} />
+                <ChatReader path={path} />
+                <SelectionBubble viewer={viewerElement} onFind={openFind} />
+              </Region>
+              <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
+              <ToolbarItem id="glade-breadcrumbs"><ViewerBreadcrumbs path={path} /></ToolbarItem>
+              <ToolbarItem id="glade-controls">
+                <ViewerControls
+                  onOpenChange={setThumbnailsOpen}
+                  onClosing={() => setThumbnailsClosing(true)}
+                  linksOpen={isReferencesOpen && hasLinks}
+                  hasLinks={hasLinks}
+                  onToggleLinks={handleToggleReferences}
+                />
+              </ToolbarItem>
+            </PDFViewer>
+            {(openStatus === "loading" || (openStatus === "ready" && !placed)) && <PdfLoading className="absolute inset-0 z-40" />}
+          </>
+        )}
+      </div>
+      {/* PDFs are only link targets, so their links drawer has backlinks alone, without direction tabs. */}
+      <AnimatePresence initial={false}>
+        {isReferencesOpen && hasLinks && (
+          <motion.div
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: "auto", opacity: 1, transition: { duration: reduceMotion ? 0.12 : 0.24, ease: [0.32, 0.72, 0, 1] } }}
+            exit={{ width: 0, opacity: 0, transition: { duration: reduceMotion ? 0.1 : 0.16, ease: [0.32, 0.72, 0, 1] } }}
+            className="flex shrink-0 justify-end overflow-hidden"
           >
-            <Region name="header">
-              <RememberPlace placeKey={placeKey} onPlaced={markPlaced} />
-              <FindBar open={findOpen} request={findRequest} onClose={() => setFindOpen(false)} />
-              <OutlineRail />
-              <ArrowScroll viewer={viewerElement} />
-              <ChatReader path={path} />
-              <SelectionBubble viewer={viewerElement} onFind={openFind} />
-            </Region>
-            <Panel id={THUMBNAILS_PANEL}><Sidebar /></Panel>
-            <ToolbarItem id="glade-breadcrumbs"><ViewerBreadcrumbs path={path} /></ToolbarItem>
-            <ToolbarItem id="glade-controls">
-              <ViewerControls onOpenChange={setThumbnailsOpen} onClosing={() => setThumbnailsClosing(true)} />
-            </ToolbarItem>
-          </PDFViewer>
-          {(openStatus === "loading" || (openStatus === "ready" && !placed)) && <PdfLoading className="absolute inset-0 z-40" />}
-        </>
-      )}
+            <ReferencesPanel links={links} onClose={handleToggleReferences} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

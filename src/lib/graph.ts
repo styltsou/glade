@@ -1,5 +1,6 @@
 import { UndirectedGraph } from "graphology";
 import type { CameraState } from "sigma/types";
+import { isPdfPath } from "@/lib/paths";
 
 export interface GraphNote {
   path: string;
@@ -18,6 +19,7 @@ export interface GraphFilters {
   folder: string;
   tag: string;
   showUnlinked: boolean;
+  showPdfs: boolean;
   showLabels: boolean;
 }
 
@@ -30,7 +32,7 @@ export interface NoteNode {
   size: number;
 }
 
-export const DEFAULT_GRAPH_FILTERS: GraphFilters = { folder: "", tag: "", showUnlinked: true, showLabels: true };
+export const DEFAULT_GRAPH_FILTERS: GraphFilters = { folder: "", tag: "", showUnlinked: true, showPdfs: true, showLabels: true };
 
 export interface GraphSession {
   root: string;
@@ -118,6 +120,7 @@ export function projectNoteGraph(snapshot: NoteGraphSnapshot, filters: GraphFilt
   for (const note of snapshot.nodes) {
     if (filters.folder && !note.path.startsWith(`${filters.folder}/`)) continue;
     if (filters.tag && !note.tags.includes(filters.tag)) continue;
+    if (!filters.showPdfs && isPdfPath(note.path)) continue;
     if (!filters.showUnlinked && !linked.has(note.path)) continue;
     visible.add(note.path);
     if (term && (note.path.toLocaleLowerCase().includes(term) || note.title.toLocaleLowerCase().includes(term))) {

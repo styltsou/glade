@@ -229,6 +229,8 @@ pub struct LinkInfo {
     pub abs: Option<String>,
     /// Path relative to the root when the target is inside it.
     pub rel: Option<String>,
+    /// Last modified time of an existing target (used to stamp PDF covers).
+    pub modified: Option<String>,
 }
 
 fn is_image(path: &Path) -> bool {
@@ -245,6 +247,7 @@ impl LinkResolver<'_> {
             kind,
             abs: abs.map(|p| p.to_string_lossy().to_string()),
             rel,
+            modified: abs.filter(|p| p.exists()).and_then(|p| vault::fs_times(p).1),
         };
         if href.trim().starts_with('#') || wiki_body(href).is_some_and(|body| wiki_destination(body).starts_with('#')) {
             return mk("anchor", None, None);
@@ -953,6 +956,16 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("keep.md")).unwrap(), "nothing\n");
         // Files outside the root are never touched.
         assert_eq!(fs::read_to_string(outer.path().join("outside.md")).unwrap(), "[C](root/c.md)\n");
+    }
+
+    #[test]
+    fn backlinks_include_pdf_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("papers")).unwrap();
+        fs::write(root.join("a.md"), "[paper](papers/report.pdf) [[report.pdf]]").unwrap();
+        fs::write(root.join("papers/report.pdf"), [0xff, 0xfe]).unwrap();
+        assert_eq!(backlinks(root, &root.join("papers/report.pdf")).unwrap(), [PathBuf::from("a.md")]);
     }
 
     #[test]

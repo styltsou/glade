@@ -22,7 +22,7 @@ export function graphFolders(notes: GraphNote[]): string[] {
   return [...folders].sort((a, b) => (key(a) < key(b) ? -1 : 1));
 }
 
-/** What the graph shows: one folder, one tag, unlinked notes, titles. */
+/** What the graph shows: one folder, one tag, PDFs, unlinked notes, titles. */
 export function GraphFilterFields({ notes, filters, onChange }: {
   notes: GraphNote[];
   filters: GraphFilters;
@@ -42,6 +42,7 @@ export function GraphFilterFields({ notes, filters, onChange }: {
         {tags.map((tag) => <SelectItem key={tag} value={tag} className="text-[13px]">{tag}</SelectItem>)}
       </Picker>
       <div className="mx-2 my-1.5 h-px bg-foreground/10" />
+      <Check label="Show PDFs" checked={filters.showPdfs} onChange={(showPdfs) => onChange({ showPdfs })} />
       <Check label="Show unlinked notes" checked={filters.showUnlinked} onChange={(showUnlinked) => onChange({ showUnlinked })} />
       <Check label="Show labels" checked={filters.showLabels} onChange={(showLabels) => onChange({ showLabels })} />
     </>

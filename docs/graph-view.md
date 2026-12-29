@@ -8,20 +8,23 @@ all open or focus the same tab, even when it is in another pane. A loose file
 has no global graph. Graph tabs use the existing tab pinning, dragging,
 splitting, navigation history, closing/reopening and per-folder restoration.
 
-Each readable, indexed Markdown note is a node. Links to another indexed note
-in the same root are connections. Inline links and reference links resolve
-relative to the source note, using the existing path/URL resolver. Duplicate
-links and reciprocal links draw one connection. Images, code examples,
-self-links, missing targets and targets outside the root are excluded.
-Unlinked notes are included by default. Symlinks cannot import notes outside
-the root. The normal folder scanner's exclusions and 20,000-file cap apply.
+Each readable, indexed Markdown note and each PDF is a node. Links to another
+indexed note or PDF in the same root are connections. Inline links and
+reference links resolve relative to the source note, using the existing
+path/URL resolver. Duplicate links and reciprocal links draw one connection.
+Images, code examples, self-links, missing targets and targets outside the root
+are excluded. PDFs have no outgoing links of their own (their contents are not
+parsed for annotations). Unlinked notes and PDFs are included by default, and
+PDFs can be hidden with the **Show PDFs** filter. Symlinks cannot import notes
+outside the root. The normal folder scanner's exclusions and 20,000-file cap
+apply.
 
 Clicking a node or its label opens/focuses the note in a separate tab; Alt-click
 opens it in the other pane. Search highlights matching titles and paths while
 keeping surrounding nodes visible. The first result is picked as you
 type, and arrow keys move the pick while the field keeps the focus. Enter (or a
 click) focuses the picked note in the graph and Ctrl/Cmd+Enter (or
-Ctrl/Cmd-click) opens it. Folder and tag dropdowns, unlinked-note visibility,
+Ctrl/Cmd-click) opens it. Folder and tag dropdowns, PDF visibility, unlinked-note visibility,
 and label visibility live in the filter popover, whose button is tinted while
 something is filtered out. A folder filter includes descendants;
 edges are shown only when both endpoints pass the filters.

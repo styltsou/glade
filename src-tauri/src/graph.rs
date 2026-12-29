@@ -62,8 +62,9 @@ impl RootIndex {
             self.notes.clear();
             self.root = root.to_path_buf();
         }
-        let files = vault::scan_root(root)?.files;
-        let limited = files.len() >= vault::MAX_MARKDOWN_FILES;
+        let scan = vault::scan_root(root)?;
+        let files = scan.files;
+        let limited = files.len() + scan.pdfs.len() >= vault::MAX_MARKDOWN_FILES;
         let canonical_root = root.canonicalize()?;
         let mut present = HashSet::new();
         let mut paths = HashMap::new();
@@ -133,6 +134,18 @@ impl RootIndex {
             }
         }
         self.notes.retain(|rel, _| present.contains(rel));
+        // PDFs are graph nodes with no links of their own; links from notes point at them.
+        for rel in scan.pdfs {
+            let full = root.join(&rel);
+            let Ok(canonical) = full.canonicalize() else { continue; };
+            if !canonical.starts_with(&canonical_root) || !canonical.is_file() { continue; }
+            let path = rel.to_string_lossy().replace('\\', "/");
+            let title = rel.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+            let node = GraphNode { path: path.clone(), title, tags: Vec::new() };
+            paths.insert(full.clone(), path.clone());
+            paths.entry(canonical).or_insert_with(|| path.clone());
+            nodes.push(node);
+        }
         let mut edges = HashSet::new();
         let resolver = links::LinkResolver::new(root);
         for (rel, note) in &self.notes {
@@ -225,6 +238,22 @@ mod tests {
                 ("sub/b note.md".into(), "a.md".into())
             ]
         );
+    }
+
+    #[test]
+    fn pdfs_are_nodes_and_links_to_them_are_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notes");
+        fs::create_dir_all(root.join("papers")).unwrap();
+        fs::write(root.join("a.md"), "# Alpha\n[paper](papers/report.pdf) [wiki]([[report.pdf]])").unwrap();
+        // Not UTF-8: never read as a note.
+        fs::write(root.join("papers/report.pdf"), [0xff, 0xfe, 0x00]).unwrap();
+        let graph = RootIndex::default().snapshot(&root).unwrap();
+        assert_eq!(graph.nodes.len(), 2);
+        assert_eq!(graph.nodes[1].path, "papers/report.pdf");
+        assert_eq!(graph.nodes[1].title, "report.pdf");
+        assert!(graph.nodes[1].tags.is_empty());
+        assert_eq!(graph.edges, vec![("a.md".into(), "papers/report.pdf".into())]);
     }
 
     #[test]

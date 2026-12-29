@@ -5,7 +5,7 @@ import { useStore } from "@/store";
 import { cn } from "@/lib/utils";
 
 /** The top of a PDF's first page, drawn once it is near the screen. An icon stands in until then, or when there is no picture. */
-export function PdfCover({ path, modified }: { path: string; modified: string | null }) {
+export function PdfCover({ path, modified, variant = "card" }: { path: string; modified: string | null; variant?: "card" | "preview" }) {
   const root = useStore((s) => s.target?.path ?? "");
   const key = `${root}/${path}`;
   const stamp = modified ?? "";
@@ -35,7 +35,7 @@ export function PdfCover({ path, modified }: { path: string; modified: string | 
 
   return (
     // Its corners follow the card's: the card's radius less the 4px gutter between them.
-    <div ref={box} aria-hidden className="relative mx-1 mt-1 h-48 shrink-0 overflow-hidden rounded-[calc(var(--radius)-4px)] border border-border/70 bg-background">
+    <div ref={box} aria-hidden className={cn("relative shrink-0 overflow-hidden border border-border/70 bg-background", variant === "preview" ? "h-28 w-full rounded-lg" : "mx-1 mt-1 h-48 rounded-[calc(var(--radius)-4px)]")}>
       <KindIcon kind="pdf" large className="absolute inset-0 m-auto size-7 text-muted-foreground/40" richClassName="size-14" />
       {url && (
         <img
