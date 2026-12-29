@@ -93,10 +93,12 @@ export function GraphView({ root }: { root: string }) {
               <div className="mx-1 h-px bg-border/60" />
               <Tip label="Fit graph" side="left"><button type="button" aria-label="Fit graph" onClick={() => controls.current?.fit()} className={controlClass} disabled={empty}><Maximize className="size-3.5" /></button></Tip>
             </div>
-            <p className="pointer-events-none absolute bottom-3 left-4 text-xs text-muted-foreground">
-              {`${projection.visible.size.toLocaleString()} ${projection.visible.size === 1 ? "note" : "notes"} · ${projection.connections.toLocaleString()} ${projection.connections === 1 ? "connection" : "connections"}`}
-              {snapshot.limited && " · showing up to 20,000 notes"}
-              {!!snapshot.unreadable && ` · ${snapshot.unreadable} unreadable`}
+            <p className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{`${projection.visible.size.toLocaleString()} ${projection.visible.size === 1 ? "note" : "notes"}`}</span>
+              <span aria-hidden className="h-3 w-px bg-foreground/15" />
+              <span>{`${projection.connections.toLocaleString()} ${projection.connections === 1 ? "connection" : "connections"}`}</span>
+              {snapshot.limited && <><span aria-hidden className="h-3 w-px bg-foreground/15" /><span>showing up to 20,000 notes</span></>}
+              {!!snapshot.unreadable && <><span aria-hidden className="h-3 w-px bg-foreground/15" /><span>{`${snapshot.unreadable} unreadable`}</span></>}
             </p>
           </>
         ) : !error && <div role="status" className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">Loading note connections…</div>}

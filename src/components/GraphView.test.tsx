@@ -46,7 +46,8 @@ afterEach(() => {
 
 it("refreshes after saves and external changes, coalescing bursts", async () => {
   await render(); await settle();
-  expect(host.textContent).toContain("2 notes · 1 connection");
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).toContain("1 connection");
   invoke.mockClear();
   await act(async () => {
     useStore.setState({ savedVersion: 1 });
@@ -62,7 +63,8 @@ it("ignores an old root's snapshot when switching folders mid-request", async ()
   await render("/old"); await settle();
   await render("/new"); await settle();
   await act(async () => finish({ ...snapshot, nodes: [], edges: [] }));
-  expect(host.textContent).toContain("2 notes · 1 connection");
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).toContain("1 connection");
   expect(host.querySelector("section")?.getAttribute("aria-label")).toBe("Graph of new");
 });
 
@@ -85,14 +87,16 @@ it("shows a retry action after a failed snapshot and recovers", async () => {
   const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Retry")!;
   await act(async () => retry.click()); await settle();
   expect(host.querySelector('[role="alert"]')).toBeNull();
-  expect(host.textContent).toContain("2 notes · 1 connection");
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).toContain("1 connection");
 });
 
 it("loads the first snapshot without waiting for the refresh debounce", async () => {
   await render("/first-load");
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(invoke).toHaveBeenCalledWith("get_note_graph");
-  expect(host.textContent).toContain("2 notes · 1 connection");
+  expect(host.textContent).toContain("2 notes");
+  expect(host.textContent).toContain("1 connection");
 });
 
 async function search(text: string) {
