@@ -3,6 +3,7 @@ import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Sidebar } from "@/components/Sidebar";
 import { useSidebarPreview } from "@/hooks/useSidebarPreview";
+import { useSidebarRoom } from "@/hooks/useSidebarRoom";
 import { TitleBar } from "@/components/TitleBar";
 import { WindowResizeHandles } from "@/components/WindowResizeHandles";
 import { focusedGroup } from "@/lib/tabs";
@@ -119,6 +120,7 @@ function App() {
   const showWelcome = !target || homeOpen;
   const sidebarVisible = useSidebarVisible();
   const sidebarCollapsed = useStore((state) => state.sidebarCollapsed);
+  useSidebarRoom();
   const sidebarPreview = useSidebarPreview(sidebarCollapsed && !showWelcome && target?.kind === "folder");
   const firstGroup = useStore((state) => state.tabsState.groups[0]);
 

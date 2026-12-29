@@ -15,7 +15,7 @@
         "title": "Glade",
         "width": 1400,
         "height": 900,
-        "minWidth": 800,
+        "minWidth": 480,
         "minHeight": 500,
         "decorations": false,
         "resizable": true,

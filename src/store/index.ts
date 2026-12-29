@@ -51,7 +51,8 @@ export const useStore = create<StoreState>()(
         referencesWidth: state.referencesWidth,
         isRawMode: state.isRawMode,
         tocWidth: state.tocWidth,
-        sidebarCollapsed: state.sidebarCollapsed,
+        // Closing for lack of room is only for this window as it is now.
+        sidebarCollapsed: state.sidebarCollapsedBefore ?? state.sidebarCollapsed,
         pinnedNotesCollapsed: state.pinnedNotesCollapsed,
         tagsCollapsed: state.tagsCollapsed,
         sidebarWidth: state.sidebarWidth,

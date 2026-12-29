@@ -1,7 +1,10 @@
 import { StateCreator } from "zustand";
 
 export interface SidebarSlice {
+  /** Whether it is closed right now, by the user or for lack of room. */
   sidebarCollapsed: boolean;
+  /** While room is short: whether it was closed before, to go back to. Null when there is room. */
+  sidebarCollapsedBefore: boolean | null;
   pinnedNotesCollapsed: boolean;
   tagsCollapsed: boolean;
   sidebarWidth: number;
@@ -12,6 +15,11 @@ export interface SidebarSlice {
 
   loadSidebarState: () => Promise<void>;
   toggleSidebarCollapsed: () => void;
+  /**
+   * Room for the pages beside the open sidebar ran out, or is back. It closes once as
+   * room runs out, unless `keep`; opening it after that is the user's call, and it stays.
+   */
+  setSidebarCramped: (cramped: boolean, keep?: boolean) => void;
   togglePinnedNotesCollapsed: () => void;
   toggleTagsCollapsed: () => void;
   toggleFolderExpanded: (path: string) => void;
@@ -25,6 +33,7 @@ import type { StoreState } from "../index";
 
 export const createSidebarSlice: StateCreator<StoreState, [], [], SidebarSlice> = (set, get) => ({
   sidebarCollapsed: false,
+  sidebarCollapsedBefore: null,
   pinnedNotesCollapsed: false,
   tagsCollapsed: true,
   sidebarWidth: 260,
@@ -39,6 +48,14 @@ export const createSidebarSlice: StateCreator<StoreState, [], [], SidebarSlice> 
 
   toggleSidebarCollapsed: () => {
     set({ sidebarCollapsed: !get().sidebarCollapsed });
+  },
+
+  setSidebarCramped: (cramped, keep = false) => {
+    const { sidebarCollapsed, sidebarCollapsedBefore: before } = get();
+    if (cramped === (before !== null)) return;
+    if (cramped) set({ sidebarCollapsedBefore: sidebarCollapsed, sidebarCollapsed: sidebarCollapsed || !keep });
+    // Opened meanwhile, it stays open: gaining room never closes it.
+    else set({ sidebarCollapsedBefore: null, sidebarCollapsed: sidebarCollapsed && before === true });
   },
 
   togglePinnedNotesCollapsed: () => {

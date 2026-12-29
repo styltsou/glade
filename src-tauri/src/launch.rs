@@ -47,7 +47,9 @@ fn create_window(app: &AppHandle, label: &str) -> Result<(), AppError> {
         .title("Glade")
         .visible(false) // shown by the frontend once its first screen is ready
         .inner_size(1400.0, 900.0)
-        .min_inner_size(800.0, 500.0)
+        // As in tauri.conf.json. Below half of a small screen, or tiling leaves the window
+        // too wide for its half, and on Wayland sometimes out of place.
+        .min_inner_size(480.0, 500.0)
         .resizable(true)
         .decorations(false)
         .transparent(true)

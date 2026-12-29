@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-29.
 
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 
@@ -8,6 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Chat in narrow windows (2026-12-29): the window can be 480px wide (was 800px). When the pages run out of room the sidebar closes, never the chat. The chat sits beside the pages down to a 640px window and floats over them below that (was 850px).
 - [x] PDF references in chat (2026-12-23): a focused PDF is the chat's current item, shown as a removable chip like the current note (and offered back after removal), and `@` can mention a PDF. A PDF is sent as its path, never its text; when its viewer is open, the message also carries the page in view and any text selected in it. The prompt tells the agent to read attached PDFs with its own tools, extracting the text with an available tool if it cannot read PDFs directly. Folder mentions still send only their notes. A single-file window showing a PDF tells the agent the file is a PDF. Automated coverage only; no desktop or real-provider check. Image attachments remain future work.
 - [x] Wiki links use the shared file resolver for checkpoint move repair and individual Undo guards (2026-12-14). Aliases and heading fragments survive automatic repair; linked moves require whole-turn Undo/Redo. Automated coverage only; no new desktop/provider checks.
 
@@ -184,6 +185,14 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-29 — Chat in narrow windows
+
+- Lowered the window's minimum width from 800px to 480px, so Glade fits half of a small or scaled screen.
+- The sidebar closes when the pages have less than 560px (720px with two panes) beside it and the chat, and returns with the room. Opening it by hand is respected until then. The chat is never closed automatically.
+- Lowered the width under which the chat floats over the pages from 850px to 640px; at half of a 1536px-wide desktop it covered most of a second pane.
+- Automated: `useSidebarRoom.test.tsx` and the full frontend suite pass. Linux desktop (isolated GNOME 50, 125% scale): chat with one and two panes at 768px, with the sidebar closed and open, and at 480px.
+- Not checked: a running answer while the chat is closed and reopened, the mirrored layout at these widths, Windows and macOS.
 
 ### 2026-12-29 — Hidden PDFs in chat mentions
 

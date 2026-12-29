@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useWindowWidth } from "@/hooks/useWindowWidth";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { AI_ENABLED } from "@/lib/features";
@@ -202,12 +202,7 @@ export function fitAssistantWidth(width: number, windowWidth?: number, sidebarWi
 export function useAssistantWidth(): number {
   const width = useAssistant((s) => s.width);
   const sidebarWidth = useStore((s) => s.target?.kind === "folder" && !s.homeOpen && !s.sidebarCollapsed ? s.sidebarWidth : 0);
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
-  useEffect(() => {
-    const resize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
+  const windowWidth = useWindowWidth();
   return fitAssistantWidth(width, windowWidth, sidebarWidth);
 }
 

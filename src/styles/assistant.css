@@ -97,7 +97,8 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-inline-host { display: block; white-space: normal; user-select: text; }
 .assistant-inline { margin: 14px 0 20px; border: 1px solid hsl(var(--border)); border-radius: 12px; padding: 12px; background: hsl(var(--background)); box-shadow: var(--elev-pop); font-family: var(--font-sans); }
 .assistant-target { background: hsl(var(--primary) / 0.12); border-radius: 2px; }
-@media (max-width: 850px) {
+/* Too narrow for the chat (340px at least) and a readable page side by side: it floats over the page. */
+@media (max-width: 640px) {
   .assistant-tab-strip { padding-right: 150px !important; }
   [data-chat-layout="left"] .assistant-tab-strip { padding-left: 0 !important; padding-right: 186px !important; }
   [data-chat-layout="left"] .assistant-group-tabs { margin-left: var(--overlay-tabs-lead, 0px) !important; }
@@ -251,4 +252,4 @@ details[open] > summary > .assistant-disclosure-chevron { transform: rotate(180d
 
 /* Mirrored panel positions. */
 [data-chat-layout="left"] .assistant-dock .assistant-panel { left: 0; right: auto; }
-@media (max-width: 850px) { [data-chat-layout="left"] .assistant-dock { left: 0; right: auto; } }
+@media (max-width: 640px) { [data-chat-layout="left"] .assistant-dock { left: 0; right: auto; } }

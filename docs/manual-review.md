@@ -1,4 +1,4 @@
-# Manual review: images and boards
+# Manual review: images, boards and narrow windows
 
 Things to try by hand in the desktop app. Automated tests cover how files are read and written; they can't say how it looks or feels. Tick what works, and write what bothers you under **Notes** at the end.
 
@@ -94,5 +94,25 @@ Written in raw mode, `![](files/my photo.webp)` stays text, as Markdown doesn't 
 - [ ] Open the folder as a vault, with the Kanban plugin. Columns, cards, checklists and images match.
 - [ ] Change something there, then open it in Glade again.
 - [ ] A cover chosen in Glade is still the cover afterwards.
+
+## 11. Glade in half the screen (2026-12-29)
+
+Before, Glade could not be narrower than 800px. Half of a 1920px screen at 125% is 768px, so it stuck out of its half, or shrank but stayed where it was dropped. The minimum is now 480px, and the sidebar closes when the pages have less than 560px (720px with two panes).
+
+Already checked in the real app, in a separate GNOME 50 session at 125%: tiling left and right from several places, the sidebar closing and coming back, opening it anyway, the hover preview, a board, and a split with the chat open. What is left is how it feels, and what that session can't show.
+
+- [ ] Drag the window to the left and right edge, and use `Super+Left` and `Super+Right`. It fills its half, with nothing off the screen.
+- [ ] The sidebar closes by itself then, and is back when you maximize. The movement doesn't distract.
+- [ ] In half the screen, open the sidebar (`Ctrl+B`): it stays and the page shrinks. Is that what you want, or should it float over the page?
+- [ ] Close the sidebar in a wide window, then tile and maximize: it stays closed.
+- [ ] Drag the window's edge slowly narrower and wider. Is 560px the right moment for the sidebar to close?
+- [ ] Split the pane, and open the chat, in half the screen. The sidebar gives way each time, never the chat.
+- [ ] With two panes and the chat in half the screen, each pane is about 210px and the left tab shows no name. Good enough?
+- [ ] Ask the chat for something long, close it while it answers, and open it again: the answer went on.
+- [ ] Under 640px wide the chat floats over the page instead of sitting beside it (that was 850px).
+- [ ] At the smallest size with two panes, tabs have no room for their names. Does it matter?
+- [ ] With the sidebar on the right (Settings → Appearance), the same things hold. Not checked at all yet.
+
+To look at in the code: `src/hooks/useSidebarRoom.ts` (when it closes, the two widths) and `setSidebarCramped` in `src/store/slices/sidebarSlice.ts` (what it goes back to).
 
 ## Notes
