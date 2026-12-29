@@ -218,7 +218,6 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
       activeNote: null,
       currentFolder: null,
       pinnedNotes: [],
-      folderNotes: [],
     });
   },
 

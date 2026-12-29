@@ -43,15 +43,13 @@ function FolderCardSkeleton() {
   );
 }
 
-export function HomeView() {
+/** The overview of one folder (`null` = the root). Each pane passes its own tab's: two can show side by side. */
+export function HomeView({ folder: currentFolder }: { folder: string | null }) {
   const entries = useStore((state) => state.entries);
   const rootName = useStore((state) => (state.target ? baseName(state.target.path) : "Home"));
-  const folderNotes = useStore((state) => state.folderNotes);
-  const isHomeLoading = useStore((state) => state.isHomeLoading);
-  const isFolderNotesLoading = useStore((state) => state.isFolderNotesLoading);
+  const folderNotes = useStore((state) => state.folderNotes[currentFolder ?? ""]);
   const isVaultLoading = useStore((state) => state.isVaultLoading);
   const isVaultLoaded = useStore((state) => state.isVaultLoaded);
-  const currentFolder = useStore((state) => state.currentFolder);
   const loadAll = useStore((state) => state.loadAll);
   const createNote = useStore((state) => state.createNote);
   const openCreateFolder = useStore((state) => state.openCreateFolder);
@@ -60,9 +58,10 @@ export function HomeView() {
 
   useEffect(() => {
     loadAll();
-  }, [loadAll]);
+  }, [loadAll, currentFolder]);
 
-  const hasNotes = folderNotes.length > 0;
+  const notes = folderNotes ?? [];
+  const hasNotes = notes.length > 0;
   const currentEntry = currentFolder
     ? findEntryByPath(entries, currentFolder)
     : null;
@@ -82,7 +81,7 @@ export function HomeView() {
   const shouldShowFolderSkeletons = isVaultLoading && subFolders.length === 0;
   const shouldShowNoteSkeletons =
     (isVaultLoading && !hasNotes) ||
-    ((isFolderNotesLoading || isHomeLoading) && expectedNoteCount > 0 && !hasNotes);
+    (!folderNotes && expectedNoteCount > 0);
   const isEmpty = isVaultLoaded && !isVaultLoading && subFolders.length === 0 && expectedNoteCount === 0 && !hasNotes;
 
   return (
@@ -91,7 +90,7 @@ export function HomeView() {
       {currentFolder && (
         <div className="flex items-center justify-between h-10 shrink-0 select-none w-full bg-background">
           <div className="flex items-center pl-3 h-full min-w-0">
-            <Breadcrumbs />
+            <Breadcrumbs path={currentFolder} />
           </div>
 
           <div className="flex items-center gap-0.5 pr-3 h-full shrink-0">
@@ -165,13 +164,13 @@ export function HomeView() {
           )}
 
           {/* Notes section */}
-          {(shouldShowNoteSkeletons || folderNotes.length > 0) && (
+          {(shouldShowNoteSkeletons || hasNotes) && (
             <section>
               <SectionHeader label="Notes" />
               <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
                 {shouldShowNoteSkeletons
                   ? [...Array(Math.min(6, !isVaultLoading ? expectedNoteCount : 6))].map((_, i) => <NoteCardSkeleton key={i} />)
-                  : [...folderNotes]
+                  : [...notes]
                       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.title.localeCompare(b.title))
                       .map((card) => <NoteCard key={card.path} card={card} />)}
               </div>

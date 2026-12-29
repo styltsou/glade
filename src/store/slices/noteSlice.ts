@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { offerLinkUpdates } from "@/lib/linkUpdates";
 import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } from "@/lib/fileChanges";
 import * as T from "@/lib/tabs";
+import { mapCards } from "./homeSlice";
 import { isAbsolutePath } from "@/lib/links";
 import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
 import type { PageNote } from "@/lib/webPage";
@@ -156,6 +157,7 @@ function movedState(s: StoreState, from: string, to: string): Partial<StoreState
     expandedFolders: s.expandedFolders.map(move),
     pinnedNotePaths: s.pinnedNotePaths.map(move),
     currentFolder: s.currentFolder === null ? null : move(s.currentFolder),
+    folderNotes: moveKeys(s.folderNotes),
     noteEditMode: moveKeys(s.noteEditMode),
     noteScrollPositions: moveKeys(s.noteScrollPositions),
     isRawMode: moveKeys(s.isRawMode),
@@ -558,7 +560,7 @@ const noteActions = (
           entries: removeEntryFromTree(state.entries, path),
           noteCache,
           idToPath,
-          folderNotes: state.folderNotes.filter((n: { path: string }) => n.path !== path),
+          folderNotes: mapCards(state.folderNotes, (cards) => cards.filter((n) => n.path !== path)),
           closedTabs: T.removeClosed(state.closedTabs, path),
           // Not open anywhere, but tabs may still be able to go back to it.
           tabsState: T.removePath(state.tabsState, path),
@@ -661,14 +663,14 @@ const noteActions = (
       return true;
     });
 
-    const newFolderNotes = folderNotes.filter((n: { path: string }) => {
+    const newFolderNotes = mapCards(folderNotes, (cards) => cards.filter((n) => {
       if (n.path === path) return false;
       if (path.includes('/')) {
         const folderPrefix = path + '/';
         if (n.path.startsWith(folderPrefix)) return false;
       }
       return true;
-    });
+    }));
 
     set({
       entries: newEntries,

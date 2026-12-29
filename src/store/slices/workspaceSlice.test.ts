@@ -187,7 +187,7 @@ describe("disk cache refresh", () => {
   });
 
   it("refreshes tree, tags, folder cards and pins and expires cached background content", async () => {
-    useStore.setState({ target: { kind: "folder", path: "/notes" }, noteCache: { "background.md": note("background.md") } });
+    useStore.setState({ target: { kind: "folder", path: "/notes" }, tabsState: T.rootTabs(), noteCache: { "background.md": note("background.md") } });
     await useStore.getState().refreshTree(true);
     expect(useStore.getState().noteCache).toEqual({});
     expect(invoke).toHaveBeenCalledWith("list_vault", { refresh: true });

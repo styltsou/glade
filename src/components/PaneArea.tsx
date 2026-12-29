@@ -125,7 +125,7 @@ export function PaneArea() {
               // show, and no note of its own to load: offer the ways forward.
               <EmptyPane />
             ) : (
-              <HomeView />
+              <HomeView folder={pane.folder ?? null} />
             )}
           </div>
         </div>

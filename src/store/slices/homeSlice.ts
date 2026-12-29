@@ -1,16 +1,18 @@
 import { StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import type { NoteCard } from "@/types";
+import * as T from "@/lib/tabs";
 
 export interface HomeSlice {
   pinnedNotes: NoteCard[];
-  folderNotes: NoteCard[];
-  isHomeLoading: boolean;
-  isFolderNotesLoading: boolean;
+  /** Cards of the folder overviews on screen, by folder ("" = the root). A folder not read yet has no entry. */
+  folderNotes: Record<string, NoteCard[]>;
+  /** The folder shown in the focused pane, for commands. A folder overview shows its own tab's folder instead. */
   currentFolder: string | null;
 
   loadPinned: () => Promise<void>;
-  loadFolderNotes: (path?: string | null) => Promise<void>;
+  /** Read the cards of every folder overview on screen. */
+  loadFolderNotes: () => Promise<void>;
   loadAll: () => Promise<void>;
   pinNote: (path: string) => Promise<void>;
   unpinNote: (path: string) => Promise<void>;
@@ -21,11 +23,14 @@ export interface HomeSlice {
 
 import type { StoreState } from "../index";
 
+/** Change the cards of every folder overview on screen. */
+export function mapCards(folderNotes: Record<string, NoteCard[]>, change: (cards: NoteCard[]) => NoteCard[]): Record<string, NoteCard[]> {
+  return Object.fromEntries(Object.entries(folderNotes).map(([folder, cards]) => [folder, change(cards)]));
+}
+
 export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set, get) => ({
   pinnedNotes: [],
-  folderNotes: [],
-  isHomeLoading: false,
-  isFolderNotesLoading: false,
+  folderNotes: {},
   currentFolder: null,
 
   loadPinned: async () => {
@@ -43,36 +48,27 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
     }
   },
 
-  loadFolderNotes: async (path) => {
-    const { target, filesVersion, currentFolder } = get();
-    try {
-      const folderPath = path === undefined ? get().currentFolder : path;
-      if (get().folderNotes.length === 0) set({ isFolderNotesLoading: true });
-      const folderNotes = await invoke<NoteCard[]>("get_notes_in_folder", { 
-        folder: folderPath || null 
+  loadFolderNotes: async () => {
+    const { target, filesVersion } = get();
+    await Promise.all(T.shownFolders(get().tabsState).map(async (folder) => {
+      let cards: NoteCard[] | null = null;
+      try {
+        cards = await invoke<NoteCard[]>("get_notes_in_folder", { folder });
+      } catch (e) {
+        console.error("Failed to load folder notes:", e);
+      }
+      if (get().target !== target || get().filesVersion !== filesVersion) return;
+      set((s) => {
+        const read = { ...s.folderNotes, [folder ?? ""]: cards ?? s.folderNotes[folder ?? ""] ?? [] };
+        // Folders no longer on screen are read again when they come back.
+        const shown = T.shownFolders(s.tabsState).map((f) => f ?? "");
+        return { folderNotes: Object.fromEntries(Object.entries(read).filter(([path]) => shown.includes(path))) };
       });
-      if (get().target !== target || get().filesVersion !== filesVersion || get().currentFolder !== currentFolder) return;
-      set({ folderNotes, isFolderNotesLoading: false });
-    } catch (e) {
-      if (get().target !== target || get().filesVersion !== filesVersion || get().currentFolder !== currentFolder) return;
-      console.error("Failed to load folder notes:", e);
-      set({ isFolderNotesLoading: false });
-    }
+    }));
   },
 
   loadAll: async () => {
-    const { folderNotes, pinnedNotes } = get();
-    const hasData = pinnedNotes.length > 0 || folderNotes.length > 0;
-
-    if (!hasData) {
-      set({ isHomeLoading: true });
-    }
-
-    try {
-      await Promise.all([get().loadPinned(), get().loadFolderNotes()]);
-    } finally {
-      set({ isHomeLoading: false });
-    }
+    await Promise.all([get().loadPinned(), get().loadFolderNotes()]);
   },
 
   onNoteOpened: (_note: NoteCard) => {
@@ -84,13 +80,11 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
   pinNote: async (path: string) => {
     const previousPinned = get().pinnedNotes;
 
-    const noteToPin = get().folderNotes.find((n: NoteCard) => n.path === path);
+    const noteToPin = Object.values(get().folderNotes).flat().find((n: NoteCard) => n.path === path);
     if (noteToPin) {
       set({
         pinnedNotes: [...previousPinned, { ...noteToPin, pinned: true }],
-        folderNotes: get().folderNotes.map((n: NoteCard) => 
-          n.path === path ? { ...n, pinned: true } : n
-        ),
+        folderNotes: mapCards(get().folderNotes, (cards) => cards.map((n) => (n.path === path ? { ...n, pinned: true } : n))),
       });
     }
 
@@ -112,9 +106,7 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
     if (noteToUnpin) {
       set({
         pinnedNotes: previousPinned.filter((n: NoteCard) => n.path !== path),
-        folderNotes: get().folderNotes.map((n: NoteCard) => 
-          n.path === path ? { ...n, pinned: false } : n
-        ),
+        folderNotes: mapCards(get().folderNotes, (cards) => cards.map((n) => (n.path === path ? { ...n, pinned: false } : n))),
       });
     }
 

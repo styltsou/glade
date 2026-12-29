@@ -287,7 +287,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       tabDropTarget: null,
       currentFolder: null,
       pinnedNotes: [],
-      folderNotes: [],
+      folderNotes: {},
       isVaultLoaded: false,
     });
 

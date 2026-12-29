@@ -140,6 +140,15 @@ export function findOpen(state: TabsState, path: string): { group: number; tabId
 	return null;
 }
 
+/**
+ * The folder overviews on screen, one per pane showing one (`null` = the root).
+ * A blank page shows the root's.
+ */
+export function shownFolders(state: TabsState): (string | null)[] {
+	const tabs = state.groups.map(activeTabOf).filter((t) => t.id !== "" && !t.graph && t.path === null);
+	return [...new Set(tabs.map((t) => t.folder ?? null))];
+}
+
 /** Where a folder overview (`null` = the root) is already open. Prefers the focused pane. */
 export function findFolder(state: TabsState, folder: string | null): { group: number; tabId: string } | null {
 	const order = state.groups.map((_, i) => i).sort((a, b) => (a === state.focused ? -1 : b === state.focused ? 1 : a - b));

@@ -90,7 +90,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
       if (!tab.path) {
         // A folder overview follows its tab; the blank page has no folder.
         set({ activeNote: null, currentFolder: typeof tab.folder === "string" ? tab.folder : null });
-        if (tab.folder !== undefined) void get().loadFolderNotes(typeof tab.folder === "string" ? tab.folder : null);
+        if (tab.folder !== undefined) void get().loadFolderNotes();
         return;
       }
       const cached = get().noteCache[tab.path];
@@ -121,9 +121,8 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
         tabsState: T.openFolder(get().tabsState, folder),
         activeNote: null,
         currentFolder: folder,
-        folderNotes: [],
       });
-      void get().loadFolderNotes(folder);
+      void get().loadFolderNotes();
     },
 
     openFolderToSide: (folder) => apply(T.openFolderToTheSide(get().tabsState, folder)),
