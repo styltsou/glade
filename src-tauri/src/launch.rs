@@ -1,6 +1,7 @@
 //! Routing "open this path" requests (CLI, OS file association, Home, quick
-//! switcher) to windows: in-app opens reuse their window; external opens reuse
-//! idle Home windows or create a window for the new root.
+//! switcher) to windows: in-app opens reuse their window, except that a file from
+//! outside the folder it shows gets its own; that and external opens reuse idle Home
+//! windows or create a window for the new root.
 
 #[cfg(target_os = "linux")]
 use std::ffi::OsString;
@@ -25,9 +26,13 @@ fn focus(app: &AppHandle, label: &str) {
     }
 }
 
-/// In-app opens stay in the calling window; external opens only reuse Home.
-fn reusable_window(ws: &Workspaces, labels: Vec<String>, prefer: Option<&str>) -> Option<String> {
-    if let Some(p) = prefer {
+/// In-app opens stay in the calling window, but a single file never takes the place of
+/// a folder there. That and external opens only reuse Home.
+fn reusable_window(ws: &Workspaces, labels: Vec<String>, prefer: Option<&str>, opening: &Target) -> Option<String> {
+    let replaces_folder = |label: &str| {
+        matches!(opening, Target::File(_)) && matches!(ws.target(label), Some(Target::Folder(_)))
+    };
+    if let Some(p) = prefer.filter(|p| !replaces_folder(p)) {
         if labels.iter().any(|l| l == p) {
             return Some(p.to_string());
         }
@@ -107,7 +112,7 @@ pub fn open_path(app: &AppHandle, path: &Path, prefer: Option<&str>) -> Result<(
     }
 
     let labels = app.webview_windows().keys().cloned().collect();
-    let label = match reusable_window(&ws, labels, prefer) {
+    let label = match reusable_window(&ws, labels, prefer, &target) {
         Some(label) => {
             ws.set_target(&label, target.clone());
             let _ = app.emit_to(label.as_str(), "workspace-changed", target.info());
@@ -256,21 +261,32 @@ mod tests {
         let ws = Workspaces::default();
         ws.set_target("main", Target::Folder("/notes".into()));
         let labels = vec!["home".into(), "main".into()];
-        assert_eq!(reusable_window(&ws, labels, Some("main")).as_deref(), Some("main"));
+        assert_eq!(reusable_window(&ws, labels, Some("main"), &Target::Folder("/other".into())).as_deref(), Some("main"));
     }
 
     #[test]
     fn in_app_open_reuses_a_loose_file_window() {
         let ws = Workspaces::default();
         ws.set_target("main", Target::File("/notes/a.md".into()));
-        assert_eq!(reusable_window(&ws, vec!["main".into()], Some("main")).as_deref(), Some("main"));
+        assert_eq!(reusable_window(&ws, vec!["main".into()], Some("main"), &Target::File("/other/b.md".into())).as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn a_file_from_elsewhere_leaves_the_open_folder_alone() {
+        let ws = Workspaces::default();
+        ws.set_target("main", Target::Folder("/notes".into()));
+        let file = Target::File("/other/b.md".into());
+        assert_eq!(reusable_window(&ws, vec!["main".into()], Some("main"), &file), None);
+        // A window on Home is free to show it.
+        assert_eq!(reusable_window(&ws, vec!["main".into(), "home".into()], Some("main"), &file).as_deref(), Some("home"));
+        assert_eq!(reusable_window(&ws, vec!["main".into(), "home".into()], Some("home"), &file).as_deref(), Some("home"));
     }
 
     #[test]
     fn external_open_does_not_replace_an_open_folder() {
         let ws = Workspaces::default();
         ws.set_target("main", Target::Folder("/notes".into()));
-        assert_eq!(reusable_window(&ws, vec!["main".into()], None), None);
+        assert_eq!(reusable_window(&ws, vec!["main".into()], None, &Target::Folder("/other".into())), None);
     }
 
     #[test]
@@ -278,7 +294,7 @@ mod tests {
         let ws = Workspaces::default();
         ws.set_target("main", Target::Folder("/notes".into()));
         let labels = vec!["main".into(), "home".into()];
-        assert_eq!(reusable_window(&ws, labels, None).as_deref(), Some("home"));
+        assert_eq!(reusable_window(&ws, labels, None, &Target::Folder("/other".into())).as_deref(), Some("home"));
     }
 
     #[test]
