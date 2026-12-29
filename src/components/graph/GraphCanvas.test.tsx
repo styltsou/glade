@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, createRef, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { useStore } from "@/store";
 import { graphSession, type NoteGraphSnapshot } from "@/lib/graph";
 import { GraphCanvas, type GraphControls } from "./GraphCanvas";
 
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   observers: [] as (() => void)[],
 }));
 vi.mock("motion/react", () => ({ useReducedMotion: () => false }));
+// Sigma's layers need WebGL, which jsdom lacks.
+vi.mock("@/lib/graphNodeLight", () => ({ litNodeLayers: () => ["fill", "light"] }));
 vi.mock("sigma/utils", () => ({ animateNodes: mocks.animate }));
 vi.mock("@/lib/graphLayoutRunner", () => ({ runGraphLayout: (_graph: unknown, incremental: boolean) => {
   let resolve!: (value: Positions) => void;
@@ -126,6 +129,17 @@ it("cancels the layout and releases the renderer on unmount, retaining the camer
   expect(session.bbox).toEqual({ x: [-1, 1], y: [-2, 2] });
 });
 
+
+it("shades nodes with the rich icons only, and keeps the camera when that changes", async () => {
+  useStore.setState({ iconStyle: "rich" });
+  render(); await finish(0);
+  expect(mocks.renderers[0].options.primitives).toEqual({ nodes: { layers: ["fill", "light"] } });
+  act(() => useStore.setState({ iconStyle: "minimal" }));
+  expect(mocks.renderers).toHaveLength(2);
+  expect(mocks.renderers[1].options.primitives).toBeUndefined();
+  expect(mocks.renderers[1].camera.setState).toHaveBeenCalledWith({ x: 0.4, y: 0.6, ratio: 0.5, angle: 0 });
+  act(() => useStore.setState({ iconStyle: "rich" }));
+});
 
 it("highlights only node shapes without changing node size", async () => {
   render(); await finish(0);

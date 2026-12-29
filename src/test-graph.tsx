@@ -1,4 +1,4 @@
-// Development-only graph preview: ?nodes=5000 for a large synthetic network.
+// Development-only graph preview: ?nodes=5000 for a large synthetic network, ?flat for the minimal icon style.
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "./index.css";
@@ -16,8 +16,10 @@ for (let i = 0; i < count - 4; i++) {
 }
 // ?orphans=N adds unlinked notes; a few linked pairs sit apart from the main network.
 const orphans = Math.max(0, Number(new URLSearchParams(location.search).get("orphans")) || 8);
-for (let i = 0; i < orphans + 6; i++) nodes.push({ path: `Inbox/loose-${i}.md`, title: `Loose note ${i + 1}`, tags: [] });
-for (let i = 0; i < 3; i++) edges.push([`Inbox/loose-${orphans + i * 2}.md`, `Inbox/loose-${orphans + i * 2 + 1}.md`]);
+const nested = ["Inbox", "Inbox/Web clips", "Inbox/Web clips/Articles", "Projects/Glade", "Projects/Glade/Releases"];
+const loose = (i: number) => `${nested[i % nested.length]}/loose-${i}.md`;
+for (let i = 0; i < orphans + 6; i++) nodes.push({ path: loose(i), title: `Loose note ${i + 1}`, tags: [] });
+for (let i = 0; i < 3; i++) edges.push([loose(orphans + i * 2), loose(orphans + i * 2 + 1)]);
 const snapshot: NoteGraphSnapshot = { nodes, edges, unreadable: 0, limited: count >= 20000 };
 mockWindows("main");
 mockIPC((command, args) => {
@@ -35,13 +37,15 @@ const { openGraph, rootTabs } = await import("@/lib/tabs");
 const { PaneArea } = await import("@/components/PaneArea");
 const { TabStrip } = await import("@/components/TabStrip");
 const { CommandPalette } = await import("@/components/CommandPalette");
+const { KindIconPaints } = await import("@/components/KindIcon");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const root = "/preview/Notes";
-useStore.setState({ target: { kind: "folder", path: root }, tabsState: openGraph(rootTabs()), workspaceReady: true });
+useStore.setState({ target: { kind: "folder", path: root }, tabsState: openGraph(rootTabs()), workspaceReady: true, iconStyle: new URLSearchParams(location.search).has("flat") ? "minimal" : "rich" });
 document.documentElement.dataset.theme = "glade";
 document.documentElement.dataset.mode = new URLSearchParams(location.search).has("dark") ? "dark" : "light";
 createRoot(document.getElementById("root")!).render(
   <TooltipProvider>
+    <KindIconPaints />
     <div className="flex h-screen flex-col bg-sidebar p-2">
       <div className="h-10 shrink-0"><TabStrip /></div>
       <main className="relative flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">

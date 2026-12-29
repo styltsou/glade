@@ -4,6 +4,7 @@ import { animateNodes } from "sigma/utils";
 import { useReducedMotion } from "motion/react";
 import { useStore } from "@/store";
 import { syncNoteGraph, type GraphSession, type NoteGraphSnapshot, type NoteNode } from "@/lib/graph";
+import { litNodeLayers } from "@/lib/graphNodeLight";
 import { runGraphLayout, type LayoutRun } from "@/lib/graphLayoutRunner";
 
 export interface GraphControls {
@@ -65,6 +66,8 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
   const run = useRef<LayoutRun | null>(null);
   const stopAnimation = useRef<(() => void) | null>(null);
   const reducedMotion = useReducedMotion();
+  // The nodes follow the icons: shaded, or flat with the minimal ones.
+  const shaded = useStore((s) => s.iconStyle === "rich");
   const motion = useRef(reducedMotion);
   motion.current = reducedMotion;
   const [error, setError] = useState<string | null>(null);
@@ -161,6 +164,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
     let sigma: Sigma<NoteNode>;
     try {
       sigma = new Sigma(graph, host, {
+        ...(shaded && { primitives: { nodes: { layers: litNodeLayers() } } }),
         settings: {
           // Labels come from a collision grid: roughly one per cell at the fitted
           // zoom (the most-linked notes first), filling in as you zoom in.
@@ -253,7 +257,7 @@ export const GraphCanvas = forwardRef<GraphControls, Props>(function GraphCanvas
       sigma.kill();
       renderer.current = null;
     };
-  }, [session, reducedMotion, fontReady, ready]);
+  }, [session, reducedMotion, fontReady, ready, shaded]);
 
   useEffect(() => {
     if (focused.current && !props.visible.has(focused.current)) {

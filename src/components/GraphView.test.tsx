@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { useStore } from "@/store";
 import { TooltipProvider } from "./ui/tooltip";
 import { GraphView } from "./GraphView";
+import { graphFolders } from "./graph/GraphFilterFields";
 import type { NoteGraphSnapshot } from "@/lib/graph";
 
 const { invoke, focus, fit, zoom } = vi.hoisted(() => ({ invoke: vi.fn(), focus: vi.fn(), fit: vi.fn(), zoom: vi.fn() }));
@@ -29,6 +30,9 @@ const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(210); }
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
+  // The result list and the filter dropdowns need both, and jsdom has neither.
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   invoke.mockReset().mockResolvedValue(snapshot);
   focus.mockReset(); fit.mockReset(); zoom.mockReset();
   useStore.setState(initial, true);
@@ -41,6 +45,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   useStore.setState(initial, true);
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -123,6 +128,63 @@ it("tells you when nothing matches the search", async () => {
   await render("/no-match"); await settle();
   await search("zzz");
   expect(host.querySelector('[aria-label="Matching notes"]')?.textContent).toBe("No notes match.");
+});
+
+it("moves through results with the arrow keys while the field keeps the focus", async () => {
+  await render("/arrows"); await settle();
+  const input = await search("a");
+  const picked = () => host.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  expect(picked()).toBe("Alpha");
+  await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+  expect(picked()).toBe("Beta");
+  await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(focus).toHaveBeenCalledExactlyOnceWith("b.md");
+});
+
+it("focuses a clicked result, and opens it with Ctrl/Cmd", async () => {
+  const openNote = vi.fn();
+  useStore.setState({ openNote } as never);
+  await render("/click-result"); await settle();
+  const click = (ctrlKey: boolean) => act(async () => {
+    host.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey }));
+  });
+  await search("beta"); await click(false);
+  expect(focus).toHaveBeenCalledExactlyOnceWith("b.md");
+  expect(openNote).not.toHaveBeenCalled();
+  await search("beta"); await click(true);
+  expect(openNote).toHaveBeenCalledExactlyOnceWith("b.md", "tab");
+});
+
+it("filters with the app's own controls and resets", async () => {
+  invoke.mockResolvedValue({ ...snapshot, nodes: [...snapshot.nodes, { path: "Inbox/c.md", title: "Loose", tags: [] }] });
+  await render("/filters"); await settle();
+  expect(host.textContent).toContain("3 notes");
+  await act(async () => (host.querySelector('[aria-label="Graph filters"]') as HTMLButtonElement).click());
+  const panel = document.querySelector('[data-slot="popover-content"]')!;
+  expect(panel.querySelectorAll('[data-slot="select-trigger"]')).toHaveLength(2);
+  const reset = () => [...panel.querySelectorAll("[data-shown] button")].find((b) => b.textContent === "Reset filters") as HTMLButtonElement | undefined;
+  expect(reset()).toBeUndefined();
+  const unlinked = [...panel.querySelectorAll("label")].find((l) => l.textContent === "Show unlinked notes")!;
+  await act(async () => (unlinked.querySelector('[role="checkbox"]') as HTMLButtonElement).click());
+  expect(host.textContent).toContain("2 notes");
+  await act(async () => reset()!.click());
+  expect(host.textContent).toContain("3 notes");
+  expect(reset()).toBeUndefined();
+});
+
+it("draws a line for each folder a folder is in", async () => {
+  invoke.mockResolvedValue({ ...snapshot, nodes: [{ path: "Work/Plans/a.md", title: "Plan", tags: [] }], edges: [] });
+  await render("/folder-lines"); await settle();
+  await act(async () => (host.querySelector('[aria-label="Graph filters"]') as HTMLButtonElement).click());
+  const trigger = document.querySelector('[aria-label="Filter graph by folder"]')!;
+  await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const rows = [...document.querySelectorAll('[data-slot="select-item"]')];
+  expect(rows.map((row) => [row.textContent, row.querySelectorAll("[data-indent-line]").length])).toEqual([["All folders", 0], ["Work", 0], ["Plans", 1]]);
+});
+
+it("lists every folder right above what is in it", () => {
+  const notes = ["Work/Plans/a.md", "Work notes/b.md", "Work/c.md", "d.md"].map((path) => ({ path, title: path, tags: [] }));
+  expect(graphFolders(notes)).toEqual(["Work", "Work/Plans", "Work notes"]);
 });
 
 it("stacks fit below the zoom controls and has no breadcrumb or hint text", async () => {

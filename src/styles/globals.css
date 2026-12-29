@@ -103,6 +103,8 @@ textarea:focus:not([aria-invalid="true"]) {
   /* Floating surfaces (menus, palette, dialogs): hairline ring + soft drop. */
   --elev-pop: 0 0 0 1px hsl(var(--foreground) / 0.1), 0 2px 4px rgb(var(--shadow-rgb) / 0.06),
     0 12px 32px -6px rgb(var(--shadow-rgb) / 0.26);
+  /* The same edge with the smallest shadow, for cards that should lie almost flat. */
+  --elev-pop-xs: 0 0 0 1px hsl(var(--foreground) / 0.1), var(--elev-xs);
 
   /* Glass: how much of the page's colour is in each surface, and what happens to
      the page behind it. Light brightens that a little, or the dimmed page and its

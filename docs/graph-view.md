@@ -18,21 +18,30 @@ the root. The normal folder scanner's exclusions and 20,000-file cap apply.
 
 Clicking a node or its label opens/focuses the note in a separate tab; Alt-click
 opens it in the other pane. Search highlights matching titles and paths while
-keeping surrounding nodes visible. Arrow keys move through search results;
-Enter focuses a result in the graph and Ctrl/Cmd+Enter (or Ctrl/Cmd-click)
-opens it. Folder and tag filters, unlinked-note visibility, and label
-visibility live in the shared popover. A folder filter includes descendants;
+keeping surrounding nodes visible. The first result is picked as you
+type, and arrow keys move the pick while the field keeps the focus. Enter (or a
+click) focuses the picked note in the graph and Ctrl/Cmd+Enter (or
+Ctrl/Cmd-click) opens it. Folder and tag dropdowns, unlinked-note visibility,
+and label visibility live in the filter popover, whose button is tinted while
+something is filtered out. A folder filter includes descendants;
 edges are shown only when both endpoints pass the filters.
 
 The canvas fills the pane; there is no header or breadcrumb (the tab already
-names the view). Search and the filter button float in the top-right corner.
-Zoom in, zoom out and fit are stacked in the bottom-right corner. Note and
+names the view). Search and the filter button share one field in the top-right
+corner; zoom in, zoom out and fit are stacked in the bottom-right corner. Both
+look set into the page, with the fill of the sidebar's active row and no shadow;
+only the result list and the filter popover are raised, as menus, and in dark
+mode those are a step lighter than other menus so they stand out from the canvas.
+They use the smallest shadow. While something is filtered out, **Reset filters**
+floats under the filter card, tinted with the theme's accent. Note and
 connection counts sit in the bottom-left corner. Colors use the app's semantic
 theme tokens.
 
 Nodes are sized by link count (4px radius for an unlinked note, up to 13px for
-hubs at the fitted zoom) and grow as you zoom in. Note titles appear below
-nodes. A collision grid shows about one label per 70px cell at the fitted zoom
+hubs at the fitted zoom) and grow as you zoom in. They are softly lit from above
+like the graph's icon, faintly when small; Settings → Appearance → Style →
+**Minimal** draws them flat. Note titles appear below nodes. A collision grid
+shows about one label per 70px cell at the fitted zoom
 (best-linked notes first) and fills in as you zoom in. Hovering a note names it
 and all its neighbours, hides other labels and highlights its connections. Only
 the node itself triggers hover; its size stays fixed while highlighted. Labels
@@ -121,6 +130,17 @@ indexing cap are reported in the view.
 - Not checked: Sigma rendering itself. The browser pane used for this pass has
   no WebGL, so the drawn graph, node animation and the resize fix still need
   a look in the desktop app.
+
+### Inset controls and shared inputs (2026-12-29)
+
+- Typecheck passed, and the graph view tests cover arrow-key picking, clicked
+  results, the filter controls, reset and folder order.
+- Browser preview, light and dark: search results, folder dropdown and
+  checkboxes. Headless Chrome with software WebGL, light and dark: the controls
+  over a drawn graph, and flat next to lit nodes, fitted and zoomed in.
+- WebKitGTK frame times while zooming, flat and lit alike: median 17 ms at 1,000
+  and 5,000 notes; p95 17–19 ms at 1,000 and 51–53 ms at 5,000. Not checked by
+  eye in the desktop app.
 
 ## Remaining validation
 

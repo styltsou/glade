@@ -1,16 +1,24 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Command as CommandPrimitive } from "cmdk";
 import { Maximize, Minus, Plus, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
+import { HighlightedText } from "@/components/command-palette/HighlightedText";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
-import { baseName } from "@/lib/paths";
+import { baseName, dirName } from "@/lib/paths";
 import { DEFAULT_GRAPH_FILTERS, graphSession, projectNoteGraph, type GraphFilters, type NoteGraphSnapshot } from "@/lib/graph";
+import { cn } from "@/lib/utils";
 import { GraphCanvas, type GraphControls } from "@/components/graph/GraphCanvas";
+import { GraphFilterFields } from "@/components/graph/GraphFilterFields";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
 
-const controlClass = "press flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-40";
-const panelClass = "rounded-lg border border-border/60 bg-background/90 shadow-sm backdrop-blur-sm";
+/** Set into the page like the sidebar's active row, not lifted off it. Opaque, or the notes behind would show through. */
+const insetClass = "rounded-lg bg-[color-mix(in_srgb,hsl(var(--foreground))_7%,hsl(var(--background)))] shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]";
+/** Over the canvas in dark mode, the menus' glass alone is as black as what is behind it, and a shadow hardly shows. */
+const raisedClass = "dark:bg-muted/85!";
+const controlClass = "press flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40";
 
 export function GraphView({ root }: { root: string }) {
   const filesVersion = useStore((s) => s.filesVersion);
@@ -24,7 +32,7 @@ export function GraphView({ root }: { root: string }) {
   const deferredQuery = useDeferredValue(query);
   const [searchOpen, setSearchOpen] = useState(false);
   const controls = useRef<GraphControls>(null);
-  const searchBox = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState("");
   const loaded = useRef(!!session.snapshot);
 
   useEffect(() => {
@@ -45,17 +53,9 @@ export function GraphView({ root }: { root: string }) {
   }, [session, filesVersion, savedVersion, retry]);
 
   const projection = useMemo(() => snapshot ? projectNoteGraph(snapshot, filters, deferredQuery) : null, [snapshot, filters, deferredQuery]);
-  const options = useMemo(() => {
-    const folders = new Set<string>();
-    const tags = new Set<string>();
-    for (const note of snapshot?.nodes ?? []) {
-      const parts = note.path.split("/");
-      parts.pop();
-      while (parts.length) { folders.add(parts.join("/")); parts.pop(); }
-      note.tags.forEach((tag) => tags.add(tag));
-    }
-    return { folders: [...folders].sort(), tags: [...tags].sort() };
-  }, [snapshot]);
+  const results = projection?.results ?? [];
+  // The best match is picked until the arrow keys or the pointer move to another.
+  const active = results.some((note) => note.path === picked) ? picked : results[0]?.path ?? "";
 
   function updateFilters(change: Partial<GraphFilters>) {
     const next = { ...filters, ...change };
@@ -63,7 +63,7 @@ export function GraphView({ root }: { root: string }) {
     setFilters(next);
   }
 
-  /** Enter focuses the note in the graph; Ctrl/Cmd+Enter (or click) opens it. */
+  /** Enter or a click focuses the note in the graph; with Ctrl/Cmd it opens. */
   function chooseNote(path: string, event: KeyboardEvent | MouseEvent) {
     if (event.metaKey || event.ctrlKey) void useStore.getState().openNote(path, "tab");
     else controls.current?.focus(path);
@@ -85,12 +85,12 @@ export function GraphView({ root }: { root: string }) {
               <KindIcon kind="graph" className="mb-2 size-7 text-muted-foreground/50" richClassName="size-10" />
               <p className="text-sm font-medium">{snapshot.nodes.length ? "No notes match these filters" : "No notes in this folder yet"}</p>
               <p className="max-w-xs text-[13px] text-muted-foreground">{snapshot.nodes.length ? "Choose another folder or tag to explore its connections." : "Add Markdown notes and link them to see their connections here."}</p>
-              {filtering && <button type="button" onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)} className="mt-2 rounded-md bg-muted px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring">Clear filters</button>}
+              {filtering && <Button variant="secondary" size="sm" className="mt-2" onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)}>Clear filters</Button>}
             </div>}
-            <div className={`absolute bottom-3 right-3 flex flex-col gap-0.5 p-0.5 ${panelClass}`}>
+            <div className={cn("absolute right-3 bottom-3 flex flex-col gap-0.5 p-0.5", insetClass)}>
               <Tip label="Zoom in" side="left"><button type="button" aria-label="Zoom in" onClick={() => controls.current?.zoom("in")} className={controlClass} disabled={empty}><Plus className="size-4" /></button></Tip>
               <Tip label="Zoom out" side="left"><button type="button" aria-label="Zoom out" onClick={() => controls.current?.zoom("out")} className={controlClass} disabled={empty}><Minus className="size-4" /></button></Tip>
-              <div className="mx-1 h-px bg-border/60" />
+              <div className="mx-1.5 h-px bg-foreground/10" />
               <Tip label="Fit graph" side="left"><button type="button" aria-label="Fit graph" onClick={() => controls.current?.fit()} className={controlClass} disabled={empty}><Maximize className="size-3.5" /></button></Tip>
             </div>
             <p className="pointer-events-none absolute bottom-3 left-4 flex items-center gap-2 text-xs text-muted-foreground">
@@ -103,60 +103,88 @@ export function GraphView({ root }: { root: string }) {
           </>
         ) : !error && <div role="status" className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">Loading note connections…</div>}
       </div>
-      <div className={`absolute right-3 top-3 flex w-[min(280px,calc(100%-24px))] items-center gap-0.5 p-0.5 ${panelClass}`}>
-        <div ref={searchBox} className="relative min-w-0 flex-1" onFocus={() => setSearchOpen(true)} onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
-        }} onKeyDown={(event) => {
-          if (event.key === "Escape") { setQuery(""); setSearchOpen(false); event.stopPropagation(); }
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-          const items = [...(searchBox.current?.querySelectorAll<HTMLElement>("input, [data-graph-result]") ?? [])];
-          const index = items.indexOf(document.activeElement as HTMLElement);
-          const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-          if (items[next]) { event.preventDefault(); items[next].focus(); }
-        }}>
-          <Search aria-hidden className="pointer-events-none absolute left-2 top-[7px] size-3.5 text-muted-foreground" />
-          <input aria-label="Search graph notes" placeholder="Find a note…" value={query} onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }} onKeyDown={(event) => {
-            if (event.key === "Enter" && projection?.results[0]) { event.preventDefault(); chooseNote(projection.results[0].path, event); }
-          }} className="h-7 w-full rounded-md bg-transparent pl-7 pr-7 text-[13px] outline-none placeholder:text-muted-foreground" />
-          {query && <button type="button" aria-label="Clear graph search" onClick={() => setQuery("")} className="absolute right-0 top-0 flex size-7 items-center justify-center rounded-md text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" /></button>}
+      <div className={cn("absolute top-3 right-3 z-20 flex w-[min(300px,calc(100%-24px))] items-center p-0.5 transition-shadow has-[input:focus]:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35)]", insetClass)}>
+        <CommandPrimitive
+          label="Search graph notes"
+          shouldFilter={false}
+          loop
+          value={active}
+          onValueChange={setPicked}
+          className="flex min-w-0 flex-1 items-center"
+          onFocus={() => setSearchOpen(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              if (query) setQuery("");
+              else (event.target as HTMLElement).blur();
+            }
+            if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") {
+              event.preventDefault();
+              if (query.trim() && active) chooseNote(active, event);
+            }
+          }}
+        >
+          <Search aria-hidden className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground" />
+          <CommandPrimitive.Input
+            placeholder="Find a note…"
+            value={query}
+            onValueChange={(value) => { setQuery(value); setPicked(""); setSearchOpen(true); }}
+            className="h-7 min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-muted-foreground"
+          />
+          {query && <button type="button" aria-label="Clear graph search" onMouseDown={(event) => event.preventDefault()} onClick={() => setQuery("")} className={controlClass}><X className="size-3.5" /></button>}
           {searchOpen && query.trim() && projection && (
-            <div className="absolute -left-0.5 top-9 z-20 max-h-72 w-[calc(100%+40px)] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg" aria-label="Matching notes">
-              {projection.results.length ? projection.results.map((result) => (
-                <button type="button" data-graph-result key={result.path} onClick={(event) => chooseNote(result.path, event)} onKeyDown={(event) => {
-                  if (event.key === "Enter") { event.preventDefault(); chooseNote(result.path, event); }
-                }} className="block w-full rounded-md px-3 py-2 text-left outline-none hover:bg-muted focus-visible:bg-muted">
-                  <span className="block truncate text-[13px] font-medium">{result.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{result.path}</span>
-                </button>
-              )) : <p className="p-3 text-[13px] text-muted-foreground">No notes match{filtering ? " these filters" : ""}.</p>}
+            <div
+              className={cn("glass-menu absolute inset-x-0 top-full mt-1.5 overflow-hidden rounded-md text-popover-foreground shadow-(--elev-pop-xs)", raisedClass)}
+              // Keep the focus in the field, or the list would close before the click lands.
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <CommandPrimitive.List label="Matching notes" className="max-h-72 scroll-py-1 overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden">
+                {results.length ? results.map((note) => (
+                  <CommandPrimitive.Item
+                    key={note.path}
+                    value={note.path}
+                    onClickCapture={(event) => chooseNote(note.path, event)}
+                    className="flex h-8 cursor-default items-center gap-2 rounded-sm px-2 text-[13px] outline-hidden select-none transition-none data-[selected=true]:bg-foreground/[0.09]"
+                  >
+                    <KindIcon kind="note" className="size-3.5 shrink-0 text-muted-foreground" richClassName="size-4" />
+                    <span className="min-w-0 truncate"><HighlightedText text={note.title} query={deferredQuery} /></span>
+                    {note.path.includes("/") && <span className="ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs text-muted-foreground">{dirName(note.path)}</span>}
+                  </CommandPrimitive.Item>
+                )) : <p className="px-2 py-4 text-center text-[13px] text-muted-foreground">No notes match{filtering ? " these filters" : ""}.</p>}
+              </CommandPrimitive.List>
             </div>
           )}
-        </div>
+        </CommandPrimitive>
         <Popover>
           <PopoverTrigger asChild>
-            <button type="button" aria-label="Graph filters" className={`${controlClass} ${filtering ? "bg-muted text-foreground" : ""}`}><SlidersHorizontal className="size-4" /></button>
+            <button type="button" aria-label={filtering ? "Graph filters, on" : "Graph filters"} className={cn(controlClass, "aria-expanded:bg-foreground/[0.08] aria-expanded:text-foreground", filtering && "bg-primary/15 text-primary hover:text-primary aria-expanded:bg-primary/15 aria-expanded:text-primary")}><SlidersHorizontal className="size-3.5" /></button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-64 space-y-4 p-4">
-            <h2 className="text-[13px] font-medium">Graph filters</h2>
-            <label className="block space-y-1.5 text-xs text-muted-foreground">Folder
-              <select aria-label="Filter graph by folder" value={filters.folder} onChange={(e) => updateFilters({ folder: e.target.value })} className="h-8 w-full rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">All folders</option>
-                {options.folders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
-              </select>
-            </label>
-            <label className="block space-y-1.5 text-xs text-muted-foreground">Tag
-              <select aria-label="Filter graph by tag" value={filters.tag} onChange={(e) => updateFilters({ tag: e.target.value })} className="h-8 w-full rounded-md border border-border bg-background px-2 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">All tags</option>
-                {options.tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-3 text-[13px]">Show unlinked notes<input type="checkbox" checked={filters.showUnlinked} onChange={(e) => updateFilters({ showUnlinked: e.target.checked })} className="size-3.5 accent-foreground" /></label>
-            <label className="flex items-center justify-between gap-3 text-[13px]">Show labels<input type="checkbox" checked={filters.showLabels} onChange={(e) => updateFilters({ showLabels: e.target.checked })} className="size-3.5 accent-foreground" /></label>
-            {filtering && <button type="button" onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)} className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"><RotateCcw className="size-3" />Reset filters</button>}
+          {/* Holds two surfaces side by side: glass inside glass couldn't blur the page behind it. */}
+          <PopoverContent align="end" sideOffset={8} alignOffset={-2} aria-label="Graph filters" className="w-72 border-0 bg-transparent p-0 shadow-none!">
+            <div className={cn("glass-menu rounded-md p-1.5 shadow-(--elev-pop-xs)", raisedClass)}>
+              <GraphFilterFields notes={snapshot?.nodes ?? []} filters={filters} onChange={updateFilters} />
+            </div>
+            {/* Always there, so a plain transition can bring it in from the first frame and take it out again. */}
+            <div
+              data-shown={filtering || undefined}
+              className="invisible absolute top-full right-0 mt-1.5 origin-top-right scale-[0.97] rounded-md bg-primary/12 opacity-0 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)] backdrop-blur-md transition-[opacity,scale,visibility] duration-75 ease-(--ease-ui) data-shown:visible data-shown:scale-100 data-shown:opacity-100 data-shown:duration-100"
+            >
+              <button
+                type="button"
+                onClick={() => updateFilters(DEFAULT_GRAPH_FILTERS)}
+                className="press flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <RotateCcw aria-hidden className="size-3" />Reset filters
+              </button>
+            </div>
           </PopoverContent>
         </Popover>
       </div>
-      {error && <div role="alert" className={`absolute right-3 top-14 flex max-w-[calc(100%-24px)] items-center gap-3 px-3 py-1.5 text-xs text-muted-foreground ${panelClass}`}><span className="min-w-0 truncate">Couldn’t load the graph: {error}</span><button type="button" onClick={() => setRetry((n) => n + 1)} className="shrink-0 rounded px-2 py-1 text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">Retry</button></div>}
+      {error && <div role="alert" className={cn("absolute top-13 right-3 flex max-w-[calc(100%-24px)] items-center gap-3 py-1 pr-1 pl-3 text-xs text-muted-foreground", insetClass)}><span className="min-w-0 truncate">Couldn’t load the graph: {error}</span><button type="button" onClick={() => setRetry((n) => n + 1)} className="press shrink-0 rounded-md px-2 py-1 text-foreground outline-none hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring/50">Retry</button></div>}
     </section>
   );
 }
