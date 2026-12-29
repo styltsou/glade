@@ -40,6 +40,7 @@ const LABELS: Record<ListedCommand, string> = {
   "reopen-closed-tab": "Reopen closed tab",
   "go-back": "Back",
   "go-forward": "Forward",
+  "open-graph": "Open graph",
   "split-right": "Split right",
 };
 
@@ -60,7 +61,7 @@ const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
       "split-right",
     ],
   },
-  { heading: "Navigate", rows: ["go-back", "go-forward", "toggle-sidebar", "toggle-home", "open-recent", "open-folder", "open-file"] },
+  { heading: "Navigate", rows: ["go-back", "go-forward", "toggle-sidebar", "toggle-home", "open-graph", "open-recent", "open-folder", "open-file"] },
   {
     heading: "Sidebar file tree",
     rows: [

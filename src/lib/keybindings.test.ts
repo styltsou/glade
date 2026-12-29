@@ -19,6 +19,11 @@ describe("tab jump shortcuts", () => {
 		expect(matchesShortcut(press({ code: "Digit1", ctrlKey: true, shiftKey: true }), kb)).toBe(false);
 		expect(matchesShortcut(press({ code: "Digit1" }), kb)).toBe(false);
 	});
+
+	it("binds open graph to Ctrl/Cmd+Shift+G", () => {
+		const kb = bindingFor("open-graph")!;
+		expect(matchesShortcut(press({ code: "KeyG", ctrlKey: true, shiftKey: true }), kb)).toBe(true);
+	});
 });
 
 describe("registry", () => {

@@ -108,6 +108,7 @@ export function WorkspaceMenu({
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
               <Network className="size-4" /> Open graph
+              <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
             </DropdownMenuItem>
             {pinned ? (
               <DropdownMenuItem onSelect={() => unpinFolder(folderTarget.path)}>

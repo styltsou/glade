@@ -91,7 +91,6 @@ type CommandId =
   | "export-note"
   | "close-folder"
   | "folder-overview"
-  | "open-graph"
   | "toggle-appearance"
   | "toggle-references"
   | "change-theme"

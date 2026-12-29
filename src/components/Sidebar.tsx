@@ -1,12 +1,11 @@
 import { AI_ENABLED } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { KindIcon } from "@/components/KindIcon";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
-import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PinnedSection } from "@/components/sidebar/PinnedSection";
 import { TagsSection } from "@/components/sidebar/TagsSection";
 import { FileTree } from "@/components/sidebar/FileTree";
@@ -28,7 +27,6 @@ const PEEK_INSET = FRAME_GAP + 1 + FRAME_GAP;
 export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) {
   const right = useAssistant((s) => AI_ENABLED && s.layout === "chat-left");
   const loadVault = useStore((state) => state.loadVault);
-  const openGraph = useStore((state) => state.openGraph);
   const loadTags = useStore((state) => state.loadTags);
   const rootPath = useStore((state) => state.target?.path);
   const loadHome = useStore((state) => state.loadAll);
@@ -139,11 +137,6 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
               className="min-w-0"
               onOpenChange={onMenuOpenChange}
             />
-            <Tip label="Open graph" side="top">
-              <button type="button" aria-label="Open graph" onClick={() => { openGraph(); sidebarPreview.dismiss(); }} className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                <KindIcon kind="graph" className="size-4" />
-              </button>
-            </Tip>
           </div>
         </div>
       </aside>
