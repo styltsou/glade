@@ -1,0 +1,176 @@
+# Folder sync
+
+Status: Google Drive (2026-12-29) and Dropbox (2026-12-31) are implemented. Both were run in the real
+app on Linux against stand-ins for the services; they have **not** been run against Google or Dropbox
+themselves, nor on Windows or macOS. Setting them up, and what to check first:
+[folder-sync-setup.md](../folder-sync-setup.md). GitHub is planned.
+
+Glade keeps a folder the same on several computers through the user's own cloud storage. The folder
+on disk stays the real thing: sync is optional, per folder, and nothing is written into the folder
+except the user's files.
+
+## Why Google Drive first
+
+- The `drive.file` scope is **non-sensitive**: no paid assessment and no restricted-scope review.
+  ([scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth))
+- The desktop sign-in is the same loopback + PKCE flow as Dropbox, and any free port works.
+  ([desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app))
+- Drive reports a SHA-256 for each file, lets Glade set the modified time, and has its own trash.
+
+**The cost of that scope:** Glade only sees files *Glade* put in Drive (from any computer). A file
+dropped into the folder on drive.google.com or from a phone is not picked up. Seeing everything
+needs the full `drive` scope, which is restricted and has to go through Google's verification.
+For the same reason, files moved on drive.google.com into a folder *made there* drop out of the
+sync: they stay on each computer, with an error saying so. Moving them between folders Glade made is fine.
+
+Google's docs mark the desktop client secret optional, but developers report the token endpoint asks
+for it. Google does not treat it as confidential in a desktop app. It is still kept out of the
+repository: both values come from the environment when Glade is built or run.
+
+## Dropbox
+
+- Glade is an **app folder** app: it can reach `Apps/Glade` and nothing else in the user's Dropbox, but it
+  sees everything in there, including files added from a phone or the website. Drive has no such permission.
+- **Case:** `Note.md` and `note.md` are one file there. Files take the spelling they have on this
+  computer (`ignores_case`, `spell_as_here`), so changing only the case of a name deletes nothing. The other
+  computers and Dropbox keep the old spelling. Of two files here that differ only in case, one syncs and
+  the other is reported.
+- Changes are sent with the version they replace (`rev`), so Dropbox refuses one that would overwrite an
+  edit Glade hasn't seen. The next pass then settles it.
+- Files over 8 MiB go up in chunks. The modified time is exact to the second.
+- Sign-in is PKCE with no secret, on one of three fixed ports: Dropbox compares the whole redirect address.
+
+## Behaviour
+
+- **Set up:** Settings → Sync → Connect (browser sign-in), then "Sync this folder". On another
+  computer: Connect, then pick the folder from the list and where to put it.
+- **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/Glade/<folder name>/…`, ordinary files.
+- **One service per folder.** Both can be connected, for different folders.
+- **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window
+  regains focus, every two minutes while open, and on "Sync now". Only folders open in a window sync.
+- **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
+  `node_modules`, `target`, symlinks, and empty folders.
+- **Status:** an icon beside the folder's name at the foot of the sidebar.
+
+### Conflicts: last write wins
+
+A file changed on both sides since the last sync takes the version with the later modified time
+(a clock in the future counts as now; an exact tie goes to the greater hash, so every computer picks
+the same one). Same content is never a conflict. What was replaced is recoverable:
+
+- a local version is first copied to `<Glade config>/sync/replaced/<folder key>/<timestamp>/…`, kept 30 days;
+- a version there stays in the service's version history.
+
+A file deleted on one side and edited on the other is kept: the edit wins.
+
+### First setup, long gaps and starting again
+
+- **First setup:** without a baseline nothing is ever deleted, both sides are merged. When both have
+  files that aren't all the same, Glade first shows how many go each way and which ones differ, and waits
+  for "Merge and sync" (`sync_preview`).
+- **Closed or offline for long:** the baseline stays, so the next pass knows what each side did since.
+  Files deleted elsewhere go to the trash here, unless they were edited here meanwhile.
+- **Stopped, then set up again:** stopping drops the baseline, so it is a first setup again. Files
+  deleted on one side in the meantime come back. Signing out alone keeps the baseline.
+- "Later" is the file's modified time. An old copy of a folder made with new times (some copy tools,
+  `git clone`) looks later than it is; the list of differing files is there to catch that.
+
+### Deletions
+
+Deletions go to the system trash locally, and to Drive's trash or Dropbox's deleted files remotely, never permanent. Safeguards:
+
+- The folder is missing, or any part of it can't be listed: the pass stops. Unreadable is not deleted.
+- Before a local file goes to the trash, the service is asked about that file itself. Missing from a listing
+  alone is not deleted.
+- The synced folder is gone from the service: the pass stops with an error. Local files are not touched.
+- One pass would delete more than 10 files on a side, or all of 3 or more: it lists them and asks.
+  Nothing is deleted until then; other files keep syncing. "Delete them" applies it, up to the number shown; "Keep them" brings the files back
+  from the other side. Files that only moved don't count.
+
+## Design
+
+`src-tauri/src/sync/`:
+
+| File | Owns |
+| --- | --- |
+| `provider.rs` | `SyncProvider` and `AuthProvider`, the only things a new service implements |
+| `error.rs` | `SyncError`: what the user is told, and what the engine does about it |
+| `engine.rs` | One pass over one folder. Knows no service, no Tauri |
+| `state.rs` | Links and baselines on disk, in Glade's config folder |
+| `manager.rs` | When passes run, status, events to windows |
+| `accounts.rs`, `oauth.rs`, `secrets.rs` | Connected accounts, loopback + PKCE sign-in, system keyring |
+| `http.rs` | Shared by the services: retries, waiting, token renewal, resumed downloads |
+| `google_drive.rs`, `dropbox.rs` | The services |
+| `commands.rs` | Tauri commands |
+
+A pass compares three things per path: the file here, the file there, and the **baseline** (the hash
+both had after the last sync).
+
+| Here | There | Result |
+| --- | --- | --- |
+| same as baseline | same | nothing |
+| changed / new | same / missing without baseline | upload |
+| same / missing without baseline | changed / new | download |
+| changed | changed | same content: adopt; otherwise last write wins |
+| missing | same | trash there |
+| same | missing | trash here |
+| missing | changed | download |
+| changed | missing | upload |
+| missing | missing | forget |
+
+Hashes are the provider's own kind (`local_hash`), so both sides compare without a download: SHA-256
+for Drive, the content hash for Dropbox, the blob SHA-1 for GitHub. A file whose size and modified
+time match the baseline is not read again.
+
+Transfers run before deletions. A local file is checked again right before it is replaced or
+trashed; if it changed meanwhile it is left for the next pass. Downloads go to a hidden temporary
+file and are renamed into place. The baseline is saved as the pass goes, so an interrupted first
+sync resumes: files already there have the same content and are adopted.
+
+Names from a service are untrusted: anything that isn't a plain relative path is skipped and
+reported (`..`, separators, control characters, hidden names, names Windows can't hold when on Windows).
+
+Refresh tokens are kept in the system keyring, never in a file. Tokens never reach the frontend, a
+log or an error message. Disconnecting forgets the sign-in on this computer without revoking it:
+Google ends every sign-in of the account at once, which would stop the user's other computers. To
+take away access everywhere, remove Glade in the account's connected apps.
+
+## Adding a provider
+
+Implement `SyncProvider` and `AuthProvider`, add a `ProviderKind`, and register the service in
+`Accounts::open`, as `google_drive::service` is. The UI needs its id in `SyncProviderId` and a mark in
+`ProviderIcon`, and its place in `PLACES`. Keys go in `build.rs` and `release.yml`. The engine and the
+commands need no change. `http.rs` does the requests and `http/fake.rs` the test server; `dropbox.rs` is the shorter example.
+
+- **GitHub:** the Git Data API fits the same calls, but one commit per file is noisy: it should
+  collect a pass into one commit, which needs an end-of-pass call on the trait.
+
+## Not in this version
+
+Renames are a delete and an upload. Two computers uploading the same file in the same moment: the
+later upload wins at Drive, with the other in its version history; Dropbox refuses the second until the next pass. An edit that keeps both the size and
+the modified time (to the millisecond) isn't noticed. No live push (polling only). Changes made in the last seconds
+before quitting go up at the next open. Several accounts of one service. Choosing files to exclude.
+
+## Commands and events
+
+Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act on the calling window's folder.
+
+| Command | |
+| --- | --- |
+| `sync_overview() → SyncOverview` | Reads only what is saved here: no network |
+| `sync_connect({ provider })` | Opens the browser; resolves once signed in, rejects otherwise |
+| `sync_cancel_connect()` | Ends a waiting sign-in |
+| `sync_disconnect({ provider })` | Folders stay linked, as `signed_out` |
+| `sync_remote_folders({ provider }) → SyncRemoteFolder[]` | |
+| `sync_preview({ provider, remoteId }) → SyncPreview` | What `sync_enable` with that folder would do first. Changes nothing |
+| `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one |
+| `sync_disable()` | Files stay on both sides |
+| `sync_now()` | |
+| `sync_review({ apply })` | Answers `needs_review`: delete them, or keep and bring back |
+| `sync_download({ provider, remoteId, name, parent }) → string` | Makes `parent/name`, links it, returns its path. Opening it syncs it |
+
+| Event | Payload |
+| --- | --- |
+| `sync-folder` (to the folder's windows) | `SyncFolder \| null` |
+| `sync-accounts` (to all windows) | none: read `sync_overview` again |

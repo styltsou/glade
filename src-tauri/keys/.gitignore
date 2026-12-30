@@ -1,0 +1,4 @@
+# Keys never go in the repository.
+*
+!.gitignore
+!README.md

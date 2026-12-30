@@ -22,6 +22,11 @@
 - Boards use the whole page: the board starts right under the header, its name is in the last breadcrumb, and its last edited date, tags, and properties are in a **Details** button in the header.
 - Open a different folder in the current window. A file from outside the open folder gets its own window, so your folder stays where it is. The list of recent folders and files now uses the same layout as the command palette.
 
+### Sync folders
+
+- Keep a folder the same on your computers through Google Drive or Dropbox. Connect in Settings → Sync, then choose **Sync this folder**; on another computer, get the folder from the list. It syncs when you open the folder, as you work, and when you come back to Glade. An icon at the bottom of the sidebar shows how it stands.
+- If a file changed in two places, the later change wins, and the replaced version can still be recovered. Deleted files go to the trash, and Glade lists the files and asks before a sync deletes more than 10 at once. Before it merges two folders that both have files, it shows what will happen.
+
 ### Use Glade from the terminal
 
 - `glade mv` moves or renames notes, folders, and images, and updates the links to and from them. `glade backlinks` lists the notes that link to a file, and `glade check` lists broken links. They run without opening a window.

@@ -11,7 +11,7 @@ use crate::vault;
 use crate::workspace_state;
 
 // Body saves and property edits both preserve part of the current file.
-static NOTE_EDIT_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static NOTE_EDIT_LOCK: Mutex<()> = Mutex::new(());
 
 pub(super) fn stem_of(path: &Path) -> String {
     path.file_stem()

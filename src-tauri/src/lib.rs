@@ -24,6 +24,7 @@ mod pdf_captions;
 mod pdf_ink;
 mod pdf_markdown;
 mod relocate;
+mod sync;
 mod config;
 mod error;
 mod types;
@@ -58,6 +59,7 @@ pub fn run() {
         .manage(assistant::AssistantRuns::default())
         .manage(assistant::AgentInstalls::default())
         .manage(assistant_host::AgentHosts::default())
+        .manage(sync::manager::SyncManager::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -108,6 +110,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                sync::manager::window_focused(window.app_handle(), window.label());
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let app = window.app_handle();
                 app.state::<workspace::Workspaces>().clear(window.label());
@@ -230,6 +235,17 @@ pub fn run() {
             updates::claim_update_check,
             app_icon::app_icon_status,
             app_icon::set_app_icon,
+            sync::commands::sync_overview,
+            sync::commands::sync_connect,
+            sync::commands::sync_cancel_connect,
+            sync::commands::sync_disconnect,
+            sync::commands::sync_remote_folders,
+            sync::commands::sync_preview,
+            sync::commands::sync_enable,
+            sync::commands::sync_disable,
+            sync::commands::sync_now,
+            sync::commands::sync_review,
+            sync::commands::sync_download,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

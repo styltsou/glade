@@ -11,6 +11,7 @@ import { TagsSection } from "@/components/sidebar/TagsSection";
 import { FileTree } from "@/components/sidebar/FileTree";
 import { GRIP_REACH } from "@/components/ResizeGrip";
 import { FolderMenu } from "@/components/FolderMenu";
+import { SyncIndicator } from "@/components/sync/SyncIndicator";
 import { FRAME_GAP } from "@/lib/surfaces";
 import { startSidebarResize } from "@/lib/sidebarResize";
 import type { SidebarPreview } from "@/hooks/useSidebarPreview";
@@ -132,6 +133,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           {/* Here while collapsed too: the peek shows it, and goes once it's used. */}
           <div className="flex shrink-0 items-center gap-0.5 px-1.5 pb-1.5 pt-1">
             <FolderMenu onOpenChange={onMenuOpenChange} />
+            <SyncIndicator onOpenChange={onMenuOpenChange} />
           </div>
         </div>
       </aside>

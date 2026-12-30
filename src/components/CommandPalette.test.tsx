@@ -24,6 +24,22 @@ it("opens the global graph from actions only when a folder is open", async () =>
   expect(items().some((el) => el.textContent === "Open graph")).toBe(false);
 });
 
+it("syncs from the actions only a folder that syncs, and hides sync where there is none", async () => {
+  const syncNow = vi.fn(async () => {});
+  const labels = () => items().map((el) => el.textContent);
+  useStore.setState({ target: { kind: "folder", path: "/notes" }, syncNow, sync: null });
+  await openActions();
+  await act(async () => typeRaw("sync"));
+  expect(labels()).toEqual([]);
+  await act(async () => useStore.setState({ sync: { providers: [], folder: null } }));
+  expect(labels()).toEqual(["Sync settings"]);
+  await act(async () => useStore.getState().setSyncFolder({ provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] }));
+  expect(labels()).toEqual(["Sync now", "Sync settings"]);
+  await act(async () => typeRaw("sync now"));
+  await key({ key: "Enter" });
+  expect(syncNow).toHaveBeenCalledOnce();
+});
+
 it("reruns an open full-text search after filesystem changes", async () => {
   const searchNotes = vi.fn(async () => {});
   useStore.setState({ target: { kind: "folder", path: "/notes" }, searchNotes });

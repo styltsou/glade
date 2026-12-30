@@ -76,6 +76,14 @@ pub fn write_file(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     Ok(())
 }
 
+/// Someone else's version is about to take the file's place, even if Glade once wrote the same:
+/// the watcher must tell the open editor.
+pub fn forget_written(path: &Path) {
+    if let Some(hashes) = WRITTEN.lock().unwrap().as_mut() {
+        hashes.remove(path);
+    }
+}
+
 /// Whether a file's content is what Glade itself last wrote there (a save of the user's typing).
 pub fn saved_by_glade(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else { return false };
@@ -113,7 +121,7 @@ type Watcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 #[derive(Default)]
 pub struct Watchers(Mutex<HashMap<String, Watcher>>);
 
-const SKIPPED: [&str; 3] = [".git", "node_modules", "target"];
+pub const SKIPPED: [&str; 3] = [".git", "node_modules", "target"];
 
 /// Hidden paths and tool folders, which the folder scan never lists either. `.gitignore` is not
 /// consulted: people ignore folders to keep them out of a repository, not out of their notes.
@@ -225,6 +233,7 @@ pub fn process_paths(
 pub fn restart(app: &AppHandle, label: &str) {
     let watchers = app.state::<Watchers>();
     watchers.0.lock().unwrap().remove(label);
+    crate::sync::manager::follow_windows(app);
 
     let Some(target) = app.state::<Workspaces>().target(label) else { return };
     let (watch_path, mode, root) = match &target {
@@ -242,6 +251,7 @@ pub fn restart(app: &AppHandle, label: &str) {
     let debouncer = new_debouncer(Duration::from_millis(300), None, move |result: DebounceEventResult| {
         let Ok(events) = result else {
             vault::invalidate_vault_cache();
+            crate::sync::manager::changed(&handle, &root);
             let _ = handle.emit_to(window_label.as_str(), "watch-unavailable", ());
             let _ = handle.emit_to(window_label.as_str(), "tree-changed", ());
             return;
@@ -252,6 +262,10 @@ pub fn restart(app: &AppHandle, label: &str) {
         let mut paths = changed_paths(events);
         paths.sort();
         paths.dedup();
+        // Glade's own saves too: they have to reach the other computers.
+        if loose_file.is_none() && paths.iter().any(|p| *p != root && !is_ignored(&root, p)) {
+            crate::sync::manager::changed(&handle, &root);
+        }
         // Both sides of a followed move are neither someone's edit nor a deletion.
         let followed: Vec<(PathBuf, PathBuf)> = moves.iter().map(|m| (root.join(&m.from), root.join(&m.to))).collect();
         paths.retain(|p| !followed.iter().any(|(from, to)| p.starts_with(from) || p.starts_with(to)));
@@ -306,6 +320,7 @@ pub fn restart(app: &AppHandle, label: &str) {
 
 pub fn stop(app: &AppHandle, label: &str) {
     app.state::<Watchers>().0.lock().unwrap().remove(label);
+    crate::sync::manager::follow_windows(app);
 }
 
 /// Polling fallback / manual check: has this file changed behind our back?
@@ -466,6 +481,38 @@ mod tests {
         let events = rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
         let outcome = process_paths(&root, None, changed_paths(events));
         assert!(outcome.external.iter().any(|(path, kind)| path == &file && *kind == "modified"));
+    }
+
+    /// Folder sync puts files in place with a link or a rename, from a hidden name beside them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn real_watcher_reports_files_that_arrive_by_link_or_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let (temp, new, old) = (root.join(".glade-sync-1.tmp"), root.join("new.md"), root.join("old.md"));
+        write_file(&old, "old").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = new_debouncer(Duration::from_millis(100), None, move |result: DebounceEventResult| {
+            let _ = tx.send(result);
+        }).unwrap();
+        watcher.watch(&root, RecursiveMode::Recursive).unwrap();
+        std::fs::write(&temp, "new").unwrap();
+        std::fs::hard_link(&temp, &new).unwrap();
+        std::fs::remove_file(&temp).unwrap();
+        std::fs::write(&temp, "replaced").unwrap();
+        std::fs::rename(&temp, &old).unwrap();
+
+        let mut external = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && !(external.contains(&(new.clone(), "modified")) && external.contains(&(old.clone(), "modified"))) {
+            if let Ok(Ok(events)) = rx.recv_timeout(Duration::from_millis(500)) {
+                assert!(external_moves(&root, &paired_renames(&events)).is_empty());
+                external.extend(process_paths(&root, None, changed_paths(events)).external);
+            }
+        }
+        external.sort();
+        external.dedup();
+        assert_eq!(external, [(new, "modified"), (old, "modified")]);
     }
 
     #[test]

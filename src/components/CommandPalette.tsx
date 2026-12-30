@@ -15,6 +15,7 @@ import {
   BookOpen as BookOpenIcon,
   Link2 as Link2Icon,
   Code as CodeIcon,
+  Cloud as CloudIcon,
   Columns2 as Columns2Icon,
   Copy as CopyIcon,
   CornerDownLeft as CornerDownLeftIcon,
@@ -38,6 +39,7 @@ import {
   PanelLeft as PanelLeftIcon,
   Pencil as PencilIcon,
   PencilLine as PencilLineIcon,
+  RefreshCw as RefreshCwIcon,
   Search as SearchIcon,
   Sun as SunIcon,
   Trash2 as TrashIcon,
@@ -78,7 +80,7 @@ import { themes, type ThemeId, type ThemeMode } from "@/themes";
 import { applyToDOM, resolveMode } from "@/store/slices/themeSlice";
 import { ThemeSwatch } from "@/components/ThemeSwatch";
 import { openShortcuts } from "@/components/ShortcutsDialog";
-import { openSettings } from "@/components/SettingsDialog";
+import { openSettings, openSyncSettings } from "@/components/SettingsDialog";
 
 type PaletteMode = "search" | "commands" | "themes" | "modes";
 const isPicker = (m: PaletteMode) => m === "themes" || m === "modes";
@@ -95,6 +97,8 @@ export type CommandId =
   | "toggle-references"
   | "change-theme"
   | "change-mode"
+  | "sync-now"
+  | "sync-settings"
   | "show-welcome";
 
 type Icon = typeof FileTextIcon;
@@ -151,6 +155,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "open-recent", label: "Show recent folders and files", icon: HistoryIcon },
       { id: "open-folder", label: "Open folder…", icon: FolderOpenIcon },
       { id: "open-file", label: "Open a file…", icon: FileTextIcon },
+      { id: "sync-now", label: "Sync now", icon: RefreshCwIcon },
     ],
   },
   {
@@ -160,6 +165,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "toggle-assistant", label: "Toggle AI assistant", icon: SparklesIcon },
       { id: "split-right", label: "Split right", icon: Columns2Icon },
       { id: "open-settings", label: "Settings", icon: SettingsIcon },
+      { id: "sync-settings", label: "Sync settings", icon: CloudIcon, searchOnly: true },
       { id: "change-theme", label: "Change theme", icon: PaletteIcon },
       { id: "change-mode", label: "Light, dark or system", icon: MoonIcon, rich: "moon" },
     ],
@@ -234,6 +240,10 @@ function isAvailable(id: CommandId): boolean {
     case "folder-overview":
     case "open-graph":
       return inFolder;
+    case "sync-now":
+      return inFolder && !!s.sync?.folder;
+    case "sync-settings":
+      return !!s.sync;
     case "show-welcome":
       // Only to look at the first-run screen while developing; release builds don't list it.
       return import.meta.env.DEV;
@@ -394,6 +404,12 @@ export function runCommand(id: CommandId): boolean {
     case "open-settings":
       openSettings();
       break;
+    case "sync-now":
+      void s.syncNow();
+      break;
+    case "sync-settings":
+      openSyncSettings();
+      break;
     case "change-theme":
       paletteControls.openThemes();
       break;
@@ -519,7 +535,7 @@ export function CommandPalette() {
   /** The command that closed the palette put the keyboard somewhere itself. */
   const keepFocus = useRef(false);
   // Re-render on store changes so labels and availability stay current.
-  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.noteCache, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode]));
+  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.noteCache, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode, !!s.sync, !!s.sync?.folder]));
 
   const entries = useStore((s) => s.entries);
   const showPdfs = useStore((s) => s.showPdfs);

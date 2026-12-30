@@ -96,3 +96,21 @@ it("docks again when reopened, and the next close is a wipe again", () => {
   expect(looksFloating()).toBe(false);
   expect(aside().classList.contains("overflow-hidden")).toBe(true);
 });
+
+it("keeps the peek while the sync popover is open, and lets it go after", async () => {
+  await act(async () => useStore.setState({
+    target: { kind: "folder", path: "/notes" },
+    sync: { providers: [], folder: { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] } },
+  }));
+  setCollapsed(true);
+  const peek = preview(true);
+  act(() => root.render(<TooltipProvider><Sidebar sidebarPreview={peek} /></TooltipProvider>));
+  const leave = () => act(() => void panel().dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Sync: synced"]')!.click());
+  leave();
+  expect(peek.leave).not.toHaveBeenCalled();
+  await act(async () => void document.querySelector('[data-slot="popover-content"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(peek.dismiss).toHaveBeenCalledOnce();
+  leave();
+  expect(peek.leave).toHaveBeenCalledOnce();
+});

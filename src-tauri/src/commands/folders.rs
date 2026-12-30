@@ -95,7 +95,8 @@ pub async fn unpin_folder(path: String) -> Result<(), AppError> {
 /// Forget a folder or file: removes it from every list and discards its saved
 /// state. Never touches the disk contents.
 #[tauri::command]
-pub async fn remove_from_glade(path: String) -> Result<(), AppError> {
+pub async fn remove_from_glade(app: tauri::AppHandle, path: String) -> Result<(), AppError> {
+    crate::sync::manager::forget(&app, Path::new(&path))?;
     let mut cfg = config::load_config()?;
     cfg.pinned_folders.retain(|p| p != &path);
     cfg.recent_folders.retain(|p| p != &path);
@@ -106,7 +107,7 @@ pub async fn remove_from_glade(path: String) -> Result<(), AppError> {
 
 /// Point an entry whose folder moved at its new location, keeping its saved state.
 #[tauri::command]
-pub async fn locate_folder(old_path: String, new_path: String) -> Result<String, AppError> {
+pub async fn locate_folder(app: tauri::AppHandle, old_path: String, new_path: String) -> Result<String, AppError> {
     let new_root = canonical_dir(&new_path)?;
     let new_str = new_root.to_string_lossy().to_string();
 
@@ -121,6 +122,10 @@ pub async fn locate_folder(old_path: String, new_path: String) -> Result<String,
     }
     config::save_config(&cfg)?;
     workspace_state::move_state_in(&config::get_config_dir()?, Path::new(&old_path), &new_root)?;
+    // The folder is found either way; at worst its sync has to be set up again.
+    if let Err(error) = crate::sync::manager::relocated(&app, Path::new(&old_path), &new_root) {
+        eprintln!("glade: could not carry the folder's sync over: {error}");
+    }
     Ok(new_str)
 }
 

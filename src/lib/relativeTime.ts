@@ -1,21 +1,23 @@
 import { useSyncExternalStore } from "react";
 
 const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-const relative = (value: number, unit: Intl.RelativeTimeFormatUnit) => {
-  const text = formatter.format(value, unit);
-  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
-};
 
-/** "Just now", "12 minutes ago", "Yesterday", then a date. */
-export function whenUpdated(updated: number, now = Date.now()): string {
-  const minutes = Math.round((now - updated) / 60_000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return relative(-minutes, "minute");
+/** "just now", "12 minutes ago", "yesterday", then a date: for the middle of a sentence. */
+export function timeAgo(at: number, now = Date.now()): string {
+  const minutes = Math.round((now - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return formatter.format(-minutes, "minute");
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return relative(-hours, "hour");
+  if (hours < 24) return formatter.format(-hours, "hour");
   const days = Math.round(hours / 24);
-  if (days < 7) return relative(-days, "day");
-  return new Date(updated).toLocaleDateString(undefined, { month: "short", day: "numeric", year: days > 300 ? "numeric" : undefined });
+  if (days < 7) return formatter.format(-days, "day");
+  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: days > 300 ? "numeric" : undefined });
+}
+
+/** The same, standing on its own: "Just now", "12 minutes ago", "Yesterday". */
+export function whenUpdated(updated: number, now = Date.now()): string {
+  const text = timeAgo(updated, now);
+  return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 
 /** The full date and time, for a tooltip. */

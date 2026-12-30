@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useStore } from "@/store";
+import type { SyncFolder, SyncOverview } from "@/types";
 import { FolderMenu } from "./FolderMenu";
 
 const initial = useStore.getState();
@@ -38,6 +39,22 @@ it("keeps the folder menu to the folder, by name", async () => {
   expect(await items()).toEqual([
     "Folder overview", "Open graph", "Pin “Notes”", "Reveal in file manager", "Switch folder", "Close “Notes”",
   ]);
+});
+
+it("offers to sync a folder that doesn't, where a service is set up", async () => {
+  const sync = (configured: boolean, folder: SyncFolder | null): SyncOverview => ({
+    providers: [{ id: "google_drive", name: "Google Drive", configured, connecting: false, account: null }], folder,
+  });
+  const synced: SyncFolder = { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] };
+  await render(<FolderMenu />, folder);
+  await act(async () => useStore.setState({ sync: sync(false, null) }));
+  expect(await items()).not.toContain("Sync this folder…");
+  await act(async () => useStore.setState({ sync: sync(true, synced) }));
+  expect(document.body.textContent).not.toContain("Sync this folder…");
+  await act(async () => useStore.setState({ sync: sync(true, null) }));
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.includes("Sync this folder…"))!;
+  await act(async () => item.click());
+  expect(useStore.getState().settingsOpen).toBe(true);
 });
 
 it("has no folder menu without a folder", async () => {

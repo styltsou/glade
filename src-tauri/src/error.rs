@@ -17,6 +17,9 @@ pub enum AppError {
 
     #[error("Internal error: {0}")]
     Internal(String),
+
+    #[error("{0}")]
+    Sync(String),
 }
 
 impl Serialize for AppError {

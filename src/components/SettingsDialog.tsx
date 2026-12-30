@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText, Monitor, Moon, Palette, Sparkles, Sun, X } from "lucide-react";
+import { Cloud, FileText, Monitor, Moon, Palette, Sparkles, Sun, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,21 +10,26 @@ import { useStore } from "@/store";
 import type { ThemeMode } from "@/themes";
 import type { IconStyle, NoteLabel } from "@/store/slices/settingsSlice";
 import { AssistantSettings } from "@/components/assistant/AssistantSettings";
+import { SyncSettings } from "@/components/sync/SyncSettings";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
-export const openAISettings = () => {
-  window.dispatchEvent(new Event("glade:settings-ai"));
+type SectionId = "appearance" | "notes" | "sync" | "ai";
+const SHOW_SECTION = "glade:settings-section";
+const openSection = (id: SectionId) => {
+  window.dispatchEvent(new CustomEvent<SectionId>(SHOW_SECTION, { detail: id }));
   openSettings();
 };
+export const openAISettings = () => openSection("ai");
+export const openSyncSettings = () => openSection("sync");
 
-type SectionId = "appearance" | "notes" | "ai";
 const SECTIONS: { id: SectionId; label: string; icon: typeof Sun }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "notes", label: "Notes", icon: FileText },
+  { id: "sync", label: "Sync", icon: Cloud },
   { id: "ai", label: "AI", icon: Sparkles },
 ];
 
@@ -51,12 +56,13 @@ const SIDEBAR_SIDES: { id: "chat-right" | "chat-left"; label: string }[] = [
 ];
 
 export function SettingsDialog() {
-  const [section, setSection] = useState<SectionId>("appearance");
+  const [picked, setSection] = useState<SectionId>("appearance");
   useEffect(() => {
-    const ai = () => { if (AI_ENABLED) setSection("ai"); };
-    window.addEventListener("glade:settings-ai", ai);
-    return () => window.removeEventListener("glade:settings-ai", ai);
+    const show = (event: Event) => setSection((event as CustomEvent<SectionId>).detail);
+    window.addEventListener(SHOW_SECTION, show);
+    return () => window.removeEventListener(SHOW_SECTION, show);
   }, []);
+  const canSync = useStore((s) => s.sync !== null);
   const open = useStore((s) => s.settingsOpen);
   const setOpen = useStore((s) => s.setSettingsOpen);
   const mode = useStore((s) => s.mode);
@@ -82,7 +88,8 @@ export function SettingsDialog() {
     modeTimer.current = window.setTimeout(() => setMode(next), SEGMENT_SLIDE_MS);
   };
 
-  const sections = SECTIONS.filter((s) => s.id !== "ai" || AI_ENABLED);
+  const sections = SECTIONS.filter((s) => (s.id === "ai" ? AI_ENABLED : s.id === "sync" ? canSync : true));
+  const section = sections.some((s) => s.id === picked) ? picked : "appearance";
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -97,7 +104,7 @@ export function SettingsDialog() {
         }}
         className="flex h-[min(40rem,calc(100vh-var(--titlebar-height)-2rem))] w-[min(54rem,calc(100%-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogDescription className="sr-only">{AI_ENABLED ? "Appearance, note preferences and AI agents." : "Appearance and note preferences."}</DialogDescription>
+        <DialogDescription className="sr-only">Appearance, note preferences and other settings.</DialogDescription>
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-border/60 pr-2.5 pl-5">
           <DialogTitle className="text-[14px]">Settings</DialogTitle>
           <DialogClose asChild>
@@ -165,6 +172,7 @@ export function SettingsDialog() {
                   </Row>
                 </Section>
               </>}
+              {id === "sync" && <SyncSettings />}
               {id === "ai" && <AssistantSettings />}
             </Tabs.Content>
           ))}

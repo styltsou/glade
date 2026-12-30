@@ -1,10 +1,12 @@
-import { ArrowLeftRight, ChevronsUpDown, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
+import { ArrowLeftRight, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
 import { ActionIcon } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
+import { openSyncSettings } from "@/components/SettingsDialog";
 import { baseName } from "@/lib/paths";
+import { RISE } from "@/lib/surfaces";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,13 +16,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-/** The menu's motion: a short rise from its bottom edge. */
-const RISE = {
-  transformOrigin: "bottom center",
-  "--tw-enter-translate-y": "6px",
-  "--tw-exit-translate-y": "6px",
-} as React.CSSProperties;
-
 /**
  * The open folder's name and what can be done with it, at the foot of the sidebar,
  * opening upward. What concerns the whole app is in MainMenu, in the window bar.
@@ -28,6 +23,8 @@ const RISE = {
 export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const path = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const pinned = useStore((s) => !!s.home?.pinned_folders.some((f) => f.path === path));
+  // Once it syncs, the icon beside this menu has what there is to do.
+  const canSync = useStore((s) => !!s.sync && !s.sync.folder && s.sync.providers.some((p) => p.configured));
   const openSwitcher = useStore((s) => s.openSwitcher);
   const pinFolder = useStore((s) => s.pinFolder);
   const unpinFolder = useStore((s) => s.unpinFolder);
@@ -80,6 +77,11 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         }}>
           <ActionIcon action="reveal-folder" line={FolderSearch} className="size-4" /> Reveal in file manager
         </DropdownMenuItem>
+        {canSync && (
+          <DropdownMenuItem onSelect={openSyncSettings}>
+            <CloudUpload className="size-4" /> Sync this folder…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={openSwitcher}>
           <ActionIcon action="open-folder" line={ArrowLeftRight} className="size-4" /> Switch folder

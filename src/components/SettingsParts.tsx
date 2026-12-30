@@ -15,9 +15,10 @@ export function Section({ heading, description, children }: { heading: string; d
 }
 
 /** One setting: label and optional hint on the left, its control on the right. */
-export function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
+export function Row({ icon, label, hint, children }: { icon?: ReactNode; label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center gap-8 py-2">
+      {icon && <div className="-mr-5 flex shrink-0">{icon}</div>}
       <div className="min-w-0 flex-1">
         <div className="text-[14px] leading-5">{label}</div>
         {hint && <div className="mt-0.5 max-w-[60ch] text-[12px] leading-[1.5] text-muted-foreground">{hint}</div>}

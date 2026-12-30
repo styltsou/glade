@@ -44,12 +44,17 @@ libc = "0.2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-window-state = "2"
-# Agent installs from the ACP Registry, and web pages saved as notes.
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip"] }
+# Agent installs from the ACP Registry, web pages saved as notes, and folder sync.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "blocking", "json", "form", "query"] }
 encoding_rs = "0.8"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 flate2 = "1"
 tar = "0.4"
+# Folder sync: sign-ins are kept in the system keyring, and their one-time codes are random.
+keyring = "4.2"
+getrandom = "0.3.4"
+# Services and disks can hold one name in two Unicode forms.
+unicode-normalization = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Redraws the windows after an icon change; the version Tauri already uses.

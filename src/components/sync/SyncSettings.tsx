@@ -1,0 +1,350 @@
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { ChevronRight, LoaderCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import { KindIcon } from "@/components/KindIcon";
+import { Row, Section } from "@/components/SettingsParts";
+import { ProviderIcon } from "@/components/sync/ProviderIcon";
+import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
+import { useSyncFolder } from "@/hooks/useSyncFolder";
+import { baseName } from "@/lib/paths";
+import { useMinuteClock } from "@/lib/relativeTime";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncProgress, syncStateLabel } from "@/lib/syncStatus";
+import { cn } from "@/lib/utils";
+import { useStore } from "@/store";
+import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
+
+/** What a service leaves out, where it is less than all of what is in the folder there. */
+const LIMITS: Partial<Record<SyncProviderId, string>> = {
+  google_drive: "Files added to Google Drive by hand aren't picked up, only the ones Glade put there.",
+};
+
+/** Glade's own place at each service. At Dropbox, `Glade` is the name given to the app there. */
+const PLACES: Record<SyncProviderId, string> = { google_drive: "Google Drive / Glade", dropbox: "Dropbox / Apps / Glade" };
+
+/** Where a folder is at the service. */
+const placeOf = (provider: SyncProviderId, folder: string) => `${PLACES[provider]} / ${folder}`;
+
+/** Something that takes a moment and may fail, with the failure to show beside it. */
+function useAttempt() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const attempt = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, attempt };
+}
+
+/** Under a row, in line with its text. */
+const ErrorLine = ({ children }: { children: string }) =>
+  children ? <p role="alert" className="pb-2 pl-8 text-[12px] leading-[1.5] break-words text-destructive">{children}</p> : null;
+
+/** Keeps its width while it works: the spinner stands where the label was. */
+function ActionButton({ busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { busy?: boolean }) {
+  return (
+    <Button variant="outline" size="sm" disabled={busy || disabled} aria-busy={busy || undefined} {...props}>
+      {busy && <LoaderCircle aria-hidden className="absolute size-3.5 motion-safe:animate-spin" />}
+      <span className={cn(busy && "opacity-0")}>{children}</span>
+    </Button>
+  );
+}
+
+/** Files behind a line that says how many, each with a word about it if there is one. */
+function FileList({ label, files }: { label: string; files: { path: string; note?: string }[] }) {
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm py-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <ChevronRight aria-hidden className="size-3.5 transition-transform duration-150 group-data-[state=open]:rotate-90" />{label}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="mt-1 max-h-48 overflow-y-auto pl-[18px] text-[12px] leading-[1.5]">
+          {files.map(({ path, note }) => (
+            <li key={`${path} ${note}`} className="py-1 break-words">{path}{note && <div className="text-muted-foreground">{note}</div>}</li>
+          ))}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Named only up to a point. */
+const listLabel = (what: string, listed: number, all: number) => (listed < all ? `${what} (the first ${listed})` : what);
+
+/** Settings → Sync: the services Glade is signed in to, the open folder, and the folders kept there. */
+export function SyncSettings() {
+  const providers = useStore((s) => s.sync?.providers);
+  const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
+  const synced = useSyncFolder();
+  if (!providers) return null;
+  const connected = providers.filter((p) => p.account);
+
+  return (
+    <div aria-label="Sync settings" className="flex flex-col gap-8">
+      <Section heading="Accounts" description="Keep a folder the same on all your computers, through your own cloud storage.">
+        {providers.map((provider) => <AccountRow key={provider.id} provider={provider} />)}
+      </Section>
+      {root && synced && (
+        <SyncedFolder key={root} name={baseName(root)} folder={synced} provider={providers.find((p) => p.id === synced.provider)} />
+      )}
+      <KeptFolders key={connected.map((p) => `${p.id} ${p.account!.id}`).join()} providers={connected} root={root} synced={synced} />
+    </div>
+  );
+}
+
+function AccountRow({ provider }: { provider: SyncProvider }) {
+  const { id, name, account, connecting, configured } = provider;
+  const { busy, error, attempt } = useAttempt();
+  const signInError = useStore((s) => (s.syncSignInError?.provider === id ? s.syncSignInError.message : ""));
+
+  const disconnect = async () => {
+    const yes = await confirmDialog({
+      title: `Disconnect ${name}?`,
+      message: `Your folders stop syncing. Their files stay on this computer and in ${name}.`,
+      confirmLabel: "Disconnect",
+    });
+    if (yes) await attempt(() => useStore.getState().disconnectSync(id));
+  };
+
+  const hint = connecting ? "Finish signing in in your browser."
+    : account ? [account.name, account.email].filter(Boolean).join(" · ")
+    : configured ? "Not connected."
+    : `This build isn't set up for ${name}.`;
+  return (
+    <div>
+      <Row icon={<ProviderIcon provider={id} className="size-5" />} label={name} hint={hint}>
+        {connecting ? (
+          <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
+        ) : account ? (
+          <ActionButton busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
+        ) : configured ? (
+          <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
+        ) : null}
+      </Row>
+      <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
+    </div>
+  );
+}
+
+function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFolder; provider?: SyncProvider }) {
+  const now = useMinuteClock();
+  const stop = useAttempt();
+  const review = useAttempt();
+  const service = provider?.name ?? "your cloud storage";
+  const { state, skipped } = folder;
+  const last = lastSynced(folder, now);
+  const progress = syncProgress(folder);
+
+  const stopSyncing = async () => {
+    const yes = await confirmDialog({
+      title: `Stop syncing “${name}”?`,
+      message: `Changes no longer go to ${service}. The files stay on this computer and there. If you sync the folder again later, the two sides are merged, so files deleted in the meantime come back.`,
+      confirmLabel: "Stop syncing",
+    });
+    if (yes) await stop.attempt(useStore.getState().disableSync);
+  };
+  const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
+
+  return (
+    <Section
+      heading="This folder"
+      description={<>If a file changes on two computers, the later change is kept.{LIMITS[folder.provider] && <><br />{LIMITS[folder.provider]}</>}</>}
+    >
+      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={name} hint={placeOf(folder.provider, folder.remote_name)}>
+        <ActionButton busy={stop.busy} onClick={() => void stopSyncing()}>Stop syncing</ActionButton>
+      </Row>
+      <ErrorLine>{stop.error}</ErrorLine>
+      <Row
+        icon={<SyncStateIcon state={state} className="mx-0.5 text-muted-foreground" />}
+        label={syncStateLabel(state)}
+        hint={state === "needs_review" ? reviewText(folder, service) : <>
+          {state !== "syncing" && state !== "synced" && folder.message && <div className="break-words">{folder.message}</div>}
+          <div className="tabular-nums">{progress ?? (last ? `Last synced ${last}.` : "Not synced yet.")}</div>
+        </>}
+      >
+        {state === "signed_out" ? (
+          <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
+        ) : state === "needs_review" ? null : (
+          <Button variant="outline" size="sm" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
+        )}
+      </Row>
+      {state === "needs_review" && (
+        <div className="pb-2 pl-8">
+          <div className="flex gap-2">
+            <ActionButton busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
+            <Button variant="outline" size="sm" disabled={review.busy} className="text-destructive hover:text-destructive" onClick={() => answer(true)}>Delete them</Button>
+          </div>
+          {folder.deletions && (
+            <div className="mt-1.5">
+              <FileList
+                label={listLabel("Show the files", folder.deletions.files_here.length + folder.deletions.files_there.length, folder.deletions.here + folder.deletions.there)}
+                files={[
+                  ...folder.deletions.files_here.map((path) => ({ path, note: "On this computer" })),
+                  ...folder.deletions.files_there.map((path) => ({ path, note: `In ${service}` })),
+                ]}
+              />
+            </div>
+          )}
+          <p className="mt-2 text-[12px] leading-[1.5] text-muted-foreground">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
+        </div>
+      )}
+      <ErrorLine>{review.error}</ErrorLine>
+      {skipped.length > 0 && (
+        <div className="pl-8">
+          <FileList label={`${countFiles(skipped.length)} left out`} files={skipped.map(({ path, reason }) => ({ path, note: reason }))} />
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** What the connected services keep: a folder there for the open one, and the others, to bring here. */
+function KeptFolders({ providers, root, synced }: { providers: SyncProvider[]; root: string | null; synced: SyncFolder | null }) {
+  const [lists, setLists] = useState<Partial<Record<SyncProviderId, { folders?: SyncRemoteFolder[]; error?: string; busy?: boolean }>>>({});
+  const load = useCallback(async (id: SyncProviderId, alive: () => boolean) => {
+    setLists((all) => ({ ...all, [id]: { ...all[id], busy: true } }));
+    const found = await useStore.getState().listSyncFolders(id).then((folders) => ({ folders }), (cause) => ({ error: String(cause) }));
+    if (alive()) setLists((all) => ({ ...all, [id]: found }));
+  }, []);
+
+  // Again once the open folder gets a folder there, or leaves it.
+  const own = synced?.remote_id;
+  const ids = providers.map((p) => p.id).join();
+  useEffect(() => {
+    let current = true;
+    for (const id of ids.split(",").filter(Boolean)) void load(id as SyncProviderId, () => current);
+    return () => { current = false; };
+  }, [load, own, ids]);
+
+  const limits = providers.map((p) => LIMITS[p.id]).filter(Boolean);
+  return (
+    <>
+      {root && !synced && providers.length > 0 && (
+        <Section heading="This folder" description={<>Every file in it is synced except hidden ones.{limits.map((limit) => <Fragment key={limit}><br />{limit}</Fragment>)}</>}>
+          {providers.map((provider) => (
+            <EnableRow key={`${provider.id} ${root}`} provider={provider} name={baseName(root)} folders={lists[provider.id]?.folders} choose={providers.length > 1} />
+          ))}
+        </Section>
+      )}
+      {providers.map(({ id, name }) => {
+        const { folders, error, busy } = lists[id] ?? {};
+        const others = folders?.filter((folder) => folder.id !== own);
+        if (!others?.length && !error && !(others && !root)) return null;
+        return (
+          <Section key={id} heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
+            {error ? (
+              <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
+                <ActionButton busy={busy} onClick={() => void load(id, () => true)}>Try again</ActionButton>
+              </Row>
+            ) : others!.length ? (
+              others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)
+            ) : (
+              <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
+            )}
+          </Section>
+        );
+      })}
+    </>
+  );
+}
+
+const NEW = "new";
+
+/** `choose`: there is one of these for each connected service. */
+function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider; name: string; folders?: SyncRemoteFolder[]; choose: boolean }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const { busy, error, attempt } = useAttempt();
+  // One of the same name is most likely this folder, from another computer.
+  const choice = picked ?? folders?.find((folder) => folder.name === name)?.id ?? NEW;
+  const existing = folders?.find((folder) => folder.id === choice);
+  // Asked once both sides turn out to have files that aren't all the same.
+  const [merge, setMerge] = useState<SyncPreview | null>(null);
+  const enable = () => useStore.getState().enableSync(provider.id, existing?.id ?? null);
+  const start = () => attempt(async () => {
+    if (existing) {
+      const preview = await useStore.getState().previewSync(provider.id, existing.id);
+      if (mergesFolders(preview)) return setMerge(preview);
+    }
+    await enable();
+  });
+
+  return (
+    <>
+      <Row
+        icon={choose ? <ProviderIcon provider={provider.id} className="size-5" /> : <KindIcon kind="folder" className="size-5 text-muted-foreground" />}
+        label={choose ? provider.name : name}
+        hint={placeOf(provider.id, existing?.name ?? name)}
+      >
+        {/* Not before the folders are known: it could make a second one for a folder already there. */}
+        {!merge && <ActionButton busy={busy} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>}
+      </Row>
+      {merge && existing && (
+        <div role="group" aria-label="Merge the folders" className="pb-2 pl-8">
+          <p className="text-[12px] leading-[1.5]">“{name}” and “{existing.name}” in {provider.name} both have files. Merging them deletes nothing:</p>
+          <ul className="mt-1 mb-2 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
+            {mergeLines(merge, provider.name).map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          {merge.differing.length > 0 && (
+            <div className="mb-2">
+              <FileList label={listLabel("Show the files that differ", merge.differing.length, merge.newer_here + merge.newer_there)} files={merge.differing.map((path) => ({ path }))} />
+            </div>
+          )}
+          <div className="flex gap-2">
+            <ActionButton busy={busy} onClick={() => void attempt(enable)}>Merge and sync</ActionButton>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMerge(null)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      <ErrorLine>{error}</ErrorLine>
+      {!!folders?.length && (
+        <div className="pl-8">
+          <Row
+            label={`Folder in ${provider.name}`}
+            hint={existing ? "If both have files, Glade shows what merging does before it starts." : "It is filled with the files from this computer."}
+          >
+            <Select value={choice} onValueChange={(id) => { setPicked(id); setMerge(null); }} disabled={busy}>
+              <SelectTrigger size="sm" aria-label={`Folder in ${provider.name}`} className="w-48 text-[13px]">
+                <SelectValue><span className="truncate">{existing?.name ?? `New folder “${name}”`}</span></SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper" align="end" collisionPadding={8} className="max-h-72 max-w-72">
+                <SelectItem value={NEW} className="text-[13px] *:[span]:last:min-w-0"><span className="truncate">New folder “{name}”</span></SelectItem>
+                <SelectSeparator />
+                {folders.map((folder) => <SelectItem key={folder.id} value={folder.id} className="text-[13px] *:[span]:last:min-w-0"><span className="truncate">{folder.name}</span></SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Row>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RemoteRow({ provider, folder }: { provider: SyncProviderId; folder: SyncRemoteFolder }) {
+  const { busy, error, attempt } = useAttempt();
+  const download = () => attempt(async () => {
+    const parent = await open({ directory: true, multiple: false, title: `Choose where to put “${folder.name}”` });
+    if (typeof parent !== "string") return;
+    const store = useStore.getState();
+    const path = await store.downloadSync(provider, folder, parent);
+    store.setSettingsOpen(false);
+    await store.openPath(path);
+  });
+  return (
+    <>
+      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={<span className="break-words">{folder.name}</span>}>
+        <ActionButton busy={busy} aria-label={`Download ${folder.name}…`} onClick={() => void download()}>Download…</ActionButton>
+      </Row>
+      <ErrorLine>{error}</ErrorLine>
+    </>
+  );
+}

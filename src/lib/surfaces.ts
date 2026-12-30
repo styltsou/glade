@@ -22,6 +22,13 @@ export const FRAME_GAP = 6;
  */
 export const SPLIT_GAP = FRAME_GAP - 1;
 
+/** How the menus at the foot of the sidebar open: a short rise straight up out of their row. */
+export const RISE = {
+  transformOrigin: "bottom center",
+  "--tw-enter-translate-y": "6px",
+  "--tw-exit-translate-y": "6px",
+} as React.CSSProperties;
+
 export function useSidebarVisible(): boolean {
   return useStore((s) => s.target?.kind === "folder" && !s.homeOpen && !s.sidebarCollapsed);
 }

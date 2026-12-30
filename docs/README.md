@@ -7,6 +7,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 - **[PRD](./PRD.md)** — What Glade is, the file-first pivot, features and scope.
 - **[Architecture Overview](./architecture_overview.md)** — How Tauri, Rust and React fit together, and how saving keeps files clean.
 - **[File Watching](./file-watching.md)** — Which views refresh after disk changes, editor conflicts, the no-watcher fallback and validation.
+- **[Set up Folder Sync](./folder-sync-setup.md)** — Step by step: registering Glade with Google and Dropbox, where the keys go, running it, and what to check.
 - **[Command Line](./command-line.md)** — Moving notes without breaking links, backlinks and broken links from the terminal.
 - **[PDF Viewer](./pdf-viewer.md)** — PDF discovery, read-only tabs and panes, library integration, and validation.
 - **[Graph View](./graph-view.md)** — Global graph behavior, rendering and layout, caching, and validation.
@@ -24,6 +25,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 ## Specifications
 
 - **[Note Export](./specs/note-export.md)** — Export to PDF and Markdown. Removed.
+- **[Folder sync](./specs/folder-sync.md)** — Keeping a folder the same on several computers through Google Drive or Dropbox; adding other services.
 - **[Kanban boards](./specs/kanban-boards.md)** — Markdown files shown as boards you can drag, in the Obsidian Kanban plugin's format; what is left to check.
 - **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Linux agent integrations, setup, inline writing and side chat, architecture and future proposals.
 - **[Changed since you last read](./specs/change-review.md)** — Proposed: mark and show what others changed in your notes.

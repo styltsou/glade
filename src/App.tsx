@@ -34,7 +34,7 @@ import { useStore } from "@/store";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { showWindowOnce } from "@/lib/showWindow";
-import type { Target } from "@/types";
+import type { SyncFolder, Target } from "@/types";
 
 import { AssistantDock } from "@/components/assistant/AssistantDock";
 
@@ -182,6 +182,9 @@ function App() {
         useStore.getState().hideHome();
         selectNote(rel ?? e.payload);
       }),
+      // With no target given, `listen` also hears what is sent to other windows.
+      listen<SyncFolder | null>("sync-folder", (e) => useStore.getState().setSyncFolder(e.payload), { target: getCurrentWebview().label }),
+      listen("sync-accounts", () => void useStore.getState().loadSync()),
     ];
     return () => {
       if (treeTimer) clearTimeout(treeTimer);

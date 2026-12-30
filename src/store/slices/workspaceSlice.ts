@@ -289,7 +289,9 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       pinnedNotes: [],
       folderNotes: {},
       isVaultLoaded: false,
+      sync: before.sync && { ...before.sync, folder: null },
     });
+    void get().loadSync();
 
     if (!target) {
       await get().loadHome();

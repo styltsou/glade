@@ -126,3 +126,61 @@ export interface HomeData {
   recent_folders: HomeEntry[];
   recent_files: HomeEntry[];
 }
+
+export type SyncProviderId = "google_drive" | "dropbox";
+
+/** A cloud storage service folders can sync with. */
+export interface SyncProvider {
+  id: SyncProviderId;
+  name: string;
+  /** Whether this build has the keys it needs to connect. */
+  configured: boolean;
+  account: { id: string; name: string; email: string } | null;
+  /** A sign-in is waiting for the browser. */
+  connecting: boolean;
+}
+
+export type SyncState = "syncing" | "synced" | "offline" | "signed_out" | "needs_review" | "error";
+
+/** How the open folder's sync stands. */
+export interface SyncFolder {
+  provider: SyncProviderId;
+  /** Its folder at the service. */
+  remote_id: string;
+  remote_name: string;
+  state: SyncState;
+  /** When it last finished (ISO 8601). */
+  last_synced: string | null;
+  /** Files moved so far in the running pass, once there are any to move. */
+  progress: { done: number; total: number } | null;
+  /** What went wrong, for `offline`, `signed_out` and `error`. */
+  message: string | null;
+  /** For `needs_review`: how many files the sync would delete, on which side, and which (the first of very many). */
+  deletions: { here: number; there: number; files_here: string[]; files_there: string[] } | null;
+  /** Files that could not be synced, with why. */
+  skipped: { path: string; reason: string }[];
+}
+
+export interface SyncOverview {
+  providers: SyncProvider[];
+  /** The folder open in this window; null when it doesn't sync. */
+  folder: SyncFolder | null;
+}
+
+/** What syncing the open folder with one kept at a service would do first. */
+export interface SyncPreview {
+  same: number;
+  only_here: number;
+  only_there: number;
+  /** Different on the two sides, by which version is kept. */
+  newer_here: number;
+  newer_there: number;
+  /** Those files (the first of very many). */
+  differing: string[];
+}
+
+/** A folder Glade keeps at a service. */
+export interface SyncRemoteFolder {
+  id: string;
+  name: string;
+}
