@@ -61,6 +61,10 @@
   :is([data-folder-card], [data-folder-crumb]):hover .sheet { transform: translateY(-16%); }
 }
 
+/* A card keeps that pose while its context menu is open. */
+[data-state="open"] > [data-folder-card] .flap { transform: scaleY(0.86) skewX(-6deg); }
+[data-state="open"] > [data-folder-card] .sheet { transform: translateY(-16%); }
+
 @media (prefers-reduced-motion: reduce) {
   .kind-icon :is(.flap, .sheet) { transition: none; }
 }
