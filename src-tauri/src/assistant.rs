@@ -10,7 +10,7 @@ use agent_client_protocol::{
     schema::ProtocolVersion, v1::schema::*, ByteStreams, Client, UntypedMessage,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{ipc::Channel, Manager};
+use tauri::{ipc::Channel, Emitter, Manager};
 use tokio::{
     io::{AsyncRead, ReadBuf},
     sync::watch,
@@ -821,38 +821,96 @@ impl<R: AsyncRead + Unpin> AsyncRead for BoundedReader<R> {
 
 // ---- Installing and signing in ---------------------------------------------------------
 
-/// Installs that are running, so they can be cancelled.
+/// Installs that are running, so every window can show their progress and cancel them.
 #[derive(Default)]
-pub struct AgentInstalls(Mutex<HashMap<String, watch::Sender<bool>>>);
+pub struct AgentInstalls(Mutex<HashMap<String, RunningInstall>>);
 
-/// Installs an agent from the ACP Registry into Glade's app data, reporting progress.
-#[tauri::command]
-pub async fn assistant_install_agent(
-    installs: tauri::State<'_, AgentInstalls>,
-    agent: String,
-    on_progress: Channel<assistant_registry::Progress>,
-) -> Result<(), String> {
-    let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
-    let (cancel, receiver) = watch::channel(false);
-    {
-        let mut running = installs.0.lock().map_err(|_| "Install state is unavailable")?;
-        if running.contains_key(&agent) {
-            return Err("This agent is already being installed".into());
+struct RunningInstall {
+    cancel: watch::Sender<bool>,
+    progress: Option<assistant_registry::Progress>,
+}
+
+/// Sent to every window as `assistant-install` when an install starts, advances or ends.
+#[derive(Clone, Serialize)]
+struct InstallEvent<'a> {
+    agent: &'a str,
+    running: bool,
+    progress: Option<assistant_registry::Progress>,
+    error: Option<&'a str>,
+}
+
+impl AgentInstalls {
+    /// Records a new install. `None` when this agent is already being installed.
+    fn start(&self, agent: &str) -> Result<Option<watch::Receiver<bool>>, String> {
+        let mut running = self.0.lock().map_err(|_| "Install state is unavailable")?;
+        if running.contains_key(agent) {
+            return Ok(None);
         }
-        running.insert(agent.clone(), cancel);
+        let (cancel, receiver) = watch::channel(false);
+        running.insert(agent.into(), RunningInstall { cancel, progress: None });
+        Ok(Some(receiver))
     }
-    let result = assistant_registry::install(provider, |progress| { let _ = on_progress.send(progress); }, receiver).await;
-    if let Ok(mut running) = installs.0.lock() {
-        running.remove(&agent);
+
+    fn advance(&self, agent: &str, progress: &assistant_registry::Progress) {
+        if let Ok(mut running) = self.0.lock() {
+            if let Some(install) = running.get_mut(agent) {
+                install.progress = Some(progress.clone());
+            }
+        }
     }
+
+    fn finish(&self, agent: &str) {
+        if let Ok(mut running) = self.0.lock() {
+            running.remove(agent);
+        }
+    }
+
+    fn cancel(&self, agent: &str) {
+        if let Some(install) = self.0.lock().ok().as_ref().and_then(|running| running.get(agent)) {
+            let _ = install.cancel.send(true);
+        }
+    }
+
+    fn running(&self) -> HashMap<String, Option<assistant_registry::Progress>> {
+        self.0
+            .lock()
+            .map(|running| running.iter().map(|(agent, install)| (agent.clone(), install.progress.clone())).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Installs an agent from the ACP Registry into Glade's app data. Progress and the result go to
+/// every window as `assistant-install` events, so they outlive the view that started it. Asking
+/// for an install that is already running changes nothing.
+#[tauri::command]
+pub async fn assistant_install_agent(app: tauri::AppHandle, installs: tauri::State<'_, AgentInstalls>, agent: String) -> Result<(), String> {
+    let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
+    let Some(cancelled) = installs.start(&agent)? else {
+        return Ok(());
+    };
+    let send = |running: bool, progress: Option<assistant_registry::Progress>, error: Option<&str>| {
+        let _ = app.emit("assistant-install", InstallEvent { agent: &agent, running, progress, error });
+    };
+    send(true, None, None);
+    let report = |progress: assistant_registry::Progress| {
+        installs.advance(&agent, &progress);
+        send(true, Some(progress), None);
+    };
+    let result = assistant_registry::install(provider, report, cancelled).await;
+    installs.finish(&agent);
+    send(false, None, result.as_ref().err().map(String::as_str));
     result.map(|_| ())
+}
+
+/// The installs running now and how far each is, for a window that opens during one.
+#[tauri::command]
+pub fn assistant_running_installs(installs: tauri::State<'_, AgentInstalls>) -> HashMap<String, Option<assistant_registry::Progress>> {
+    installs.running()
 }
 
 #[tauri::command]
 pub fn assistant_cancel_install(installs: tauri::State<'_, AgentInstalls>, agent: String) {
-    if let Some(cancel) = installs.0.lock().ok().and_then(|running| running.get(&agent).cloned()) {
-        let _ = cancel.send(true);
-    }
+    installs.cancel(&agent);
 }
 
 /// Refreshes Glade's copy of the ACP Registry. Offline, the last copy stays in use.
@@ -975,6 +1033,25 @@ async fn handshake_in(command: std::process::Command, method: Option<String>, li
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_running_install_is_listed_with_its_progress_until_it_ends() {
+        let installs = AgentInstalls::default();
+        let cancelled = installs.start("opencode").unwrap().expect("nothing is installing yet");
+        assert!(installs.running()["opencode"].is_none());
+
+        installs.advance("opencode", &assistant_registry::Progress { stage: "downloading", received: 5, total: Some(10) });
+        // A second request joins the first: it neither fails nor resets it.
+        assert!(installs.start("opencode").unwrap().is_none());
+        assert_eq!(installs.running()["opencode"].as_ref().unwrap().received, 5);
+
+        installs.cancel("opencode");
+        assert!(*cancelled.borrow());
+
+        installs.finish("opencode");
+        assert!(installs.running().is_empty());
+        assert!(installs.start("opencode").unwrap().is_some());
+    }
 
     #[test]
     fn legacy_gemini_config_does_not_run_the_old_executable() {

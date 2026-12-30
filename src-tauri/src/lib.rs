@@ -133,6 +133,7 @@ pub fn run() {
             assistant::assistant_status,
             assistant::assistant_agents,
             assistant::assistant_install_agent,
+            assistant::assistant_running_installs,
             assistant::assistant_cancel_install,
             assistant::assistant_refresh_registry,
             assistant::assistant_auth_methods,

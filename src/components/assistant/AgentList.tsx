@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { AGENTS_CHANGED, describeAgent, describeProgress, getAgents, type AgentId, type AgentInfo, type AuthChoice, type InstallProgress } from "@/lib/assistantAgents";
+import { AGENTS_CHANGED, describeAgent, describeProgress, getAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
+import { clearInstallError, installAgent, useAgentInstalls } from "@/lib/agentInstalls";
 import { cn } from "@/lib/utils";
 
 type SignIn =
@@ -21,7 +22,7 @@ let registryRefreshed = false;
 export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId | null; onSelect?: (id: AgentId) => void; onRefresh?: (agents: AgentInfo[]) => void }) {
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [installs, setInstalls] = useState<Partial<Record<AgentId, InstallProgress | null>>>({});
+  const installs = useAgentInstalls();
   const [signIns, setSignIns] = useState<Partial<Record<AgentId, SignIn>>>({});
   const [errors, setErrors] = useState<Partial<Record<AgentId, string>>>({});
   const alive = useRef(true);
@@ -49,6 +50,13 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
     return () => { alive.current = false; };
   }, [scan]);
 
+  // An install can finish long after the click, or in another window.
+  useEffect(() => {
+    const onChange = () => void scan(false);
+    window.addEventListener(AGENTS_CHANGED, onChange);
+    return () => window.removeEventListener(AGENTS_CHANGED, onChange);
+  }, [scan]);
+
   // Coming back from a browser or terminal sign-in shows its result.
   useEffect(() => {
     const pending = Object.values(signIns).some((s) => s?.step === "terminal" || s?.step === "browser");
@@ -61,22 +69,14 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
   const setFor = <T,>(set: React.Dispatch<React.SetStateAction<Partial<Record<AgentId, T>>>>, id: AgentId, value: NoInfer<T> | undefined) =>
     set((current) => { const next = { ...current }; if (value === undefined) delete next[id]; else next[id] = value; return next; });
 
-  async function install(id: AgentId) {
+  function install(id: AgentId) {
     setFor(setErrors, id, undefined);
-    setFor(setInstalls, id, null);
-    const channel = new Channel<InstallProgress>();
-    channel.onmessage = (progress) => { if (alive.current) setFor(setInstalls, id, progress); };
-    try {
-      await invoke("assistant_install_agent", { agent: id, onProgress: channel });
-      window.dispatchEvent(new Event(AGENTS_CHANGED));
-      await scan(true);
-    } catch (cause) {
-      if (String(cause) !== "Install cancelled") setFor(setErrors, id, String(cause));
-    } finally { setFor(setInstalls, id, undefined); }
+    void installAgent(id);
   }
 
   async function signIn(id: AgentId, method?: AuthChoice) {
     setFor(setErrors, id, undefined);
+    clearInstallError(id);
     try {
       if (!method) {
         setFor(setSignIns, id, { step: "loading" });
@@ -116,10 +116,10 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
         {agents ? agents.map((agent) => {
           const isSelected = agent.id === selected;
           const { state, tone, detail, ready, action } = describeAgent(agent, isSelected);
-          const progress = installs[agent.id];
+          const progress = installs.running[agent.id];
           const installing = progress !== undefined;
           const step = signIns[agent.id];
-          const error = errors[agent.id];
+          const error = errors[agent.id] ?? installs.errors[agent.id];
           const selectable = ready && !!onSelect && !installing;
           const line = installing ? describeProgress(progress)
             : step?.step === "browser" ? "Finish signing in in your browser…"
@@ -161,12 +161,12 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                   ) : agent.id === "antigravity" && agent.auth === "unknown" ? (
                     <Button variant="outline" size="sm" onClick={() => void signIn(agent.id, { id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>
                   ) : action === "install" ? (
-                    <Button variant="outline" size="sm" onClick={() => void install(agent.id)}>Install</Button>
+                    <Button variant="outline" size="sm" onClick={() => install(agent.id)}>Install</Button>
                   ) : action === "sign-in" ? (
                     <Button variant="outline" size="sm" onClick={() => void signIn(agent.id)}>Sign in</Button>
                   ) : (
                     <>
-                      {agent.update && <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => void install(agent.id)}>Update</Button></Tip>}
+                      {agent.update && <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => install(agent.id)}>Update</Button></Tip>}
                       <span className="assistant-agent-state" data-tone={tone}>{state}</span>
                     </>
                   )}

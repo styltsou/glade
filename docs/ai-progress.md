@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2026-12-29.
+Last updated: 2026-12-30.
 
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 
@@ -8,6 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Agent installs outlive Settings (2026-12-30): an install's progress, Cancel and result show in Settings → AI and onboarding whenever they are open, in every window, not only in the view that started it. The progress bar uses the theme's primary color.
 - [x] Chat in narrow windows (2026-12-29): the window can be 480px wide (was 800px). When the pages run out of room the sidebar closes, never the chat. The chat sits beside the pages down to a 640px window and floats over them below that (was 850px).
 - [x] PDF references in chat (2026-12-23): a focused PDF is the chat's current item, shown as a removable chip like the current note (and offered back after removal), and `@` can mention a PDF. A PDF is sent as its path, never its text; when its viewer is open, the message also carries the page in view and any text selected in it. The prompt tells the agent to read attached PDFs with its own tools, extracting the text with an available tool if it cannot read PDFs directly. Folder mentions still send only their notes. A single-file window showing a PDF tells the agent the file is a PDF. Automated coverage only; no desktop or real-provider check. Image attachments remain future work.
 - [x] Wiki links use the shared file resolver for checkpoint move repair and individual Undo guards (2026-12-14). Aliases and heading fragments survive automatic repair; linked moves require whole-turn Undo/Redo. Automated coverage only; no new desktop/provider checks.
@@ -69,10 +70,12 @@ These checkboxes describe source code present now, not an installed desktop rele
 - [x] Single-file chat explains that agent-native tools may access other files according to their permissions and that turn-wide Undo requires opening a folder. The agent is instructed to find and read related notes and make requested changes where permitted; Glade client `fs/*` operations remain restricted to the open file.
 - [x] The composer shows the model and thinking-effort selections advertised by the agent through ACP; dependent choices refresh when a model changes. Chats save their last agent and choices, with per-agent defaults for new chats. Saved choices are restored before sending; unavailable choices require a new selection. Folder chats instruct the agent to search the open root by default, use its own tools even without attachments, and access outside files only when explicitly requested. Answers can link to known notes in the open folder.
 
-## Latest verification — 2026-12-23
+## Latest verification — 2026-12-30
 
 | Check | Result |
 | --- | --- |
+| Agent installs outlive Settings (2026-12-30), automated | Full frontend suite **1,447 passed**; assistant Rust subset **40 passed**, 7 opt-in checks ignored; TypeScript passed. An earlier full frontend run, during a desktop rebuild, had 15 failures whose output was not kept; the rerun had none. |
+| Agent installs outlive Settings (2026-12-30), browser preview | With a mocked backend (`src/test-assistant.html?settings`): progress after closing and reopening Settings, Cancel, an install that finished while Settings was closed, and the bar's color. Not run with a real download or in the desktop app. |
 | PDF references in chat (2026-12-23), automated | A panel test opens a PDF tab, checks the current-item chip, mentions a second PDF, queues the message and confirms both go as paths (no `read_note`), the open one with its page and selected text, and that removing the chip offers "Add current PDF". Unit tests cover the PDF snapshot, the viewer registry with a PDF open in two panes, and the prompt wording for folder and single-file windows. TypeScript passed; full frontend suite **989 passed** (97 files). No browser preview, desktop or real-agent check was run, so whether each agent reads PDFs well with its own tools is unverified. |
 | Wiki-link checkpoint integration (2026-12-14), automated | Rust library suite **177 passed, 8 opt-in checks ignored**, including wiki move repair, individual-Undo guards and whole-turn Undo/Redo. The initial sandboxed run could not create private assistant directories or local HTTP fixtures; the full suite passed with a temporary config directory and fixture access. Full frontend suite **929 passed**, followed by **81 focused tests** after final escaping/navigation changes; final TypeScript and the production Vite build passed. No live desktop/provider checks were run for wiki links. |
 | Inline chat mentions (2026-12-08), automated | Focused component checks cover selecting a note mid-sentence, keeping the inline reference, moving the note, queuing the complete sentence with its snapshot and removing the reference. The integrated working tree, including PDF viewing, passed **903 frontend tests** and the production TypeScript/Vite build. Before committing the mention changes, **10 focused assistant/mention/lookup tests** passed again. The earlier mention browser preview could not be opened because its browser transport failed; native desktop and real-provider checks were not run for inline mentions. |
@@ -185,6 +188,16 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2026-12-30 — Agent installs outlive Settings
+
+- **Fixed:** closing Settings during an install lost its progress. Reopening offered Install again, which failed with "This agent is already being installed".
+- **Implemented:** the backend keeps each running install's progress, sends `assistant-install` events to every window and lists running installs through `assistant_running_installs`. `src/lib/agentInstalls.ts` holds that state outside React, including a failure that happened while Settings was closed. Asking for an install that is already running joins it instead of failing.
+- After an install, the chat's agent picker now reads the new agent list; it used to get the one from before the install.
+- The progress bar uses the theme's primary color.
+- `src/test-assistant.html?settings` previews Settings alone, with a pretend download.
+- **Automated verification:** new `AgentInstalls.test.tsx` and a Rust test of the running-install record; see Latest verification.
+- **Not run:** a real download, two real windows, or the desktop app.
 
 ### 2026-12-29 — Chat in narrow windows
 

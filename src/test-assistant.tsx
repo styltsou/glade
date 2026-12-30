@@ -1,4 +1,5 @@
 // Development-only component preview. This is not part of the production build.
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import "./index.css";
@@ -15,6 +16,26 @@ const savedChats = new Map<string, { id: string; scope: string; title: string; u
   ["c2", { id: "c2", scope: "folder:/component-preview", title: "Delete the checked items in the grocery list", updated: now - 26 * 3600_000, messages: [{ id: "m3", role: "user", text: "Delete the checked items in the grocery list" }] }],
   ["c3", { id: "c3", scope: "folder:/component-preview", title: "Draft a release note for 0.4 with the new tabs, the assistant and everything else", updated: now - 9 * 86400_000, messages: [{ id: "m4", role: "user", text: "Draft a release note" }] }],
 ]);
+// A pretend 12-second download, reported the way the backend does.
+const installs = new Map<string, { stage: string; received: number; total: number }>();
+const installed = new Set<string>();
+const cancelled = new Set<string>();
+async function previewInstall(agent: string) {
+  if (installs.has(agent)) return;
+  const total = 131 * 1024 * 1024;
+  let error: string | null = null;
+  for (let step = 0; step <= 60 && !error; step++) {
+    const progress = { stage: "downloading", received: (total * step) / 60, total };
+    installs.set(agent, progress);
+    void emit("assistant-install", { agent, running: true, progress, error: null });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (cancelled.delete(agent)) error = "Install cancelled";
+  }
+  installs.delete(agent);
+  if (!error) installed.add(agent);
+  void emit("assistant-install", { agent, running: false, progress: null, error });
+  if (error) throw error;
+}
 mockIPC((command, args) => {
   const a = args as Record<string, never>;
   if (command === "assistant_chats_list") return [...savedChats.values()].filter((c) => c.scope === a.scope).sort((x, y) => y.updated - x.updated).map(({ id, scope, title, updated }) => ({ id, scope, title, updated }));
@@ -25,7 +46,7 @@ mockIPC((command, args) => {
   if (command === "assistant_status") return { agent: "codex", supported: true, available: true, executable: "/preview/codex-acp", reason: null };
   if (command === "assistant_agents") return [
     { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
-    { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: null, installable: true, source: null, update: null },
+    { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: installed.has("claude") ? "/preview/claude" : null, installable: true, source: null, update: null },
     { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
     { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system", update: null },
   ];
@@ -45,12 +66,14 @@ mockIPC((command, args) => {
     { id: "agent-full-access", name: "Full access", description: "Unrestricted access to the internet and any file on your computer" },
   ] };
   if (command === "assistant_forget") return null;
-  if (command === "assistant_install_agent") return new Promise((resolve) => setTimeout(() => resolve(null), 4000));
+  if (command === "assistant_install_agent") return previewInstall(a.agent);
+  if (command === "assistant_cancel_install") { cancelled.add(a.agent); return null; }
+  if (command === "assistant_running_installs") return Object.fromEntries(installs);
   if (command === "assistant_get_config") return { agent: "codex", executable: "", model: "" };
   if (command === "assistant_pick_files") return [{ name: "research.txt", content: "A development preview attachment." }];
   if (command === "assistant_check" || command === "assistant_save_config") return null;
   return null;
-});
+}, { shouldMockEvents: true });
 
 const { AssistantDock } = await import("./components/assistant/AssistantDock");
 const { SettingsDialog } = await import("./components/SettingsDialog");
@@ -128,4 +151,8 @@ function Preview() {
 const { Onboarding } = await import("./components/Onboarding");
 // `?onboarding` shows the first-run screen instead.
 const onboarding = new URLSearchParams(location.search).has("onboarding");
-createRoot(document.getElementById("root")!).render(onboarding ? <TooltipProvider><div className="flex h-screen flex-col bg-background text-foreground"><Onboarding /></div></TooltipProvider> : <Preview />);
+// `?settings` shows only the Settings window, for installing agents.
+if (new URLSearchParams(location.search).has("settings")) {
+  useStore.setState({ settingsOpen: true });
+  createRoot(document.getElementById("root")!).render(<TooltipProvider><button type="button" className="m-4 text-sm" onClick={() => useStore.getState().setSettingsOpen(true)}>Open settings</button><SettingsDialog /></TooltipProvider>);
+} else createRoot(document.getElementById("root")!).render(onboarding ? <TooltipProvider><div className="flex h-screen flex-col bg-background text-foreground"><Onboarding /></div></TooltipProvider> : <Preview />);

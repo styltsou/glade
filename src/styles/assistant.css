@@ -134,7 +134,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-agent-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 12px 10px; }
 .assistant-agent-error { padding: 0 12px 10px; font-size: 12px; line-height: 16px; color: hsl(var(--destructive)); white-space: pre-wrap; }
 .assistant-agent-progress { height: 3px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: hsl(var(--foreground) / 0.08); }
-.assistant-agent-progress > span { display: block; height: 100%; border-radius: inherit; background: hsl(var(--foreground) / 0.55); transition: width 120ms linear; }
+.assistant-agent-progress > span { display: block; height: 100%; border-radius: inherit; background: hsl(var(--primary)); transition: width 120ms linear; }
 
 /* A block the assistant just changed, marked for a moment. */
 @keyframes assistant-flash { from { background-color: hsl(var(--primary) / 0.16); } to { background-color: transparent; } }
