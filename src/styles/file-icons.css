@@ -34,9 +34,9 @@
   --icon-paper-edge: rgb(0 0 0 / 0.1);
 }
 
-/* Glade's accent is its text colour: near black, near white. Graphite holds its shading better. */
-[data-theme="glade"] { --icon-tint: 220 5% 36%; }
-[data-theme="glade"][data-mode="dark"] { --icon-tint: 220 6% 62%; }
+/* Monochrome's accent is its text colour: near black, near white. Graphite holds its shading better. */
+[data-theme="monochrome"] { --icon-tint: 220 5% 36%; }
+[data-theme="monochrome"][data-mode="dark"] { --icon-tint: 220 6% 62%; }
 
 .kind-icon .page { stroke: var(--icon-paper-edge); stroke-width: 0.9px; }
 .kind-icon .fold { fill: var(--icon-paper-fold); }
