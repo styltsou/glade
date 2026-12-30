@@ -24,10 +24,9 @@ kanban-plugin: board
 
 ## Todo
 
-- [ ] in the root segment of the breadcrumbs in rich mode have the folder animation instead of a hover bg
+- [ ] work on the theme color tokens to make the themes looking better
 - [ ] work on the toasts a lot, especially on close, undo, styles and transitions and positioning
 - [ ] breadcrumbs in folder view make it not to much in layout alignement with the workspace overview
-- [ ] weird think when we have the active dot indicator in a folder and collapse/expand the folder. the animatoin jumps, especially when that triggers a scrollbar
 - [ ] Fix docs that say the wrong thing
     Small, docs only.
     
@@ -36,12 +35,6 @@ kanban-plugin: board
     - [ ] `docs/PRD.md`: the export line, and "Open questions" lists installers and `[[links]]`, which exist
     - [ ] `docs/app-features-and-ai-ideas.md`: the sidebar-position item exists in Settings (AI builds only)
     - [ ] Check each claim against the code before changing it
-- [ ] Empty places offer the next step
-    Small. The file tree says "No notes yet" (`src/components/sidebar/FileTree.tsx`) and the palette "No files in this folder yet" (`src/components/CommandPalette.tsx`).
-    
-    - [ ] Each has a button that makes a new note
-    - [ ] It looks quiet, in line with the other buttons
-    - [ ] It works with the keyboard
 - [ ] Word count and reading time
     Small to medium. Show it beside "Last edited" (`src/components/editor/NoteEditor.tsx`), for example "420 words · 2 min".
     
@@ -56,9 +49,8 @@ kanban-plugin: board
     - [ ] Zoom goes back to normal on each picture
 - [ ] Edit a picture's description in a note
     Medium. Today the text in `![this](photo.png)` can only be changed in raw mode.
-    
+
     - [ ] A small button or menu on the picture opens a field
-    - [ ] Enter saves, Escape cancels, and undo works
     - [ ] `![[…]]` pictures keep their size (see `src/lib/embeds.ts`)
 - [ ] A card's typed picture may have spaces in its name
     Small. `![](my photo.png)` becomes a picture in notes, but stays text in the **Add card** field (`src/components/board/NewCard.tsx`). Reuse `typedImage` from `src/components/editor/extensions/LocalImage.ts`.
@@ -78,7 +70,7 @@ kanban-plugin: board
     - [ ] Enter adds it and stays open for the next
 - [ ] Copy the link to a heading
     Medium. From the table of contents (`src/components/SectionRail.tsx`). Heading names for links are made in `src/lib/headingAnchors.ts`.
-    
+
     - [ ] Copies `[[Note#Heading]]`
     - [ ] Pasted into another note, it goes to that heading
     - [ ] A short notice says it was copied
@@ -120,9 +112,16 @@ kanban-plugin: board
 
 ## Doing
 
-
 ## Test
 
+- [ ] Empty places offer the next step
+    Small. The file tree says "No notes yet" (`src/components/sidebar/FileTree.tsx`) and the palette "No files in this folder yet" (`src/components/CommandPalette.tsx`).
+    
+    - [x] Each has a button that makes a new note
+    - [x] It looks quiet, in line with the other buttons
+    - [x] It works with the keyboard
+    What changed: Added quiet outline **New note** buttons to the file tree and command palette empty states; the palette accepts Enter in the empty search state as well as normal button activation and shortcut. The empty-folder buttons no longer show shortcuts inline; they show them in tooltips instead. Existing rich icons in the command palette, sidebar items and workspace menu stay as they were.
+    How to try it: Empty a folder, then click **New note** under "No notes yet" or open the palette and use **New note** under "No files in this folder yet". Hover **New folder** or **New note** on the empty folder screen to see their shortcuts in tooltips.
 - [ ] Pictures show in the desktop window
     Do this first: no automated run has drawn a picture there. All the steps are in the [manual review](manual-review.md).
     
@@ -210,3 +209,5 @@ kanban-plugin: board
 ## Done
 
 **Complete**
+- [x] in the root segment of the breadcrumbs in rich mode have the folder animation instead of a hover bg
+- [x] weird think when we have the active dot indicator in a folder and collapse/expand the folder. the animatoin jumps, especially when that triggers a scrollbar
