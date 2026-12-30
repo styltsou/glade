@@ -3,12 +3,16 @@ import { CopyIcon } from "@/components/ui/icon-swap";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { Clock, BookOpen, Link2, PencilOff } from "lucide-react";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Clock, Info, BookOpen, Link2, PencilOff } from "lucide-react";
+import { Tip, Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { FindBar, FIND_EASE, type FindBarProps } from "./FindBar";
+import { TagInput } from "@/components/TagInput";
+import { PropertiesPanel } from "./PropertiesPanel";
+import { formatRelativeDate } from "@/lib/dates";
 import { useStore } from "@/store";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 
@@ -18,6 +22,9 @@ interface NoteHeaderProps {
   dateLabel?: string | null;
   saveStatus: "unsaved" | "saved" | "idle";
   isEditMode?: boolean;
+  /** A board has no title, tags or properties above it: they are in the header. */
+  board?: boolean;
+  updated?: string | null;
   hasHeadings?: boolean;
   isTocOpen?: boolean;
   /** Without it there is no button for the table of contents. */
@@ -38,6 +45,8 @@ export function NoteHeader({
   dateLabel,
   saveStatus,
   isEditMode = false,
+  board = false,
+  updated = null,
   hasHeadings = false,
   isTocOpen = false,
   onToggleToc,
@@ -53,6 +62,12 @@ export function NoteHeader({
   const parentPath = segments.slice(0, -1).join("/") || null;
   
   const [copied, setCopied] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const addPropertyPath = useStore((s) => s.addPropertyPath);
+  useEffect(() => {
+    if (board && addPropertyPath === notePath) setDetailsOpen(true);
+  }, [board, addPropertyPath, notePath]);
+  useEffect(() => setDetailsOpen(false), [notePath]);
 
   const handleCopyMarkdown = useCallback(async () => {
     if (!notePath) return;
@@ -218,6 +233,42 @@ export function NoteHeader({
             <p>Copy as Markdown</p>
           </TooltipContent>
         </Tooltip>
+
+        {board && (
+          <Popover open={detailsOpen} onOpenChange={setDetailsOpen}>
+            <Tip label="Tags, properties and last edited">
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Note details"
+                  className={cn(
+                    "h-7 gap-1.5 px-2 text-xs text-muted-foreground",
+                    detailsOpen && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
+                  )}
+                >
+                  <Info className="size-3.5" />
+                  Details
+                </Button>
+              </PopoverTrigger>
+            </Tip>
+            <PopoverContent align="end" sideOffset={6} className="w-80">
+              <div className="flex flex-col gap-3">
+                {updated && (
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Clock className="size-3.5" />
+                    <span>Last edited {formatRelativeDate(updated)}</span>
+                  </div>
+                )}
+                <div>
+                  <div className="mb-2 text-[13px] font-medium text-muted-foreground">Tags</div>
+                  <TagInput />
+                </div>
+                <PropertiesPanel className="mt-0 border-t border-border/60 pt-3" />
+              </div>
+            </PopoverContent>
+          </Popover>
+        )}
 
       </div>
 

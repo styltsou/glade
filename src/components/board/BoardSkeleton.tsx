@@ -10,15 +10,10 @@ const COLUMNS = [
   [["w-2/3"]],
 ];
 
-/** A board on its way, laid out as one: what is under a note's toolbar until it is there. */
+/** A board on its way, laid out as one: the board starts right under the header, as it does when loaded. */
 export function BoardSkeleton() {
   return (
-    <div className="flex flex-1 flex-col overflow-hidden px-8 py-8">
-      {/* The title, when it was last edited, its tags and its properties. Spaced as they are, so the columns stay put. */}
-      <Skeleton className="mt-2 mb-4 h-9 w-40 bg-foreground/10" />
-      <Skeleton className="mb-4.5 h-4 w-36 bg-foreground/10" />
-      <Skeleton className="mb-5.5 h-7 w-20 rounded-full bg-foreground/10" />
-      <Skeleton className="mb-5.5 h-4 w-24 bg-foreground/10" />
+    <div className="flex flex-1 flex-col overflow-hidden px-8 py-3">
       <div className="flex min-h-0 flex-1 items-start gap-3 pt-0.5">
         {COLUMNS.map((cards, i) => (
           <div key={i} className={cn(COLUMN, "pb-1.5")}>

@@ -70,32 +70,37 @@ export function NoteEditor({
 		<div
 			ref={scrollRef as React.RefObject<HTMLDivElement>}
 			onScroll={onScroll}
-			// A board takes the width: its columns scroll to the pane's edges.
-			className={cn("flex-1 overflow-auto py-8 note-scroll", board ? "px-8" : "px-16 @[46rem]/pane:px-24")}
+			// A board takes the width: its columns scroll to the pane's edges. Its name,
+			// tags and properties are in the header, so the board starts right below it.
+			className={cn("flex-1 overflow-auto note-scroll", board ? "px-8 py-3" : "px-16 py-8 @[46rem]/pane:px-24")}
 		>
 			<div className={board ? "flex min-h-full flex-col" : "max-w-215 mx-auto"}>
 				{editor && <EditorTools editor={editor} scrollRef={scrollRef} raw={isRawMode} />}
 
-				<EditableTitle
-					title={activeNote.title}
-					path={activeNote.path}
-					created={activeNote.created}
-					onDone={() => {
-						if (editor && isEditMode && !isRawMode && !board) editor.commands.focus("start");
-					}}
-				/>
+				{!board && (
+					<>
+						<EditableTitle
+							title={activeNote.title}
+							path={activeNote.path}
+							created={activeNote.created}
+							onDone={() => {
+								if (editor && isEditMode && !isRawMode && !board) editor.commands.focus("start");
+							}}
+						/>
 
-				{activeNote.updated && (
-					<div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-4">
-						<Clock className="w-4 h-4" />
-						<span>Last edited {formatRelativeDate(activeNote.updated)}</span>
-					</div>
+						{activeNote.updated && (
+							<div className="flex items-center gap-1.5 text-sm text-muted-foreground mb-4">
+								<Clock className="w-4 h-4" />
+								<span>Last edited {formatRelativeDate(activeNote.updated)}</span>
+							</div>
+						)}
+
+						<div className="mb-8">
+							<TagInput />
+							<PropertiesPanel />
+						</div>
+					</>
 				)}
-
-				<div className={board ? "mb-5" : "mb-8"}>
-					<TagInput />
-					<PropertiesPanel />
-				</div>
 
 				<WebPageCard path={activeNote.path} place="above" />
 
@@ -107,7 +112,7 @@ export function NoteEditor({
 
 				{board && (
 					// Its own box, so columns can scroll inside the height the pane has left.
-					<div className="relative -mx-8 -mb-8 min-h-88 flex-1">
+					<div className="relative -mx-8 -mb-3 min-h-88 flex-1">
 						<div className="absolute inset-0">{board}</div>
 					</div>
 				)}

@@ -110,15 +110,15 @@ Line endings follow the file (LF or CRLF). The archive and the settings block ar
 
 The plugin treats every heading as a column, H1 included. A board with `# Release 0.6` at the top gets an extra empty column in Obsidian, saved as `## Release 0.6` from then on. So Glade never writes an H1 into a board, unlike in notes.
 
-- The title field shows the file name, as it already does for any note without an H1.
-- Editing it renames the file to exactly the typed text, with the same checks and link updates as **Rename file**. Characters that file names can't hold show the existing error.
+- The board has no title field of its own: its title is the last breadcrumb, the same as the file name for any note without an H1.
+- Editing it there (double-click) renames the file to exactly the typed text, with the same checks and link updates as **Rename file**. Characters that file names can't hold show the existing error.
 - If a hand-written board does have an H1, that is its title, and editing the title edits the H1.
 
 `commitTitle` writes an H1 today, and is also called from the breadcrumbs and the assistant's rename. The board case belongs inside it, not in the title field.
 
 ## Creating a board
 
-- **Command palette, "New board":** creates `untitled.md` in the current folder with the new-board text above and focuses the title field. The first title names the file.
+- **Command palette, "New board":** creates `untitled.md` in the current folder with the new-board text above and starts renaming it in the last breadcrumb. The first title names the file.
 - **`/kanban` in an empty note:** turns that note into a board straight away. The item, "Kanban board", appears in the slash menu only while the note's body is empty, and also matches "board".
 
 If the note already has a title, the title becomes the file name and its H1 is removed. If the file can't take that name, the note is left as it was and the reason is shown.
@@ -127,8 +127,7 @@ If the note already has a title, the title becomes the file name and its H1 is r
 
 ## The board view
 
-- The board replaces the text area, below the usual title, tags and properties. The toolbar has no table of contents button, as a board has no headings to list. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit. **Add column** is a dashed slot of the same width after the last one.
-- Properties start collapsed on a board, because the one every board has is plumbing. Opening them is remembered as for any note.
+- The board replaces the text area and the usual title, tags and properties rows, and starts right under the header. Its name is in the last breadcrumb; **Details** in the header holds the last edited date, tags and properties. The toolbar has no table of contents button, as a board has no headings to list. It uses the full pane width. Columns have a fixed width and scroll sideways when they don't fit. **Add column** is a dashed slot of the same width after the last one.
 - **Toggle raw markdown** switches between the board and its Markdown source. The rich text editor isn't offered for a board as a whole, only for a card's description.
 - When the file can't be shown as a board, it opens in the normal editor with a short notice above it, for example: "Shown as a note: there is text between columns on line 14."
 - Reading mode doesn't apply, so its toggle is hidden.

@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { isBoardNote } from "@/lib/board";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ChevronRight, List, Plus, Type, X } from "lucide-react";
 import MarkdownIt from "markdown-it";
 import { useStore } from "@/store";
@@ -333,7 +332,7 @@ function PropertyRow({ entry, notePath, names }: { entry: PropertyEntry; notePat
 }
 
 /** A quiet "Properties" subtitle after the tags. Expanded by default, remembered per note; edits only the lines it touches. Tags have their own UI, so they are left out. */
-export function PropertiesPanel() {
+export function PropertiesPanel({ className }: { className?: string }) {
   const paneNote = usePaneNote();
   const notePath = paneNote?.path;
   const properties = paneNote?.properties;
@@ -345,12 +344,6 @@ export function PropertiesPanel() {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => setAdding(false), [notePath]);
-
-  // A board starts with them folded away, leaving the height to its columns.
-  const board = !!paneNote && isBoardNote(paneNote);
-  useLayoutEffect(() => {
-    if (board && notePath && useStore.getState().propertiesCollapsed[notePath] === undefined) toggle(notePath);
-  }, [board, notePath, toggle]);
 
   // "Add property" from the command palette opens the section with a fresh row.
   useEffect(() => {
@@ -365,7 +358,7 @@ export function PropertiesPanel() {
   const names = new Set(properties.entries.map((entry) => entry.key));
 
   return (
-    <div className="mt-5">
+    <div className={cn("mt-5", className)}>
       <button
         onClick={() => notePath && toggle(notePath)}
         aria-expanded={open}

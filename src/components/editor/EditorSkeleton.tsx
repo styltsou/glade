@@ -3,7 +3,7 @@ import { BoardSkeleton } from "@/components/board/BoardSkeleton";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { useIsBoard } from "@/components/FileIcon";
 import { PaneProvider } from "@/components/editor/PaneContext";
-import { BookOpen, Copy, Link2 } from "lucide-react";
+import { BookOpen, Copy, Info, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function EditorSkeleton({ path }: { path?: string | null }) {
@@ -20,6 +20,12 @@ export function EditorSkeleton({ path }: { path?: string | null }) {
           {!board && <Button variant="ghost" size="icon-sm" disabled aria-label="Table of contents"><BookOpen className="h-4 w-4" /></Button>}
           <Button variant="ghost" size="icon-sm" disabled aria-label="Links"><Link2 className="h-4 w-4" /></Button>
           <Button variant="ghost" size="icon-sm" disabled aria-label="Copy as Markdown"><Copy className="h-4 w-4" /></Button>
+          {board && (
+            <Button variant="ghost" size="sm" disabled aria-label="Note details" className="h-7 gap-1.5 px-2 text-xs">
+              <Info className="size-3.5" />
+              Details
+            </Button>
+          )}
         </div>
       </div>
       {board ? <BoardSkeleton /> : (

@@ -308,6 +308,17 @@ describe("Breadcrumbs: boards, PDFs and folders", () => {
     expect(unpinNote).toHaveBeenCalledExactlyOnceWith("ideas");
   });
 
+  it("asks for a new board's name in its breadcrumb", async () => {
+    useStore.setState({
+      noteCache: { "ideas/untitled.md": { title: "untitled", properties: { status: "ok", entries: [{ key: "kanban-plugin", value: "board" }] } } } as any,
+      focusTitlePath: "ideas/untitled.md",
+    });
+    await show("ideas/untitled.md");
+    expect(input()).not.toBeNull();
+    expect(document.activeElement).toBe(input());
+    expect(useStore.getState().focusTitlePath).toBeNull();
+  });
+
   it("renames a folder in place on a double-click", async () => {
     await show(undefined, "ideas/v1.2");
     await doubleClickName();

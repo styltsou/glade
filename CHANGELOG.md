@@ -13,6 +13,7 @@
 - Pin folders to the top of the sidebar, next to your pinned notes. A pinned folder opens its overview.
 - The sidebar shows where you are in more cases. An open folder is highlighted like a note, and with two panes the other pane’s note or folder has a fainter highlight. If what you have open is inside a collapsed folder, that folder gets a dot. Opening something from search or a link scrolls the sidebar to it.
 - Double-click a folder in the sidebar to open its overview. A single click still expands or collapses it. Ctrl/Cmd-click or middle-click opens it in a new tab, and Alt-click opens it to the side, as for notes. Pinned notes and folders take the same clicks, and the cards in a folder’s overview take Ctrl/Cmd-click and Alt-click. The right-click menus show them.
+- Boards use the whole page: the board starts right under the header, its name is in the last breadcrumb, and its last edited date, tags, and properties are in a **Details** button in the header.
 - Open a different folder in the current window. A file from outside the open folder gets its own window, so your folder stays where it is. The list of recent folders and files now uses the same layout as the command palette.
 
 ### Use Glade from the terminal

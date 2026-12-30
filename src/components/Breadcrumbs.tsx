@@ -205,6 +205,16 @@ function NameMenu({ path, label, renames, current = true, children }: {
   const chose = useRef(false);
   const [open, setOpen] = useState(false);
   const name = useNameEdit(path, label, renames);
+  // A board has no title field above it, so a new board asks for its name here.
+  const board = useIsBoard(path);
+  const wantsFocus = useStore((s) => s.focusTitlePath === path);
+  const clearFocusTitle = useStore((s) => s.clearFocusTitle);
+  useEffect(() => {
+    if (!board || !wantsFocus) return;
+    clearFocusTitle();
+    name.start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, wantsFocus, clearFocusTitle]);
   const rename = () => {
     chose.current = true;
     setOpen(false);

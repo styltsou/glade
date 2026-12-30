@@ -957,6 +957,8 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
         noteTitle={activeNote.title}
         saveStatus={saveStatus}
         isEditMode={isEditMode || showBoard}
+        board={showBoard}
+        updated={activeNote.updated}
         hasHeadings={!showBoard && tocHeadings.length > 0}
         isTocOpen={isTocOpen}
         // A board has no contents to list, so no button for them either.
