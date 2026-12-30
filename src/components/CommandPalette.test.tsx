@@ -397,6 +397,44 @@ describe("CommandPalette current note actions", () => {
   });
 });
 
+describe("CommandPalette empty state", () => {
+  const openEmpty = async () => {
+    const createNote = vi.fn(async () => null);
+    useStore.setState({
+      target: { kind: "folder", path: "/notes" },
+      homeOpen: false,
+      entries: [],
+      currentFolder: null,
+      recentPaths: [],
+      searchResults: [],
+      createNote,
+    });
+    await act(async () => root.render(<CommandPalette />));
+    await key({ code: "KeyK", key: "k", ctrlKey: true }, window);
+    return createNote;
+  };
+  const newNote = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "New note")!;
+
+  it("offers a quiet new note button that works by keyboard and click", async () => {
+    const createNote = await openEmpty();
+    expect(document.body.textContent).toContain("No files in this folder yet.");
+    const button = newNote();
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.tabIndex).toBe(0);
+    expect(button.dataset.variant).toBe("outline");
+    act(() => button.focus());
+    expect(document.activeElement).toBe(button);
+    await act(async () => button.click());
+    expect(createNote).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+
+  it("makes a new note on Enter from the empty search", async () => {
+    const createNote = await openEmpty();
+    await key({ key: "Enter" });
+    expect(createNote).toHaveBeenCalledExactlyOnceWith(undefined);
+  });
+});
+
 describe("CommandPalette theme picker", () => {
   it("has the best match highlighted in the very frame the keystroke renders", async () => {
     await openThemes();

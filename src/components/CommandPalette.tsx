@@ -44,6 +44,7 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { HighlightedText } from "./command-palette/HighlightedText";
 import { ActionIcon, type Action } from "@/components/ActionIcon";
@@ -566,6 +567,14 @@ export function CommandPalette() {
     toast(`Moved “${name}” to the trash`);
   }
 
+  /** Start a note from the empty search state, in the same place "New note" would. */
+  function createNoteHere() {
+    const { s, createIn } = commandContext();
+    keepFocus.current = true;
+    handleOpenChange(false);
+    void s.createNote(createIn);
+  }
+
   /** Run an action from its row or its shortcut. Deleting asks once more, in the row itself. */
   function pick(id: CommandId, by: "click" | "key") {
     if (id === "change-theme") return openThemes();
@@ -788,6 +797,7 @@ export function CommandPalette() {
   }
 
   const modKey = isMac() ? "⌘" : "Ctrl";
+  const emptySearch = mode === "search" && !query.trim() && noteRows.length === 0 && tagSuggestions.length === 0 && typeSuggestions.length === 0;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -827,6 +837,11 @@ export function CommandPalette() {
           onKeyDown={(event) => {
             if (!keyboardNav && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "Home" || event.key === "End")) {
               setNav(true);
+            }
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement && emptySearch) {
+              event.preventDefault();
+              createNoteHere();
+              return;
             }
             if (event.key === "Tab") {
               event.preventDefault();
@@ -895,9 +910,22 @@ export function CommandPalette() {
           <CommandPrimitive.List className="max-h-[min(30rem,58vh)] scroll-py-20 overflow-y-auto overscroll-contain p-2 [&::-webkit-scrollbar]:hidden">
             {mode === "search" ? (
               noteRows.length === 0 && tagSuggestions.length === 0 && typeSuggestions.length === 0 ? (
-                <p className="px-3 py-10 text-center text-[14px] text-muted-foreground">
-                  {query.trim() ? "No files match." : "No files in this folder yet."}
-                </p>
+                query.trim() ? (
+                  <p className="px-3 py-10 text-center text-[14px] text-muted-foreground">No files match.</p>
+                ) : (
+                  <div className="flex flex-col items-center gap-3 px-3 py-10 text-center">
+                    <p className="text-[14px] text-muted-foreground">No files in this folder yet.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-[13px]"
+                      onClick={createNoteHere}
+                    >
+                      <FilePlusIcon className="size-4" /> New note
+                    </Button>
+                  </div>
+                )
               ) : (
                 <>
                 {typeSuggestions.length > 0 ? (

@@ -229,14 +229,26 @@ function EmptyFolder({ hiddenPdfs, onNewNote, onNewFolder }: { hiddenPdfs: numbe
         )}
       </div>
       <div className="flex gap-2">
-        <Button variant="outline" onClick={onNewFolder}>
-          <FolderPlus className="size-4" /> New folder
-          {folderKey && <span className="ml-1 text-xs text-muted-foreground">{formatShortcut(folderKey)}</span>}
-        </Button>
-        <Button onClick={onNewNote}>
-          <Plus className="size-4" /> New note
-          {noteKey && <span className="ml-1 text-xs opacity-70">{formatShortcut(noteKey)}</span>}
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="outline" onClick={onNewFolder}>
+              <FolderPlus className="size-4" /> New folder
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <p className="flex items-center gap-2">New folder{folderKey && <span className="opacity-60">{formatShortcut(folderKey)}</span>}</p>
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button onClick={onNewNote}>
+              <Plus className="size-4" /> New note
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <p className="flex items-center gap-2">New note{noteKey && <span className="opacity-60">{formatShortcut(noteKey)}</span>}</p>
+          </TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

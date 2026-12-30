@@ -25,6 +25,24 @@ it("hides PDFs but keeps the folder that only holds them", async () => {
   act(() => root.unmount());
 });
 
+it("offers a quiet button to make a new note when there are none", async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const createNote = vi.fn(async () => null);
+  useStore.setState({ isVaultLoading: false, isVaultLoaded: true, entries: [], createNote });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<TooltipProvider><FileTree /></TooltipProvider>));
+  expect(host.textContent).toContain("No notes yet");
+  const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "New note")!;
+  expect(button.tagName).toBe("BUTTON");
+  expect(button.tabIndex).toBe(0);
+  expect(button.dataset.variant).toBe("outline");
+  await act(async () => button.click());
+  expect(createNote).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});
+
 describe("what the panes show", () => {
   const file = (path: string, children?: any[]): any => ({ id: path, name: path.split("/").pop(), path, is_dir: !!children, children: children ?? [], modified: null, created_at: null, tags: [] });
   const panes = (...tabs: Tab[]) => ({ groups: tabs.map((tab, i) => ({ id: `g${i}`, tabs: [tab], activeId: tab.id })), focused: 0, ratio: 0.5 });

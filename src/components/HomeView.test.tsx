@@ -21,9 +21,18 @@ async function show(state: object) {
   await act(async () => root.render(<TooltipProvider><HomeView folder={null} /></TooltipProvider>));
   const sections = [...host.querySelectorAll("section")].map((s) => [s.querySelector("h2")!.textContent, ...[...s.querySelectorAll("[role=button]")].map((c) => c.textContent)]);
   const text = host.textContent;
+  const buttons = [...host.querySelectorAll("button")].map((button) => button.textContent?.trim());
+  const actions = [...host.querySelectorAll("[data-action]")].map((el) => el.getAttribute("data-action"));
   act(() => root.unmount());
-  return { sections, text };
+  return { sections, text, buttons, actions };
 }
+
+it("offers new note and folder buttons without inline shortcuts", async () => {
+  const empty = await show({ iconStyle: "rich", entries: [], folderNotes: { "": [] } });
+  expect(empty.buttons).toEqual(["New folder", "New note"]);
+  expect(empty.text).not.toContain("Ctrl+");
+  expect(empty.actions).toEqual([]);
+});
 
 it("lists PDFs apart from notes, pinned first, and counts them apart in a folder", async () => {
   const { sections } = await show({

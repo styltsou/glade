@@ -6,6 +6,7 @@ import { FolderPlus, Plus as PlusIcon } from "lucide-react";
 import { sortEntries, filterByTags } from "./file-tree-helpers";
 import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -366,8 +367,17 @@ export function FileTree() {
         {isVaultsLoading ? (
           <FileTreeSkeleton />
         ) : sortedEntries.length === 0 ? (
-          <div className="px-2.5 py-8 text-center">
+          <div className="flex flex-col items-center gap-2 px-2.5 py-8 text-center">
             <p className="text-xs text-muted-foreground">No notes yet</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={() => void createNote()}
+            >
+              <PlusIcon className="size-3.5" /> New note
+            </Button>
           </div>
         ) : (
           <>
