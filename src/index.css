@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Class names are looked for in src only. Tailwind would otherwise watch the whole project, and the dev
+   app would reload whenever a note in docs/ is saved, as when the board there is open in Glade. */
+@import "tailwindcss" source("./");
 @import "tw-animate-css";
 
 @import "@/styles/fonts.css";
