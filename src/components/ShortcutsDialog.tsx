@@ -144,6 +144,7 @@ export function ShortcutsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
+        placement="center"
         className="flex max-h-[min(40rem,85vh)] w-[min(34rem,calc(100%-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0"
         onOpenAutoFocus={(event) => {
           // Start typing straight away instead of on the close button.

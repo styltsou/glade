@@ -2,6 +2,7 @@ import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { holdEnter } from "@/lib/holdEnter"
 import { useMarkModalOpen } from "@/lib/modalTitleBar"
 import { Button } from "@/components/ui/button"
 
@@ -34,9 +35,18 @@ const AlertDialogOverlay = React.forwardRef<
   React.ComponentProps<typeof AlertDialogPrimitive.Overlay>
 >(function AlertDialogOverlay({ className, ...props }, ref) {
   useMarkModalOpen()
+  // Held like the content, and still given to the portal.
+  const holdAndForward = React.useCallback(
+    (node: React.ElementRef<typeof AlertDialogPrimitive.Overlay> | null) => {
+      holdEnter(node)
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref]
+  )
   return (
     <AlertDialogPrimitive.Overlay
-      ref={ref}
+      ref={holdAndForward}
       data-slot="alert-dialog-overlay"
       className={cn(
         "fixed inset-x-0 top-(--titlebar-height) bottom-0 z-50 bg-black/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-150 ease-out",
@@ -59,10 +69,11 @@ function AlertDialogContent({
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
+        ref={holdEnter}
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
-          "fixed left-[50%] top-[calc(50%+var(--titlebar-height)/2)] z-50 grid w-full max-w-sm translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 sm:rounded-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
+          "fixed left-[50%] top-[13vh] z-50 grid w-full max-w-sm translate-x-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 sm:rounded-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
           className
         )}
         {...props}

@@ -88,6 +88,7 @@ export function SettingsDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         overlay="dim"
+        placement="center"
         showCloseButton={false}
         onOpenAutoFocus={(event) => {
           // The sections take the keys first, not the close button above them.

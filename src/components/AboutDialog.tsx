@@ -4,7 +4,7 @@ import { version } from "../../package.json";
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xs gap-0 p-6 text-center">
+      <DialogContent placement="center" className="max-w-xs gap-0 p-6 text-center">
         <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-foreground text-2xl font-bold tracking-tight text-background">
           g.
         </div>

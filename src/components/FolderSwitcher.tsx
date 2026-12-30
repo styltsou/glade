@@ -16,7 +16,7 @@ export function FolderSwitcher() {
         data-folder-switcher
         showCloseButton={false}
         onKeyDown={list.onKeyDown}
-        className="top-[13vh] w-[min(44rem,calc(100%-2rem))] max-w-none translate-y-0 gap-0 overflow-hidden p-0 data-[state=closed]:animate-none data-[state=open]:animate-none"
+        className="w-[min(44rem,calc(100%-2rem))] max-w-none gap-0 overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">Recent folders and files</DialogTitle>
         <DialogDescription className="sr-only">Search pinned and recent folders and files.</DialogDescription>

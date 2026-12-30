@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -76,12 +76,26 @@ describe("modals and the title bar", () => {
 		}
 	});
 
-	it("dims without blur or motion with a dim overlay", async () => {
+	it("holds the enter animation until the dialog has been painted", async () => {
+		const frames: FrameRequestCallback[] = [];
+		vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+		await show(<Harness alert />);
+		const parts = ["dialog-content", "dialog-overlay", "alert-dialog-content", "alert-dialog-overlay"]
+			.map((slot) => document.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!);
+		const states = () => parts.map((part) => part.style.animationPlayState);
+		expect(states()).toEqual(["paused", "paused", "paused", "paused"]);
+		while (frames.length) act(() => frames.shift()!(0));
+		expect(states()).toEqual(["", "", "", ""]);
+		vi.unstubAllGlobals();
+	});
+
+	it("dims without blur, and still animates, with a dim overlay", async () => {
 		await show(<Harness overlay="dim" />);
 		const overlay = document.querySelector('[data-slot="dialog-overlay"]')!;
 		expect(overlay.hasAttribute("data-dim")).toBe(true);
 		expect(overlay.className).toContain("bg-black/10");
-		expect(overlay.className).not.toMatch(/backdrop-blur|animate-in/);
-		expect(dialog()!.className).not.toMatch(/animate-in/);
+		expect(overlay.className).not.toContain("backdrop-blur");
+		expect(overlay.className).toContain("animate-in");
+		expect(dialog()!.className).toContain("animate-in");
 	});
 });

@@ -3,6 +3,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { holdEnter } from "@/lib/holdEnter"
 import { keepOpenOnWindowFrame, useMarkModalOpen } from "@/lib/modalTitleBar"
 import { Button } from "@/components/ui/button"
 
@@ -39,16 +40,24 @@ const DialogOverlay = React.forwardRef<
   React.ComponentProps<typeof DialogPrimitive.Overlay> & { dim?: boolean }
 >(function DialogOverlay({ className, dim = false, ...props }, ref) {
   useMarkModalOpen()
+  // Held like the content, and still given to the portal.
+  const holdAndForward = React.useCallback(
+    (node: React.ElementRef<typeof DialogPrimitive.Overlay> | null) => {
+      holdEnter(node)
+      if (typeof ref === "function") ref(node)
+      else if (ref) ref.current = node
+    },
+    [ref]
+  )
   return (
     <DialogPrimitive.Overlay
-      ref={ref}
+      ref={holdAndForward}
       data-slot="dialog-overlay"
       data-dim={dim ? "" : undefined}
       className={cn(
         "fixed inset-x-0 top-(--titlebar-height) bottom-0 z-50",
-        dim
-          ? "bg-black/10 dark:bg-black/25"
-          : "bg-black/40 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-150 ease-out",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 duration-150 ease-out",
+        dim ? "bg-black/10 dark:bg-black/25" : "bg-black/40 backdrop-blur-sm",
         className
       )}
       {...props}
@@ -61,30 +70,36 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlay = "scrim",
+  placement = "top",
   onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   /**
-   * `scrim` dims and blurs the app. `dim` darkens it a little and leaves it sharp, and the dialog
-   * opens at once, like a plain window on top of it.
+   * `scrim` dims and blurs the app. `dim` darkens it a little and leaves it sharp.
    */
   overlay?: "scrim" | "dim"
+  /**
+   * `top` sits where the command palette does, for a prompt that is answered and gone. `center` is
+   * for a panel you stay in and read.
+   */
+  placement?: "top" | "center"
 }) {
-  const dim = overlay === "dim"
   return (
     <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay dim={dim} />
+      <DialogOverlay dim={overlay === "dim"} />
       <DialogPrimitive.Content
+        ref={holdEnter}
         data-slot="dialog-content"
         onPointerDownOutside={(event) => {
           onPointerDownOutside?.(event)
           keepOpenOnWindowFrame(event)
         }}
         className={cn(
-          // Centred in the area below the title bar.
-          "fixed top-[calc(50%+var(--titlebar-height)/2)] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border border-border/60 bg-background p-5 outline-none max-w-sm",
-          !dim && "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
+          "fixed left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] gap-4 rounded-lg border border-border/60 bg-background p-5 outline-none max-w-sm",
+          // `center` is the middle of the area below the title bar.
+          placement === "top" ? "top-[13vh]" : "top-[calc(50%+var(--titlebar-height)/2)] translate-y-[-50%]",
+          "duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
           className
         )}
         {...props}
