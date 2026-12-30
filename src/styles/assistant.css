@@ -86,6 +86,8 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-markdown li + li { margin-top: 0.25em; }
 .assistant-markdown pre { overflow: auto; max-height: 320px; border-radius: 7px; background: hsl(var(--foreground) / 0.04); padding: 10px; font-size: 13px; }
 .assistant-markdown code { font-family: var(--font-mono); font-size: 0.9em; }
+.assistant-markdown pre.is-diagram code { font-family: monospace; line-height: 1.18; font-variant-ligatures: none; }
+.assistant-markdown pre.is-diagram { line-height: 1.18; }
 .assistant-markdown :not(pre) > code { background: hsl(var(--muted)); padding: 1px 4px; border-radius: 3px; }
 .assistant-markdown blockquote { padding-left: 10px; border-left: 2px solid hsl(var(--border)); color: hsl(var(--muted-foreground)); }
 .assistant-external-link { color: hsl(var(--primary)); text-decoration: underline; text-decoration-color: hsl(var(--primary) / 0.4); text-underline-offset: 3px; }

@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useStore } from "@/store";
 import { mentionTargets } from "@/lib/assistantMentions";
 import { relativeTo } from "@/lib/paths";
+import { isTextDiagram } from "@/lib/textDiagram";
 
 /** Only known Markdown notes inside the open root may become clickable answer references. */
 function notePath(href: string, root: string | null, paths: Set<string>): string | null {
@@ -44,6 +45,11 @@ markdown.renderer.rules.link_open = (tokens, index, _options, env) => {
   }
   env.links.push("</span>");
   return '<span class="underline decoration-muted-foreground/40">';
+};
+const fence = markdown.renderer.rules.fence!;
+markdown.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const html = fence(tokens, index, options, env, self);
+  return isTextDiagram(tokens[index].content) ? html.replace("<pre", '<pre class="is-diagram"') : html;
 };
 markdown.renderer.rules.link_close = (_tokens, _index, _options, env) => env.links.pop();
 

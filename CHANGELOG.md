@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Text diagrams
+
+- Diagrams drawn with box-drawing characters, like those from ASCIIFlow or an AI agent, now have continuous lines in code blocks and in assistant answers.
+- A plain-text code block holding a drawing made with `+`, `-` and `|` gets a **Draw with solid lines** button, and one drawn with box characters gets **Convert to ASCII**.
+- Code blocks close `(`, `[` and `{` as you type. Typing over the closing one or deleting an empty pair works as in a code editor, and typing an opening one over a selection wraps it.
+
 ### Find and organize notes
 
 - Glade fits in half of a small screen: its window can be 480px wide instead of 800px. The sidebar closes by itself when the pages run out of room and comes back when there is space; you can still open it meanwhile.

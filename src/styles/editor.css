@@ -202,6 +202,11 @@
   padding: 8px 8px 8px 1rem;
 }
 
+.tiptap-editor .code-block-actions {
+  display: flex;
+  gap: 2px;
+}
+
 .tiptap-editor .code-block-content {
   padding: 0 1rem 1rem;
 }
@@ -245,6 +250,14 @@
 
 .tiptap-editor .code-block pre {
   margin: 0;
+}
+
+/* Box-drawing glyphs are about 1.19em tall; any more line height breaks their vertical lines.
+   One font for the whole block, so lines and text keep the same column width. */
+.tiptap-editor .code-block.is-diagram pre {
+  font-family: monospace;
+  line-height: 1.18;
+  font-variant-ligatures: none;
 }
 
 .tiptap-editor .code-block-btn {
