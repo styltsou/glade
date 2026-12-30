@@ -18,6 +18,7 @@
 @import "@/styles/math.css";
 @import "@/styles/assistant.css";
 @import "@/styles/pdf.css";
+@import "@/styles/themes/glade.css";
 @import "@/styles/themes/vercel.css";
 @import "@/styles/themes/linear.css";
 @import "@/styles/themes/raycast.css";

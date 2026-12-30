@@ -1,5 +1,6 @@
 export type ThemeId =
   | "glade"
+  | "monochrome"
   | "vercel"
   | "linear"
   | "raycast"
@@ -25,6 +26,7 @@ export interface ThemeMeta {
 
 export const themes: ThemeMeta[] = [
   { id: "glade", label: "Glade" },
+  { id: "monochrome", label: "Monochrome" },
   { id: "vercel", label: "Vercel" },
   { id: "linear", label: "Linear" },
   { id: "raycast", label: "Raycast" },

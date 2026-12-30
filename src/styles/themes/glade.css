@@ -1,0 +1,13 @@
+/* Glade: the neutral scale of tokens.css with a cobalt accent (#2563eb / #5c9dff).
+   In dark the accent is lighter, so what lies on it is ink rather than white.
+   Monochrome is the same without this file. */
+
+[data-theme="glade"] {
+  --brand: 221 83% 53%;
+  --brand-foreground: 0 0% 100%;
+}
+
+[data-theme="glade"][data-mode="dark"] {
+  --brand: 216 100% 68%;
+  --brand-foreground: 220 49% 8%;
+}
