@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { AlignLeft, ChevronDown, ListTodo, Plus, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Dialog } from "radix-ui";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { toast } from "sonner";
@@ -21,7 +22,8 @@ import { CardEditor, type Point } from "./CardEditor";
 import { CardInput, DROP_IMAGES } from "./CardInput";
 import { CardText } from "./CardText";
 import { coverAt, picturesIn, titleOf, toggleCoverIn, withoutPicture } from "./covers";
-import { dropEmptyItems } from "./checklist";
+import { dropEmptyItems, nameItems, type NamedItem } from "./checklist";
+import { EASE_OUT, ITEM_IN, ITEM_OUT } from "./motion";
 import { cardMarkdown, composeCard, joinChecklist, splitCard, splitChecklist, withPictures, type ChecklistItem } from "./parts";
 import { PictureTools } from "./PictureTools";
 import { CARD_TEXT, COUNT } from "./styles";
@@ -123,7 +125,7 @@ const TITLE = "text-[22px] font-semibold leading-8";
 
 const NOTES = "text-base leading-6";
 
-const CHECKBOX = "size-[18px] [&_svg]:size-4";
+const CHECKBOX = "size-[18px]";
 
 /** Links, boxes and pictures do their own thing, and selected text is being copied. */
 function isOwnClick(event: MouseEvent) {
@@ -177,14 +179,14 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
   const shownTitle = useRef<HTMLDivElement | null>(null);
   /** The title, shown or being written. */
   const titleBox = useRef<HTMLElement | null>(null);
-  const growTitle = useGrow(titleBox, title !== null);
+  useGrow(titleBox, title !== null);
   const preview = useRef<HTMLDivElement | null>(null);
   /** Where the description was clicked to write it; null from the keyboard. */
   const notesPoint = useRef<Point | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   /** The description, shown or being written. */
   const notesBox = useRef<HTMLElement | null>(null);
-  const growNotes = useGrow(notesBox, notes !== null);
+  useGrow(notesBox, notes !== null, { watch: true });
   /** Put the keyboard back on what was written after finishing it with a key. */
   const refocus = useRef(false);
 
@@ -209,7 +211,6 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
     onSettle();
     titleCaret.current = caret;
     titled.current = parts;
-    growTitle();
     setTitle(parts.title);
   };
   const typeTitle = (value: string) => {
@@ -222,7 +223,6 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
   const finishTitle = () => {
     if (title === null) return;
     refocus.current = document.activeElement?.matches("[data-card-input]") ?? false;
-    growTitle();
     setTitle(null);
     onSettle();
   };
@@ -233,7 +233,6 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
     toast.dismiss(REMOVED);
     notesPoint.current = point;
     kept.current = list;
-    growNotes();
     setNotes(list.notes);
   };
   const writeNotes = (next: string) => write(parts.title, joinChecklist(next, kept.current.items, kept.current.gap));
@@ -242,7 +241,6 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
     if (notes === null) return;
     refocus.current = byKey;
     writeNotes(dropEmptyItems(notes));
-    growNotes();
     setNotes(null);
     onSettle();
   };
@@ -340,6 +338,26 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
 
   const addingItem = item?.adding === true;
   const hasChecklist = list.items.length > 0 || addingItem;
+  /** The checklist, or the button that starts one. */
+  const checklistBox = useRef<HTMLDivElement>(null);
+  useGrow(checklistBox, hasChecklist, { opening: ITEM_IN, closing: ITEM_OUT });
+  const items = useRef<HTMLUListElement>(null);
+  const newItem = useRef<HTMLDivElement>(null);
+  // In a card that scrolls, the field for the next item stays in sight as the last one takes its place.
+  useEffect(() => {
+    // Tests have no ResizeObserver.
+    if (!addingItem || !items.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const field = newItem.current?.getBoundingClientRect();
+      const view = scroller.current?.getBoundingClientRect();
+      if (field && view) scroller.current!.scrollTop += Math.max(0, field.bottom + 8 - view.bottom);
+    });
+    observer.observe(items.current);
+    return () => observer.disconnect();
+  }, [addingItem]);
+  const named = useRef<NamedItem[]>([]);
+  const names = useRef(0);
+  named.current = nameItems(named.current, list.items, () => names.current++);
 
   return (
     <>
@@ -475,100 +493,143 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
           )}
         </section>
 
-        {hasChecklist ? (
-          <section aria-label="Checklist">
-            <SectionHeading icon={<ListTodo className="size-[18px]" />} name="Checklist">
-              {list.items.length > 0 && <span className={COUNT}>{done}/{list.items.length}</span>}
-            </SectionHeading>
-            <div role="progressbar" aria-label="Checklist progress" aria-valuenow={done} aria-valuemin={0} aria-valuemax={list.items.length} className="mt-0.5 mb-2.5 h-1.5 overflow-hidden rounded-full bg-muted">
-              {/* Slid along and not stretched, which would flatten its round end. */}
-              <div className="h-full rounded-full bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none" style={{ transform: `translateX(${list.items.length ? (done / list.items.length - 1) * 100 : -100}%)` }} />
-            </div>
-            <ul className="flex flex-col gap-0.5">
-              {list.items.map((entry, i) => {
-                // A new item is written in the field below until it is finished.
-                if (item?.adding && item.index === i) return null;
-                const checked = entry.mark !== " ";
-                return (
-                  <li key={i} className={ITEM_ROW}>
-                    <label className="flex h-6 items-center">
-                      <Checkbox
-                        className={CHECKBOX}
-                        checked={checked}
-                        aria-label={entry.text || "Checklist item"}
-                        onCheckedChange={() => {
-                          onSettle();
-                          onToggle(entry.line + parts.offset);
-                        }}
-                      />
-                    </label>
-                    {item && !item.adding && item.index === i ? itemInput("Checklist item", "Item") : (
-                      <>
-                        <div
-                          role="group"
-                          tabIndex={0}
-                          aria-label={`Edit ${entry.text}`}
-                          onClick={(event) => {
-                            if ((event.target as Element).closest("a, img") || window.getSelection()?.toString()) return;
-                            startItem({ adding: false, index: i, draft: entry.text, caret: caretIn(entry.text, event) });
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key !== "Enter" || event.target !== event.currentTarget) return;
-                            event.preventDefault();
-                            startItem({ adding: false, index: i, draft: entry.text, caret: entry.text.length });
-                          }}
-                          className={cn("-my-1 min-w-0 flex-1 cursor-text rounded-sm py-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50", checked && "text-muted-foreground line-through")}
-                        >
-                          <CardText text={entry.text} notePath={notePath} className={CARD_TEXT} />
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Remove ${entry.text}`}
-                          className="-my-0.5 -mr-1.5 size-7 shrink-0 text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                          onClick={() => {
-                            onSettle();
-                            writeItems(list.items.filter((_, j) => j !== i));
-                            onSettle();
-                          }}
-                        >
-                          <X className="size-4" />
-                        </Button>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {addingItem ? (
-              <div className={cn(ITEM_ROW, "mt-0.5")}>
-                <span className="flex h-6 items-center"><Checkbox className={CHECKBOX} disabled aria-hidden tabIndex={-1} /></span>
-                {itemInput("New item", "Add an item…")}
+        <div ref={checklistBox} className="-mx-2 flex shrink-0 flex-col px-2">
+          {hasChecklist ? (
+            <section aria-label="Checklist">
+              <SectionHeading icon={<ListTodo className="size-[18px]" />} name="Checklist">
+                {list.items.length > 0 && <span className={COUNT}>{done}/{list.items.length}</span>}
+              </SectionHeading>
+              <div role="progressbar" aria-label="Checklist progress" aria-valuenow={done} aria-valuemin={0} aria-valuemax={list.items.length} data-slot="progress" className="relative mt-0.5 mb-2.5 h-2 overflow-hidden rounded-full bg-muted">
+                {/* Slid along and not stretched, which would flatten its round end. Empty, it goes a little further, to take its shadow along. */}
+                <div data-slot="progress-fill" className="h-full rounded-full bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none" style={{ transform: `translateX(${done ? (done / list.items.length - 1) * 100 : -102}%)` }} />
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => startItem({ adding: true, index: null, draft: "", caret: 0 })}
-                className={cn(ITEM_ROW, CARD_TEXT, "mt-0.5 w-[calc(100%+1rem)] text-left text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring")}
-              >
-                <Plus className="my-[3px] size-[18px]" />
-                Add an item…
-              </button>
-            )}
-          </section>
-        ) : (
-          <Button variant="secondary" size="sm" className={cn(QUIET, "self-start")} onClick={() => startItem({ adding: true, index: null, draft: "", caret: 0 })}>
-            <ListTodo className="size-4" />
-            Add checklist
-          </Button>
-        )}
+              <ul ref={items}>
+                <AnimatePresence initial={false}>
+                  {list.items.map((entry, i) => {
+                    // A new item is written in the field below until it is finished.
+                    if (item?.adding && item.index === i) return null;
+                    const checked = entry.mark !== " ";
+                    return (
+                      <ChecklistRow key={named.current[i].id}>
+                        <label className={ITEM_BOX}>
+                          <Checkbox
+                            className={CHECKBOX}
+                            checked={checked}
+                            aria-label={entry.text || "Checklist item"}
+                            onCheckedChange={() => {
+                              onSettle();
+                              onToggle(entry.line + parts.offset);
+                            }}
+                          />
+                        </label>
+                        <div className={ITEM_FIELD}>
+                          {item && !item.adding && item.index === i ? itemInput("Checklist item", "Item") : (
+                            <>
+                              <div
+                                role="group"
+                                tabIndex={0}
+                                aria-label={`Edit ${entry.text}`}
+                                onClick={(event) => {
+                                  if ((event.target as Element).closest("a, img") || window.getSelection()?.toString()) return;
+                                  startItem({ adding: false, index: i, draft: entry.text, caret: caretIn(entry.text, event) });
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key !== "Enter" || event.target !== event.currentTarget) return;
+                                  event.preventDefault();
+                                  startItem({ adding: false, index: i, draft: entry.text, caret: entry.text.length });
+                                }}
+                                className={cn("-my-1 -ml-1.5 min-w-0 flex-1 cursor-text rounded-sm py-1 pl-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50", checked && "text-muted-foreground line-through")}
+                              >
+                                <CardText text={entry.text} notePath={notePath} className={CARD_TEXT} />
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Remove ${entry.text}`}
+                                className="-my-0.5 -mr-1.5 size-7 shrink-0 text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                                onClick={() => {
+                                  onSettle();
+                                  writeItems(list.items.filter((_, j) => j !== i));
+                                  onSettle();
+                                }}
+                              >
+                                <X className="size-4" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </ChecklistRow>
+                    );
+                  })}
+                </AnimatePresence>
+              </ul>
+              {addingItem ? (
+                <div ref={newItem} className={cn(ITEM, "-mr-2")}>
+                  <span className={ITEM_BOX}><Checkbox className={CHECKBOX} disabled aria-hidden tabIndex={-1} /></span>
+                  <div className={ITEM_FIELD}>{itemInput("New item", "Add an item…")}</div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => startItem({ adding: true, index: null, draft: "", caret: 0 })}
+                  className={cn(ADD_ITEM, CARD_TEXT, "w-[calc(100%+1rem)] text-left text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring")}
+                >
+                  <Plus className="my-[3px] size-[18px]" />
+                  Add an item…
+                </button>
+              )}
+            </section>
+          ) : (
+            <Button variant="secondary" size="sm" className={cn(QUIET, "self-start")} onClick={() => startItem({ adding: true, index: null, draft: "", caret: 0 })}>
+              <ListTodo className="size-4" />
+              Add checklist
+            </Button>
+          )}
+        </div>
       </div>
     </>
   );
 }
 
-/** One line of the checklist, outlined like the other fields while it is written. */
-const ITEM_ROW = "group/item -mx-2 flex items-start gap-2.5 rounded-md border border-transparent px-2 py-1 transition-colors hover:bg-foreground/[0.04] has-[textarea]:border-primary has-[textarea]:bg-foreground/[0.04]";
+/** Leaving is a little faster, and its text is gone before the others have closed the gap. */
+const ROW_SHOWN = { height: "auto", transition: { duration: ITEM_IN / 1000, ease: EASE_OUT }, transitionEnd: { overflow: "visible" } };
+const ROW_EXIT = { height: 0, opacity: 0, overflow: "hidden", transition: { duration: ITEM_OUT / 1000, ease: EASE_OUT, opacity: { duration: 0.08, ease: EASE_OUT } } };
+const AT_ONCE = { duration: 0 };
+
+/**
+ * Makes room for itself as it is added, and gives it back as it is removed. What is below,
+ * and the card's own height, go along with it. The space under it is its own, to go with it too.
+ */
+function ChecklistRow({ children }: { children: React.ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const present = useIsPresent();
+  const row = useRef<HTMLLIElement>(null);
+  // On its way out it can't be pressed again.
+  useLayoutEffect(() => { row.current?.toggleAttribute("inert", !present); }, [present]);
+  return (
+    <motion.li
+      ref={row}
+      className="-mr-2"
+      initial={reduceMotion ? false : { height: 0, overflow: "hidden" }}
+      animate={ROW_SHOWN}
+      exit={reduceMotion ? { opacity: 0, transition: AT_ONCE } : ROW_EXIT}
+    >
+      <div className={cn(ITEM, "pb-0.5")}>{children}</div>
+    </motion.li>
+  );
+}
+
+/** One line of the checklist: its box, and next to it the text, which alone is the field. */
+const ITEM = "flex items-start gap-[3px] pl-px";
+
+/** As far down as the first line of the text. */
+const ITEM_BOX = "mt-[5px] flex h-6 items-center";
+
+/** Outlined like the other fields while it is written. */
+const ITEM_FIELD = "group/item flex min-w-0 flex-1 items-start gap-2.5 rounded-md border border-transparent py-1 pr-2 pl-1.5 transition-colors hover:bg-foreground/[0.04] has-[textarea]:border-primary has-[textarea]:bg-foreground/[0.04]";
+
+/** One button from end to end, with its sign and words where the items have their box and text. */
+const ADD_ITEM = "-mx-2 flex items-start gap-2.5 rounded-md border border-transparent px-2 py-1 transition-colors hover:bg-foreground/[0.04]";
 
 function SectionHeading({ icon, name, children }: { icon: React.ReactNode; name: string; children?: React.ReactNode }) {
   return (

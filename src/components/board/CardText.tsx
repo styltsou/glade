@@ -67,10 +67,20 @@ export function CardText({ text, notePath, onToggle, className }: {
   const box = useRef<HTMLDivElement>(null);
   /** Ticking rewrites the text, which would drop the keyboard from the box. */
   const ticked = useRef<string | null>(null);
+  const pressed = useRef<{ line: string; was: boolean } | null>(null);
   useLayoutEffect(() => {
-    if (ticked.current === null) return;
-    box.current?.querySelector<HTMLElement>(`input[data-line="${ticked.current}"]`)?.focus();
+    if (ticked.current !== null) box.current?.querySelector<HTMLElement>(`input[data-line="${ticked.current}"]`)?.focus();
     ticked.current = null;
+    if (!pressed.current) return;
+    const { line, was } = pressed.current;
+    pressed.current = null;
+    const input = box.current?.querySelector<HTMLInputElement>(`input[data-line="${line}"]`);
+    if (!input || input.checked === was) return;
+    // The box is a new one, already ticked or not. Shown as it was first, it changes like any other.
+    input.checked = was;
+    void getComputedStyle(input, "::before").opacity;
+    void getComputedStyle(input).backgroundColor;
+    input.checked = !was;
   }, [html]);
 
   const follow = (event: MouseEvent) => {
@@ -85,6 +95,8 @@ export function CardText({ text, notePath, onToggle, className }: {
       // The file decides what is ticked.
       event.preventDefault();
       ticked.current = document.activeElement === target ? line : null;
+      // From the text: the click has already flipped the box itself.
+      if (onToggle) pressed.current = { line, was: (target as HTMLInputElement).defaultChecked };
       onToggle?.(Number(line));
       return;
     }

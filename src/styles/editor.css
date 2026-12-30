@@ -883,15 +883,6 @@
   border-radius: var(--radius-lg);
 }
 
-.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
-  border-radius: 5px;
-  transition: background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui), transform 120ms var(--ease-ui);
-}
-
-.tiptap-editor ul[data-type="taskList"] li > label input[type="checkbox"]:active {
-  transform: scale(0.9);
-}
-
 /* Column resizing: a thin handle on the cell edge, with a wider hit area. */
 .tiptap-editor .column-resize-handle {
   position: absolute;
@@ -976,12 +967,12 @@
   background: hsl(var(--primary));
 }
 
-.card-text input[type="checkbox"]:checked::before {
+.card-text input[type="checkbox"]::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 1px;
   background: hsl(var(--primary-foreground));
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 1rem no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .card-text input[type="checkbox"]:focus-visible {

@@ -1,5 +1,5 @@
 /* ── Filled controls ─────────────────────────────────────────────────────────
-   Buttons that act and ticked checkboxes share one surface. Rich (Settings →
+   Buttons that act, ticked checkboxes and progress bars share one surface. Rich (Settings →
    Appearance → Style) lights it softly from above; Minimal leaves it flat. The
    light is laid over whatever color is beneath, so it works for every theme's
    accent and for the red of deleting.
@@ -45,4 +45,61 @@
 :root:not([data-look="minimal"]) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"]):not(:disabled):active {
   --control-light: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.04));
   --control-shadow: var(--control-pressed);
+}
+
+/* Ticking a box draws its tick, from left to right; unticking fades it, a little faster. A change of
+   mind midway carries on from what is there. */
+:is([data-slot="checkbox"], .card-text input[type="checkbox"]) {
+  transition: background-color var(--dur-fast) var(--ease-ui), border-color var(--dur-fast) var(--ease-ui), box-shadow var(--dur-fast) var(--ease-ui);
+}
+[data-slot="checkbox-indicator"],
+.card-text input[type="checkbox"]::before {
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  transition: opacity var(--dur-fast) var(--ease-ui), clip-path 0s var(--dur-fast);
+}
+[data-slot="checkbox-indicator"]:not([data-state="unchecked"]),
+.card-text input[type="checkbox"]:checked::before {
+  opacity: 1;
+  clip-path: inset(0);
+  transition: opacity 50ms var(--ease-ui), clip-path var(--dur-base) var(--ease-ui);
+}
+
+/* Pointed at, an empty box takes on some of the color it would be filled with. A label counts as its box. */
+@media (hover: hover) {
+  [data-slot="checkbox"]:not([data-state="checked"], :disabled):hover,
+  .card-text input[type="checkbox"]:not(:checked, :disabled):hover {
+    border-color: color-mix(in oklab, hsl(var(--input)), hsl(var(--primary)) 50%);
+    background-color: hsl(var(--primary) / 0.08);
+  }
+  [data-slot="checkbox"][data-state="checked"]:not(:disabled):hover,
+  .card-text input[type="checkbox"]:checked:not(:disabled):hover {
+    background-color: color-mix(in oklab, hsl(var(--primary)) 88%, hsl(var(--background)));
+  }
+}
+
+/* A progress bar is a groove cut into the surface, with a rounded bar lying in it. The groove's edge
+   is drawn over both, as the bar's own left end is cut off by the groove. */
+:root:not([data-look="minimal"]) [data-slot="progress"] {
+  background-image: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.02));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
+}
+/* On a dark surface shade alone would hide the groove, so its floor catches some light. */
+:root[data-mode="dark"]:not([data-look="minimal"]) [data-slot="progress"] {
+  background-image: linear-gradient(rgb(255 255 255 / 0.03), rgb(255 255 255 / 0.09));
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+:root:not([data-look="minimal"]) [data-slot="progress"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1), inset 0 1px 2px rgb(0 0 0 / 0.1);
+  pointer-events: none;
+}
+
+:root:not([data-look="minimal"]) [data-slot="progress-fill"] {
+  background-image: linear-gradient(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.06) 45%, rgb(0 0 0 / 0) 55%, rgb(0 0 0 / 0.16));
+  box-shadow: inset 0 2px 0 -0.5px rgb(255 255 255 / 0.22), inset -1px 0 0 rgb(0 0 0 / 0.16), 1px 0 2px rgb(0 0 0 / 0.25);
 }
