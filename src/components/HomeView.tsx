@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { FolderPlus, Plus } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
@@ -10,7 +11,19 @@ import { Button } from "@/components/ui/button";
 import { useStore } from "@/store";
 import { baseName, isPdfPath } from "@/lib/paths";
 import { isListed, useShownEntries } from "@/lib/shownFiles";
-import type { VaultEntry } from "@/types";
+import type { NoteCard as NoteCardType, VaultEntry } from "@/types";
+
+/** The app's --ease-ui, for what Motion animates from code. */
+const EASE_OUT = [0.23, 1, 0.32, 1] as const;
+const STILL = { duration: 0 };
+/** A card arrives barely growing, and leaves a little faster. */
+const CARD_HIDDEN = { opacity: 0, scale: 0.98 };
+const CARD_SHOWN = { opacity: 1, scale: 1 };
+const CARD_EXIT = { opacity: 0, scale: 0.98, transition: { duration: 0.1, ease: EASE_OUT } };
+const CARD_MOTION = { duration: 0.14, ease: EASE_OUT, layout: { duration: 0.15, ease: EASE_OUT } };
+/** A section fades away with its last card, then the sections below slide up. */
+const SECTION_EXIT = { opacity: 0, transition: { duration: 0.1, ease: EASE_OUT } };
+const SECTION_MOTION = { layout: { duration: 0.15, ease: EASE_OUT } };
 
 function NoteCardSkeleton() {
   return (
@@ -154,43 +167,162 @@ export function HomeView({ folder: currentFolder }: { folder: string | null }) {
           />
         )}
 
-        <div className="space-y-12">
-          {/* Folders section */}
-          {(shouldShowFolderSkeletons || subFolders.length > 0) && (
-            <section>
-              <SectionHeader label="Folders" />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-                {shouldShowFolderSkeletons
-                  ? [...Array(4)].map((_, i) => <FolderCardSkeleton key={i} />)
-                  : subFolders.map((folder) => <FolderCard key={folder.path} folder={folder} />)}
-              </div>
-            </section>
-          )}
-
-          {/* Notes section */}
-          {(shouldShowNoteSkeletons || notes.length > 0) && (
-            <section>
-              <SectionHeader label="Notes" />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-                {shouldShowNoteSkeletons
-                  ? [...Array(Math.min(6, !isVaultLoading ? expectedNoteCount : 6))].map((_, i) => <NoteCardSkeleton key={i} />)
-                  : notes.map((card) => <NoteCard key={card.path} card={card} />)}
-              </div>
-            </section>
-          )}
-
-          {/* PDFs section */}
-          {pdfs.length > 0 && (
-            <section>
-              <SectionHeader label="PDFs" />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-                {pdfs.map((card) => <NoteCard key={card.path} card={card} />)}
-              </div>
-            </section>
-          )}
-        </div>
+        <HomeOverview
+          key={`${showPdfs ? "pdfs" : "no-pdfs"}:${currentFolder ?? ""}`}
+          subFolders={subFolders}
+          notes={notes}
+          pdfs={pdfs}
+          shouldShowFolderSkeletons={shouldShowFolderSkeletons}
+          shouldShowNoteSkeletons={shouldShowNoteSkeletons}
+          expectedNoteCount={expectedNoteCount}
+          isVaultLoading={isVaultLoading}
+          ready={isVaultLoaded && !isVaultLoading && !shouldShowFolderSkeletons && !shouldShowNoteSkeletons}
+        />
       </div>
     </div>
+    </div>
+  );
+}
+
+/** The overview's sections. Keyed by folder and PDF setting, so switching either swaps them at once. */
+function HomeOverview({
+  subFolders,
+  notes,
+  pdfs,
+  shouldShowFolderSkeletons,
+  shouldShowNoteSkeletons,
+  expectedNoteCount,
+  isVaultLoading,
+  ready,
+}: {
+  subFolders: VaultEntry[];
+  notes: NoteCardType[];
+  pdfs: NoteCardType[];
+  shouldShowFolderSkeletons: boolean;
+  shouldShowNoteSkeletons: boolean;
+  expectedNoteCount: number;
+  isVaultLoading: boolean;
+  ready: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  // Cards loaded with the folder are already there; only changes made after
+  // it settles (a new folder, a deleted note) animate.
+  const [animateChanges, setAnimateChanges] = useState(false);
+  useEffect(() => {
+    setAnimateChanges(ready);
+  }, [ready]);
+
+  const moving = animateChanges && !reduceMotion;
+  const sectionExit = moving ? SECTION_EXIT : undefined;
+  const sectionMotion = reduceMotion ? STILL : SECTION_MOTION;
+
+  return (
+    <div className="space-y-12">
+      {/* Folders section */}
+      <AnimatePresence initial={false}>
+        {(shouldShowFolderSkeletons || subFolders.length > 0) && (
+          <motion.section
+            key="folders"
+            layout="position"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={sectionExit}
+            transition={sectionMotion}
+          >
+            <SectionHeader label="Folders" />
+            <OverviewGrid
+              items={subFolders}
+              animate={animateChanges}
+              render={(folder) => <FolderCard folder={folder} />}
+              skeleton={shouldShowFolderSkeletons
+                ? [...Array(4)].map((_, i) => <FolderCardSkeleton key={i} />)
+                : undefined}
+            />
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Notes section */}
+      <AnimatePresence initial={false}>
+        {(shouldShowNoteSkeletons || notes.length > 0) && (
+          <motion.section
+            key="notes"
+            layout="position"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={sectionExit}
+            transition={sectionMotion}
+          >
+            <SectionHeader label="Notes" />
+            <OverviewGrid
+              items={notes}
+              animate={animateChanges}
+              render={(card) => <NoteCard card={card} />}
+              skeleton={shouldShowNoteSkeletons
+                ? [...Array(Math.min(6, !isVaultLoading ? expectedNoteCount : 6))].map((_, i) => <NoteCardSkeleton key={i} />)
+                : undefined}
+            />
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* PDFs section */}
+      <AnimatePresence initial={false}>
+        {pdfs.length > 0 && (
+          <motion.section
+            key="pdfs"
+            layout="position"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={sectionExit}
+            transition={sectionMotion}
+          >
+            <SectionHeader label="PDFs" />
+            <OverviewGrid
+              items={pdfs}
+              animate={animateChanges}
+              render={(card) => <NoteCard card={card} />}
+            />
+          </motion.section>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** A section's cards. New and removed cards fade and nudge; their siblings slide to fill the gap. */
+function OverviewGrid<T extends { path: string }>({
+  items,
+  animate,
+  render,
+  skeleton,
+}: {
+  items: T[];
+  animate: boolean;
+  render: (item: T) => ReactNode;
+  skeleton?: ReactNode;
+}) {
+  const reduceMotion = useReducedMotion();
+  const moving = animate && !reduceMotion;
+  return (
+    <div className="relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
+      {skeleton !== undefined ? skeleton : (
+        <AnimatePresence initial={moving} mode="popLayout">
+          {items.map((item) => (
+            <motion.div
+              key={item.path}
+              layout="position"
+              initial={moving ? CARD_HIDDEN : false}
+              animate={CARD_SHOWN}
+              exit={moving ? CARD_EXIT : undefined}
+              transition={reduceMotion ? STILL : CARD_MOTION}
+              className="min-w-0"
+            >
+              {render(item)}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      )}
     </div>
   );
 }
