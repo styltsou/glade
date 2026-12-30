@@ -6,6 +6,7 @@ import { FolderPlus, Plus as PlusIcon } from "lucide-react";
 import { sortEntries, filterByTags } from "./file-tree-helpers";
 import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -359,7 +360,9 @@ export function FileTree() {
         </div>
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-auto px-2 pb-1 [scrollbar-gutter:stable]">
+      {/* A floating scrollbar, in the right padding: rows keep the same space on
+          both sides, and don't move when folding starts or ends an overflow. */}
+      <ScrollArea type="auto" viewportRef={scrollRef} className="min-h-0 flex-1" viewportClassName="px-2 pb-1">
         {isVaultsLoading ? (
           <FileTreeSkeleton />
         ) : sortedEntries.length === 0 ? (
@@ -405,7 +408,7 @@ export function FileTree() {
             )}
           </>
         )}
-      </div>
+      </ScrollArea>
 
       <DragGhost
         label={dragState?.name ?? ""}

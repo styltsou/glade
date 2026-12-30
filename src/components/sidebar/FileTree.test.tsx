@@ -83,7 +83,7 @@ describe("what the panes show", () => {
 
   it("scrolls to what was opened only when it is out of view, and only once", async () => {
     await show({ tabsState: panes(makeTab("a.md")) });
-    const box = row("a.md").closest<HTMLElement>(".overflow-auto")!;
+    const box = row("a.md").closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
     box.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
     const place = (name: string, top: number) => { row(name).getBoundingClientRect = () => ({ top, bottom: top + 30 }) as DOMRect; };
     place("b.md", 60);
