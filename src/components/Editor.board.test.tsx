@@ -252,6 +252,15 @@ describe("a board in a pane", () => {
     expect(copy.className).toContain("bg-primary/10");
   });
 
+  it("copies the whole card as Markdown from its menu", async () => {
+    disk = { ...disk, body: "\n## Todo\n\n- [ ] First\n    Why it matters\n    - [ ] one\n    - [x] two\n\n## Done\n\n**Complete**\n" };
+    await openFile();
+    await choose("Copy");
+    await act(async () => { await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("# First\n\nWhy it matters\n\n- [ ] one\n- [x] two");
+    expect(toast.success).toHaveBeenCalledWith("Card copied");
+  });
+
   it("stays until it has faded out, and turns around when opened again", async () => {
     const flights: { onfinish: (() => void) | null; target: Element; waits: boolean }[] = [];
     (Element.prototype as any).animate = function (this: Element) {

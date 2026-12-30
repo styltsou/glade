@@ -26,9 +26,10 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowRight, Maximize2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Copy, Maximize2, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { toast } from "sonner";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,7 +68,7 @@ import { keyboardStep } from "./keyboardMove";
 import { EASE, LAND, SHIFT } from "./motion";
 import { CARD, COLUMN, COLUMN_HEAD, COLUMN_NAME, COUNT, LIFTED } from "./styles";
 import { AddCard, NewCard } from "./NewCard";
-import { composeCard, splitCard, summarizeCard, withPictures } from "./parts";
+import { cardMarkdown, composeCard, splitCard, summarizeCard, withPictures } from "./parts";
 import { stackMoves } from "./stack";
 import { useBoardEdits } from "./useBoardEdits";
 import { useColumnGlide } from "./useColumnGlide";
@@ -852,6 +853,11 @@ const Card = memo(function Card({ id, card, notePath, selected, column, columns,
 }) {
   const elsewhere = columns.flatMap((name, to) => (to === column ? [] : [{ to, name }]));
   const onOpen = () => actions.current.open(id);
+  const onCopy = () => {
+    void writeText(cardMarkdown(card.text))
+      .then(() => toast.success("Card copied"))
+      .catch(() => toast.error("Couldn't copy the card"));
+  };
   const onMove = (to: number) => actions.current.move(id, to);
   const onDelete = () => actions.current.remove(id);
   const element = useRef<HTMLDivElement>(null);
@@ -904,6 +910,10 @@ const Card = memo(function Card({ id, card, notePath, selected, column, columns,
           <Maximize2 />
           Open
           <ContextMenuShortcut><ShortcutText shortcut={{ key: "Enter" }} /></ContextMenuShortcut>
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={onCopy}>
+          <Copy />
+          Copy
         </ContextMenuItem>
         {elsewhere.length > 0 && (
           <ContextMenuSub>

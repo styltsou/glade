@@ -33,6 +33,7 @@
 - Show images next to each other in a grid. Drop, paste, or pick several at once, or drag an image beside another one. In the file they are ordinary Markdown images on consecutive lines, so other editors show them too.
 - Drag table rows and columns with a visible preview, a clear drop marker, and intact borders around the original slot. Dragging no longer expands the table’s scroll area.
 - Copy, duplicate, or delete a block from its grip menu. The text selection toolbar now names its actions with tooltips.
+- Copy a board card as Markdown from its right-click menu, as from the opened card.
 - Choose a code block’s language from a list by typing its name or alias. Copy code directly from the block, and switch Mermaid diagrams between the rendered diagram and highlighted source.
 - Use mouse hover or arrow keys to pick items in block and mention menus. The command palette ranks matches against the text shown in the list.
 
