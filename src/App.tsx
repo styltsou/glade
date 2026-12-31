@@ -34,6 +34,7 @@ import { useStore } from "@/store";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { showWindowOnce } from "@/lib/showWindow";
+import { listenHere } from "@/lib/windowEvents";
 import type { SyncFolder, Target } from "@/types";
 
 import { AssistantDock } from "@/components/assistant/AssistantDock";
@@ -149,14 +150,14 @@ function App() {
     const changes: { path: string; kind: "modified" | "removed" }[] = [];
     let changesTimer: ReturnType<typeof setTimeout> | null = null;
     const unlisten = [
-      listen<Target>("workspace-changed", (e) => applyTarget(e.payload)),
+      listenHere<Target>("workspace-changed", (e) => applyTarget(e.payload)),
       // A note or folder renamed by another program (a terminal, the file manager, git).
-      listen<{ from: string; to: string }>("external-move", (e) => {
+      listenHere<{ from: string; to: string }>("external-move", (e) => {
         void useStore.getState().followExternalMove(e.payload.from, e.payload.to);
       }),
       // A burst (a git checkout, a sync) arrives as one event per file. Applying them together
       // means one render and one round of reloads instead of one per file.
-      listen<{ path: string; kind: "modified" | "removed" }>("external-change", (e) => {
+      listenHere<{ path: string; kind: "modified" | "removed" }>("external-change", (e) => {
         changes.push(e.payload);
         changesTimer ??= setTimeout(() => {
           changesTimer = null;
@@ -164,26 +165,26 @@ function App() {
           for (const change of batch) useStore.getState().handleExternalChange(change);
         }, 30);
       }),
-      listen("tree-changed", () => {
+      listenHere("tree-changed", () => {
         if (treeTimer) clearTimeout(treeTimer);
         treeTimer = setTimeout(() => useStore.getState().refreshTree(), 200);
       }),
       // Only images or other non-note files changed: no rescan.
-      listen("assets-changed", () => useStore.getState().assetsChanged()),
-      listen("root-removed", () => useStore.getState().setRootMissing(true)),
-      listen("watch-unavailable", () => {
+      listenHere("assets-changed", () => useStore.getState().assetsChanged()),
+      listenHere("root-removed", () => useStore.getState().setRootMissing(true)),
+      listenHere("watch-unavailable", () => {
         if (useStore.getState().pollExternal) return;
         useStore.getState().setPollExternal(true);
         toast("Can't watch this folder for changes. Glade checks for them when you come back to it.");
       }),
-      listen<string>("show-file", (e) => {
+      listenHere<string>("show-file", (e) => {
         const root = useStore.getState().target;
         const rel = root?.kind === "folder" ? relativeTo(root.path, e.payload) : null;
         useStore.getState().hideHome();
         selectNote(rel ?? e.payload);
       }),
-      // With no target given, `listen` also hears what is sent to other windows.
-      listen<SyncFolder | null>("sync-folder", (e) => useStore.getState().setSyncFolder(e.payload), { target: getCurrentWebview().label }),
+      listenHere<SyncFolder | null>("sync-folder", (e) => useStore.getState().setSyncFolder(e.payload)),
+      // Every window shows the same accounts.
       listen("sync-accounts", () => void useStore.getState().loadSync()),
     ];
     return () => {
