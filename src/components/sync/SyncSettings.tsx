@@ -181,7 +181,7 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   return (
     <form
       aria-label={`Keys for ${name}`}
-      className="max-w-md pb-3 pl-8"
+      className="mt-1 mb-3 ml-8 rounded-lg bg-foreground/[0.04] p-4"
       onSubmit={(event) => { event.preventDefault(); void save(); }}
     >
       <p className="text-[12px] leading-[1.5] text-muted-foreground">
@@ -189,18 +189,18 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
         <button type="button" className="rounded-sm text-foreground underline underline-offset-2" onClick={() => void openUrl(KEYS_GUIDE).catch(() => {})}>How to get them</button>
       </p>
       <Label htmlFor={`${id}-key`} className="mt-3 mb-1 block text-[12px]">{fields.id}</Label>
-      <Input id={`${id}-key`} autoFocus autoComplete="off" spellCheck={false} className="h-8 md:text-[13px]" value={key} onChange={(event) => setKey(event.target.value)} />
+      <Input id={`${id}-key`} autoFocus autoComplete="off" spellCheck={false} className="h-8 bg-background md:text-[13px]" value={key} onChange={(event) => setKey(event.target.value)} />
       {fields.secret && (
         <>
           <Label htmlFor={`${id}-secret`} className="mt-3 mb-1 block text-[12px]">{fields.secret}</Label>
-          <Input id={`${id}-secret`} type="password" autoComplete="off" className="h-8 md:text-[13px]" value={secret} onChange={(event) => setSecret(event.target.value)} />
+          <Input id={`${id}-secret`} type="password" autoComplete="off" className="h-8 bg-background md:text-[13px]" value={secret} onChange={(event) => setSecret(event.target.value)} />
         </>
       )}
       {error && <p role="alert" className="mt-2 text-[12px] leading-[1.5] text-destructive">{error}</p>}
-      <div className="mt-3 flex gap-2">
-        <ActionButton type="submit" busy={busy} disabled={!key.trim() || (!!fields.secret && !secret.trim())}>{provider.account ? "Save" : "Save and connect"}</ActionButton>
+      <div className="mt-4 flex items-center justify-end gap-2">
+        {own_key && <Button type="button" variant="ghost" size="sm" disabled={busy} className="mr-auto -ml-3 text-destructive hover:text-destructive" onClick={() => void remove()}>Remove keys</Button>}
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
-        {own_key && <Button type="button" variant="ghost" size="sm" disabled={busy} className="ml-auto text-destructive hover:text-destructive" onClick={() => void remove()}>Remove keys</Button>}
+        <ActionButton type="submit" variant="default" busy={busy} disabled={!key.trim() || (!!fields.secret && !secret.trim())}>{provider.account ? "Save" : "Save and connect"}</ActionButton>
       </div>
     </form>
   );
