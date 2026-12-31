@@ -198,7 +198,6 @@ const ART = {
   "sync-now": button("M7 10.6A5.3 5.3 0 0 1 16.6 9.6M17 13.4a5.3 5.3 0 0 1-9.6 1M17 6.6v3.2h-3.2M7 17.4v-3.2h3.2"),
   "sync-pause": button("M9.4 8v8M14.6 8v8"),
   "sync-resume": button("M9.6 7.6v8.8l7-4.4Z"),
-  "sync-stop": button("M9.2 9.2h5.6v5.6H9.2Z"),
   "sync-settings": CLOUD_ART,
   "sync-folder": <>
     <g mask="url(#kind-cloud)">{SMALL.folder}</g>

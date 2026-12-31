@@ -47,12 +47,6 @@ const type = (label: string, text: string) => act(async () => {
   field(label).dispatchEvent(new Event("input", { bubbles: true }));
 });
 const submit = () => act(async () => panel().querySelector("form")!.requestSubmit());
-const menuItem = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === name);
-/** One of the actions behind the folder's "…" button. */
-const choose = async (name: string) => {
-  await act(async () => void button("More sync actions")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-  await act(async () => menuItem(name)!.click());
-};
 const confirm = (name: string) => click(name, document.querySelector('[role="alertdialog"]')!);
 
 beforeEach(async () => {
@@ -163,7 +157,7 @@ describe("accounts", () => {
       return answer(command);
     });
     await show();
-    expect(panel().textContent).not.toContain("This folder");
+    expect(panel().textContent).not.toContain("Current folder");
     await click("Connect");
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
     expect(panel().textContent).toContain("Finish signing in in your browser");
@@ -275,15 +269,18 @@ describe("the open folder", () => {
     expect(button("Sync this folder")?.disabled).toBe(false);
   });
 
-  it("syncs now, lists what was left out, and stops once confirmed", async () => {
+  it("syncs by hand only after a failure, lists what was left out, and stops once confirmed", async () => {
     setUp({ account }, { skipped: [{ path: "a:b.md", reason: "The name can't be used here." }] });
     await show();
     expect(panel().textContent).toContain("Last synced just now");
+    expect(button("Sync now")).toBeUndefined();
+    await act(async () => useStore.getState().setSyncFolder({ ...overview.folder!, state: "error", message: "Google Drive is out of space." }));
+    expect(panel().textContent).toContain("Google Drive is out of space.");
     await click("Sync now");
     expect(calls("sync_now")).toHaveLength(1);
     await click("1 file left out");
     expect(panel().textContent).toContain("The name can't be used here.");
-    await choose("Stop syncing");
+    await click("Stop syncing", panel());
     expect(calls("sync_disable")).toHaveLength(0);
     await confirm("Stop syncing");
     expect(calls("sync_disable")).toHaveLength(1);
@@ -293,12 +290,11 @@ describe("the open folder", () => {
     setUp({ account });
     overview.folder = synced;
     await show();
-    await choose("Pause syncing");
+    await click("Pause syncing");
     expect(calls("sync_pause")).toEqual([{ paused: true }]);
     await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
     expect(panel().textContent).toContain("Changes wait until you resume.");
-    expect(button("Sync now")).toBeUndefined();
-    await click("Resume");
+    await click("Resume syncing");
     expect(calls("sync_pause")).toHaveLength(2);
   });
 
@@ -306,7 +302,7 @@ describe("the open folder", () => {
     setUp({ account }, { state: "needs_review", deletions: { here: 14, there: 1, files_here: ["x.md"], files_there: ["y.md"] } });
     await show();
     expect(panel().textContent).toContain("This sync would delete 14 files on this computer and 1 in Google Drive.");
-    expect(button("Sync now")).toBeUndefined();
+    expect(button("Pause syncing")).toBeUndefined();
     await click("Show the files (the first 2)");
     expect([...panel().querySelectorAll("li")].map((li) => li.textContent)).toEqual(["x.mdOn this computer", "y.mdIn Google Drive"]);
     expect(calls("sync_review")).toHaveLength(0);
@@ -323,7 +319,7 @@ describe("the open folder", () => {
     expect(panel().textContent).toContain("The sign-in has expired.");
     await click("Connect again");
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
-    await choose("Stop syncing");
+    await click("Stop syncing", panel());
     await confirm("Stop syncing");
     expect(calls("sync_disable")).toHaveLength(1);
   });
@@ -341,7 +337,7 @@ describe("two services", () => {
       return answer(command);
     });
     await show();
-    expect([...panel().querySelectorAll("h3, h2")].filter((h) => h.textContent === "This folder")).toHaveLength(1);
+    expect([...panel().querySelectorAll("h3, h2")].filter((h) => h.textContent === "Current folder")).toHaveLength(1);
     expect(panel().textContent).toContain("Google Drive / Glade / Notes");
     expect(panel().textContent).toContain("Dropbox / Apps / Glade / Notes");
     expect(button("Download Recipes")).toBeDefined();

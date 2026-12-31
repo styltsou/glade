@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, CircleStop, LoaderCircle, MoreHorizontal, Pause } from "lucide-react";
+import { ChevronRight, CircleStop, LoaderCircle, Pause, Play, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { InlineSeparator } from "@/components/ui/separator";
-import { ActionIcon } from "@/components/ActionIcon";
+import { Tip } from "@/components/ui/tooltip";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
@@ -136,7 +134,7 @@ function Item({ icon, name, state, tone, detail, actions, children }: {
   return (
     <div className="assistant-agent-item">
       <div className="assistant-agent-row">
-        <span className="assistant-agent-icon">{icon}</span>
+        {icon}
         <div className="min-w-0 flex-1">
           <div className="assistant-agent-name"><span className="truncate">{name}</span>{state && <span role="status" className="assistant-agent-state" data-tone={tone}>{state}</span>}</div>
           {detail && <div className="assistant-agent-detail">{detail}</div>}
@@ -147,7 +145,14 @@ function Item({ icon, name, state, tone, detail, actions, children }: {
     </div>
   );
 }
-const FOLDER_ICON = <KindIcon kind="folder" className="size-[18px] text-muted-foreground" />;
+/** A service's mark on a tile, as an agent's is. */
+const ServiceIcon = ({ provider }: { provider: SyncProviderId }) =>
+  <span className="assistant-agent-icon"><ProviderIcon provider={provider} className="size-[18px]" /></span>;
+/** Large enough to stand without one, in the same width. */
+const FOLDER_ICON = <span className="flex w-[34px] shrink-0 justify-center"><KindIcon kind="folder" className="size-7 text-muted-foreground" /></span>;
+/** One of an item's quieter actions. Always drawn in lines, which take the button's color. */
+const IconAction = ({ label, className, children, ...props }: React.ComponentProps<typeof Button> & { label: string }) =>
+  <Tip label={label}><Button variant="ghost" size="icon-sm" aria-label={label} {...props} className={cn("text-muted-foreground hover:text-foreground", className)}>{children}</Button></Tip>;
 /** Below an item's row, in line with its text. */
 const UNDER_ITEM = "pr-3.5 pb-3 pl-15";
 
@@ -205,7 +210,7 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
     : "Not connected";
   return (
     <Item
-      icon={<ProviderIcon provider={id} className="size-[18px]" />}
+      icon={<ServiceIcon provider={id} />}
       name={name}
       state={account && configured && !connecting ? "Connected" : null}
       tone="ready"
@@ -292,7 +297,7 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
 
 const TONES: Partial<Record<SyncState, "ready" | "attention" | "error">> = { synced: "ready", signed_out: "attention", needs_review: "attention", error: "error" };
 
-/** The open folder, once it syncs: a single item, with the one action its state calls for and the others in a menu. */
+/** The open folder, once it syncs: a single item, with the actions its state calls for. */
 function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFolder; provider?: SyncProvider }) {
   const now = useMinuteClock();
   const stop = useAttempt();
@@ -311,42 +316,34 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
     if (yes) await stop.attempt(useStore.getState().disableSync);
   };
   const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
-  const pause = (paused: boolean) => void useStore.getState().pauseSync(paused);
+  const paused = state === "paused";
 
   return (
-    <Section heading="This folder" description={["The latest change to a file wins.", LIMITS[folder.provider]].filter(Boolean).join(" ")}>
+    <Section heading="Synced folder" description={["The latest change to a file wins.", LIMITS[folder.provider]].filter(Boolean).join(" ")}>
       <div className="assistant-agent-list">
         <Item
           icon={FOLDER_ICON}
           name={name}
           state={syncStateLabel(state)}
           tone={TONES[state]}
-          detail={
-            <span className="flex">
-              <span className="truncate">{placeOf(folder.provider, provider, folder.remote_name)}</span>
-              <span className="shrink-0 whitespace-pre tabular-nums"><InlineSeparator />{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>
-            </span>
-          }
+          detail={<span className="tabular-nums">{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>}
           actions={
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               {state === "signed_out" ? (
-                <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
-              ) : state === "paused" ? (
-                <Button variant="outline" size="sm" onClick={() => pause(false)}>Resume</Button>
+                <Button variant="outline" size="sm" className="mr-1" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
               ) : state !== "needs_review" && (
-                <Button variant="outline" size="sm" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="More sync actions" disabled={stop.busy} className="text-muted-foreground hover:text-foreground data-[state=open]:text-foreground"><MoreHorizontal /></Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {(state === "syncing" || state === "synced" || state === "offline" || state === "error") && (
-                    <DropdownMenuItem onSelect={() => pause(true)}><ActionIcon action="sync-pause" line={Pause} className="size-4" /> Pause syncing</DropdownMenuItem>
+                <>
+                  {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
+                  {(state === "offline" || state === "error") && (
+                    <IconAction label="Sync now" onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
                   )}
-                  <DropdownMenuItem onSelect={() => void stopSyncing()}><ActionIcon action="sync-stop" line={CircleStop} className="size-4" /> Stop syncing</DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  <IconAction label={paused ? "Resume syncing" : "Pause syncing"} onClick={() => void useStore.getState().pauseSync(!paused)}>
+                    {paused ? <Play /> : <Pause />}
+                  </IconAction>
+                </>
+              )}
+              {/* It deletes nothing, so it only turns red under the pointer. */}
+              <IconAction label="Stop syncing" className="hover:bg-destructive/15 hover:text-control-danger active:bg-destructive/25" disabled={stop.busy} onClick={() => void stopSyncing()}><CircleStop /></IconAction>
             </div>
           }
         >
@@ -411,7 +408,7 @@ function KeptFolders({ providers, root, synced }: { providers: SyncProvider[]; r
   return (
     <>
       {root && !synced && providers.length > 0 && (
-        <Section heading="This folder" description={["Syncs every file except hidden ones.", ...limits].join(" ")}>
+        <Section heading="Current folder" description={["Syncs every file except hidden ones.", ...limits].join(" ")}>
           <div className="assistant-agent-list">
             {providers.map((provider) => (
               <EnableRow key={`${provider.id} ${root}`} provider={provider} name={baseName(root)} folders={lists[provider.id]?.folders} choose={providers.length > 1} />
@@ -463,7 +460,7 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
 
   return (
     <Item
-      icon={choose ? <ProviderIcon provider={provider.id} className="size-[18px]" /> : FOLDER_ICON}
+      icon={choose ? <ServiceIcon provider={provider.id} /> : FOLDER_ICON}
       name={choose ? provider.name : name}
       detail={placeOf(provider.id, provider, existing?.name ?? name)}
       actions={
