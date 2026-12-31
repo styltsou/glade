@@ -66,7 +66,7 @@ it("names the service and the state, without a native tooltip", async () => {
   expect([label(), dot()]).toEqual(["Google Drive: couldn't sync", "destructive"]);
   await set({ state: "syncing", progress: { done: 12, total: 40, bytes: 0, total_bytes: 0 } });
   expect([label(), state(), dot()]).toEqual(["Google Drive: syncing 12 of 40 files", "syncing", "amber"]);
-  expect(trigger()!.querySelector("[data-sync-state] > [data-shown] > span")!.className).toContain("animate-pulse");
+  expect(trigger()!.querySelector("[data-sync-state] > [data-shown] > span")!.className).toContain("animate-[pulse");
   expect(host.querySelector("[title]")).toBeNull();
 });
 

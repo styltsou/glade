@@ -5,7 +5,7 @@ import type { SyncProviderId, SyncState } from "@/types";
 type Look = "synced" | "syncing" | "waiting" | "paused" | "offline" | "error";
 const LOOKS: Record<Look, string> = {
   synced: "bg-emerald-500",
-  syncing: "bg-amber-500 motion-safe:animate-pulse",
+  syncing: "bg-amber-500 motion-safe:animate-[pulse_1s_cubic-bezier(0.4,0,0.6,1)_infinite]",
   waiting: "bg-amber-500",
   // Hollow, to tell it from offline.
   paused: "border-[1.5px] border-muted-foreground",

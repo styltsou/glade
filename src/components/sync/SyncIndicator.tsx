@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LogIn, Pause, Play, RefreshCw, Settings2, TriangleAlert } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -7,12 +7,13 @@ import { ActionIcon } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncBadge } from "@/components/sync/SyncBadge";
 import { SyncProgress } from "@/components/sync/SyncProgress";
+import { SyncStateLabel } from "@/components/sync/SyncStateLabel";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewReason, syncNote, syncByHand, syncProgress, syncStateLabel, syncStateTone, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewReason, syncNote, syncByHand, syncProgress, syncStateTone, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
-import type { SyncFolder, SyncState } from "@/types";
+import type { SyncFolder } from "@/types";
 
 interface Props {
   onOpenChange?: (open: boolean) => void;
@@ -24,26 +25,11 @@ export function SyncIndicator(props: Props) {
   return folder && <Indicator folder={folder} {...props} />;
 }
 
-/** The state in words. While it syncs it pulses in time with the dot on the icon, which is in sight as well. */
-function StatePill({ state, dot }: { state: SyncState; dot: RefObject<HTMLElement | null> }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const pulse = (el?: Element | null) => el?.getAnimations?.({ subtree: true }).find((a) => "animationName" in a);
-    const [mine, its] = [pulse(ref.current), pulse(dot.current)];
-    if (!mine || !its) return;
-    // The dot has no start yet where it goes on pulsing in this very moment.
-    if (its.startTime !== null) mine.startTime = its.startTime;
-    else mine.currentTime = its.currentTime;
-  }, [state, dot]);
-  return <span ref={ref} role="status" aria-live="polite" className="assistant-agent-state" data-tone={syncStateTone(state)}>{syncStateLabel(state)}</span>;
-}
-
 function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   const name = useStore((s) => s.sync?.providers.find((p) => p.id === folder.provider)?.name ?? "Sync");
   const now = useMinuteClock();
   const [open, setOpen] = useState(false);
   const leaving = useRef(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   const summary = syncSummary(folder, name, now);
 
   // Told from here, so that it is also told when the folder stops syncing under an open menu.
@@ -78,7 +64,6 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
         <DropdownMenuTrigger asChild>
           <TooltipTrigger asChild>
             <button
-              ref={trigger}
               type="button"
               aria-label={summary}
               // Closing the menu gives the focus back, which is no reason to open the tooltip.
@@ -110,7 +95,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <div className="flex items-center gap-2 text-sm font-medium">
             <ProviderIcon provider={folder.provider} />
             <span className="truncate">{name}</span>
-            <StatePill state={state} dot={trigger} />
+            <span role="status" aria-live="polite" className="assistant-agent-state" data-tone={syncStateTone(state)}><SyncStateLabel state={state} /></span>
           </div>
           {/* In line with the name. */}
           <div className="pl-6 text-xs leading-[1.5] break-words text-muted-foreground *:mt-1">
@@ -121,7 +106,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           </div>
           <SyncProgress folder={folder} side="top" className="relative mt-1.5" />
           {/* Every digit as wide as the next, so counting moves nothing. */}
-          {progress && <p className="mt-0.5 text-right font-mono text-[11px] leading-4 text-muted-foreground">{progress}</p>}
+          {progress && <p className="mt-0.5 text-right text-xs leading-4 text-muted-foreground tabular-nums">{progress}</p>}
         </div>
         <DropdownMenuSeparator className="mt-0" />
         {folder.stuck ? (

@@ -369,7 +369,7 @@ describe("one service at a time", () => {
     overview.providers.push({ ...dropbox, account: other });
     await show();
     expect(panel().textContent).toContain("Synced folder");
-    expect(panel().textContent).toContain("Syncing…");
+    expect(panel().textContent).toContain("Syncing");
     expect(panel().textContent).not.toContain("Connect Google Drive");
     expect(button("Sync this folder")).toBeUndefined();
     expect(button("Pause syncing")).toBeDefined();

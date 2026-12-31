@@ -14,10 +14,11 @@ import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncProgress } from "@/components/sync/SyncProgress";
+import { SyncStateLabel } from "@/components/sync/SyncStateLabel";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateLabel, syncStateTone } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateTone } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
@@ -129,7 +130,7 @@ function FileList({ label, files }: { label: string; files: { path: string; note
 
 /** One account or folder, as the agents look in Settings → AI: a mark, a name with its state in a pill, a quiet line, its actions. */
 function Item({ icon, name, state, tone, detail, actions, children }: {
-  icon: React.ReactNode; name: string; state?: string | null; tone?: "ready" | "busy" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
+  icon: React.ReactNode; name: string; state?: React.ReactNode; tone?: "ready" | "busy" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <div className="assistant-agent-item">
@@ -338,7 +339,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         <Item
           icon={FOLDER_ICON}
           name={name}
-          state={syncStateLabel(state)}
+          state={<SyncStateLabel state={state} />}
           tone={syncStateTone(state)}
           detail={<span className="tabular-nums">{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>}
           actions={

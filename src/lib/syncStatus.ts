@@ -2,7 +2,7 @@ import { timeAgo } from "@/lib/relativeTime";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncState } from "@/types";
 
 const LABELS: Record<SyncState, string> = {
-  syncing: "Syncing…",
+  syncing: "Syncing",
   synced: "Synced",
   paused: "Paused",
   offline: "Offline",
