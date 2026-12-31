@@ -10,7 +10,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewText, syncNote, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewText, syncNote, syncByHand, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -117,9 +117,9 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
         ) : (
           <>
             {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
-            {(state === "offline" || state === "error") && (
+            {syncByHand(state) && (
               <DropdownMenuItem onSelect={stay(useStore.getState().syncNow)}>
-                <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> Try again
+                <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> {syncByHand(state)}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={stay(() => useStore.getState().pauseSync(!paused))}>

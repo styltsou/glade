@@ -17,7 +17,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder, SyncState } from "@/types";
@@ -324,6 +324,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
 
   const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
   const paused = state === "paused";
+  const byHand = syncByHand(state);
   const setUpAgain = async () => {
     const yes = await confirmDialog({
       title: `Set up “${name}” again?`,
@@ -351,8 +352,8 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
               {state !== "needs_review" && (
                 <>
                   {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
-                  {(state === "offline" || state === "error") && !folder.stuck && (
-                    <IconAction label="Try again" onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
+                  {byHand && !folder.stuck && (
+                    <IconAction label={byHand} onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
                   )}
                   <IconAction label={paused ? "Resume syncing" : "Pause syncing"} onClick={() => void useStore.getState().pauseSync(!paused)}>
                     {paused ? <Play /> : <Pause />}

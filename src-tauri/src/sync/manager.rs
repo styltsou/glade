@@ -538,9 +538,18 @@ impl SyncManager {
         }
     }
 
-    /// Stop syncing a folder as it was linked; `change` drops, moves or replaces its saved link, and no
-    /// pass still running can save the old one again.
+    /// Stop syncing a folder; `change` drops or moves its saved link, and no pass still running can save it again.
     pub fn unlink(&self, app: &AppHandle, root: &Path, change: impl FnOnce(&Path) -> SyncResult<()>) -> SyncResult<()> {
+        self.end_link(root, change, || tell_windows(app, root, None))
+    }
+
+    /// `unlink` for a folder that `change` links to something else. Its windows go on to that
+    /// (`follow_windows`) without hearing that it doesn't sync, which would only flash by.
+    pub fn relink(&self, root: &Path, change: impl FnOnce(&Path) -> SyncResult<()>) -> SyncResult<()> {
+        self.end_link(root, change, || {})
+    }
+
+    fn end_link(&self, root: &Path, change: impl FnOnce(&Path) -> SyncResult<()>, tell: impl FnOnce()) -> SyncResult<()> {
         let base = base_dir()?;
         let worker = self.worker(root);
         {
@@ -551,9 +560,9 @@ impl SyncManager {
                 worker.stop();
             }
         }
-        // Held so that no older status can follow the null.
+        // Held so that no older status can follow what is told now.
         let _shown = worker.as_ref().map(|worker| locked(&worker.status));
-        tell_windows(app, root, None);
+        tell();
         let mut workers = locked(&self.workers);
         if worker.as_ref().is_some_and(|worker| workers.get(root).is_some_and(|current| Arc::ptr_eq(current, worker))) {
             workers.remove(root);

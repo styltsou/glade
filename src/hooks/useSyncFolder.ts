@@ -5,10 +5,12 @@ import type { SyncFolder } from "@/types";
 
 /** Long enough to be read as syncing. */
 const MIN_SYNCING_MS = 600;
+/** What is over sooner isn't worth showing on a folder that was synced. */
+const UNSEEN_MS = 400;
 
 /**
- * How the open folder's sync stands, to show. Most passes take a blink, so syncing keeps showing
- * for a moment rather than flashing by.
+ * How the open folder's sync stands, to show. Most passes take a blink: those don't show at all, and what
+ * takes a little longer keeps showing as syncing for a moment, so nothing flashes by.
  */
 export function useSyncFolder(): SyncFolder | null {
   const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
@@ -24,15 +26,27 @@ export function useSyncFolder(): SyncFolder | null {
   const over = folder === null || folder.state === "paused";
   const [held, setHeld] = useState(false);
   const since = useRef(0);
+  // As it was before this pass, if that was synced with the same service.
+  const calm = useRef<{ root: string; folder: SyncFolder } | null>(null);
+  const before = syncing && !held && calm.current?.root === root && calm.current.folder.provider === folder.provider ? calm.current.folder : null;
+  const unseen = before !== null;
+  useEffect(() => {
+    if (!syncing) calm.current = root && folder?.state === "synced" ? { root, folder } : null;
+  }, [root, folder, syncing]);
   useEffect(() => {
     if (syncing) {
-      since.current = Date.now();
-      setHeld(true);
-      return;
+      const show = () => {
+        since.current = Date.now();
+        setHeld(true);
+      };
+      if (!unseen) return show();
+      const timer = setTimeout(show, UNSEEN_MS);
+      return () => clearTimeout(timer);
     }
     if (over) return setHeld(false);
     const timer = setTimeout(() => setHeld(false), Math.max(0, since.current + MIN_SYNCING_MS - Date.now()));
     return () => clearTimeout(timer);
-  }, [syncing, over]);
+  }, [syncing, over, unseen]);
+  if (before) return before;
   return folder && held && !syncing && !over ? { ...folder, state: "syncing", progress: null } : folder;
 }

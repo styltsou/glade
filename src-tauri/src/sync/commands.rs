@@ -197,7 +197,7 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
         };
         let link = new_link(&root, provider, account, remote);
         if moves {
-            manager.unlink(app, &root, |base| state::start(base, &link))?;
+            manager.relink(&root, |base| state::start(base, &link))?;
         } else {
             let _saving = state::lock();
             state::start(&base, &link)?;

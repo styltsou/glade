@@ -53,7 +53,7 @@ it("shows nothing for a folder that doesn't sync", () => {
 
 it("names the service and the state, without a native tooltip", async () => {
   const label = () => trigger()!.getAttribute("aria-label");
-  const dot = () => trigger()!.querySelector("[data-sync-state]")!.className.match(/bg-(\w+)/)![1];
+  const dot = () => trigger()!.querySelector("[data-sync-state] > [data-shown] > span")!.className.match(/bg-(\w+)/)![1];
   await set({ last_synced: "2026-12-29T11:58:00Z" });
   expect([label(), state(), dot()]).toEqual(["Google Drive: synced 2 minutes ago", "synced", "emerald"]);
   await set({ state: "offline", last_synced: "2026-12-29T10:00:00Z" });
@@ -66,7 +66,7 @@ it("names the service and the state, without a native tooltip", async () => {
   expect([label(), dot()]).toEqual(["Google Drive: couldn't sync", "destructive"]);
   await set({ state: "syncing", progress: { done: 12, total: 40, bytes: 0, total_bytes: 0 } });
   expect([label(), state(), dot()]).toEqual(["Google Drive: syncing 12 of 40 files", "syncing", "amber"]);
-  expect(trigger()!.querySelector("[data-sync-state]")!.className).toContain("animate-pulse");
+  expect(trigger()!.querySelector("[data-sync-state] > [data-shown] > span")!.className).toContain("animate-pulse");
   expect(host.querySelector("[title]")).toBeNull();
 });
 
@@ -79,6 +79,28 @@ it("keeps a short pass in sight for a moment", async () => {
   expect(state()).toBe("syncing");
   await act(async () => vi.advanceTimersByTime(60));
   expect(state()).toBe("synced");
+});
+
+it("doesn't show a pass that is over in a blink, but one that was asked for at once", async () => {
+  await set({});
+  await set({ state: "syncing" });
+  await act(async () => vi.advanceTimersByTime(300));
+  expect(state()).toBe("synced");
+  await set({});
+  await act(async () => vi.advanceTimersByTime(1000));
+  expect(state()).toBe("synced");
+  // A longer one shows, and then for long enough to be read.
+  await set({ state: "syncing" });
+  await act(async () => vi.advanceTimersByTime(450));
+  expect(state()).toBe("syncing");
+  await set({});
+  expect(state()).toBe("syncing");
+  await act(async () => vi.advanceTimersByTime(600));
+  expect(state()).toBe("synced");
+  // Resumed: right away.
+  await set({ state: "paused" });
+  await set({ state: "syncing" });
+  expect(state()).toBe("syncing");
 });
 
 it("goes at once when the folder stops syncing, also from under its open menu", async () => {
@@ -98,8 +120,13 @@ it("opens to the details, and syncs by hand only after a failure", async () => {
   expect(menu()!.textContent).toContain("1 file left out.");
   expect(item("Try again")).toBeUndefined();
   await set({ state: "offline", message: "Couldn't reach the service (timeout)" });
-  await act(async () => item("Try again")!.click());
+  // Nothing went wrong: changes only wait.
+  expect(item("Try again")).toBeUndefined();
+  await act(async () => item("Sync now")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_now");
+  await set({ state: "error", message: "Your cloud storage is full" });
+  expect(item("Sync now")).toBeUndefined();
+  expect(item("Try again")).toBeDefined();
   await set({ state: "syncing", progress: { done: 1, total: 2, bytes: 99_400_000, total_bytes: 154_500_000 } });
   expect(menu()!.textContent).toContain("1 of 2 files");
   const bar = menu()!.querySelector('[role="progressbar"]')!;

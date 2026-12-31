@@ -26,6 +26,9 @@ export function onItsWay(folder: SyncFolder, providers: SyncProvider[], move: { 
   return { ...folder, provider: next.id, state, message, stuck: false, last_synced: null, progress: null, deletions: null, skipped: [] };
 }
 
+/** What syncing by hand is called, where there is a reason to: it syncs by itself. Offline nothing went wrong, changes only wait. */
+export const syncByHand = (state: SyncState) => (state === "error" ? "Try again" : state === "offline" ? "Sync now" : null);
+
 /** What there is to say about the state besides its name. */
 export const syncNote = ({ state, message }: SyncFolder): string | null =>
   state === "syncing" || state === "synced" ? null : state === "paused" ? "Changes wait until you resume." : message;
