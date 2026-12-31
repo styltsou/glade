@@ -1,25 +1,24 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { CLOUD, CLOUD_IN_CORNER, paint, SMALL } from "@/components/KindIcon";
+import { CLOUD, CLOUD_IN_CORNER, paint, SMALL, type Paint } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { cn } from "@/lib/utils";
 
-/** A round button with a white sign on it, for what has no object to draw. */
-const button = (sign: string) => <>
-  <circle fill={paint("deep")} cx="12" cy="12" r="10.8" />
-  <circle fill={paint("light")} cx="12" cy="12" r="10.8" />
-  <g fill="none" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-    <path stroke="#000" opacity="0.2" transform="translate(0 0.8)" d={sign} />
-    <path stroke="#fff" d={sign} />
+/** A sign as an object of its own, thick and in the theme's accent, for what has no object to draw. */
+const solid = (sign: string, { width = 4.4, color = "front", side = "back", fill = false }: { width?: number; color?: Paint; side?: Paint; fill?: boolean } = {}) => (
+  <g fill="none" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round">
+    <path stroke={paint(side)} fill={fill ? paint(side) : undefined} transform="translate(0 1.3)" d={sign} />
+    <path stroke={paint(color)} fill={fill ? paint(color) : undefined} d={sign} />
+    <path stroke="#fff" opacity="0.5" strokeWidth={width / 4.5} transform={`translate(${-width / 6} ${-width / 5})`} d={sign} />
   </g>
-</>;
+);
+
+const PLUS = "M18.2 14v8.4M14 18.2h8.4";
 
 /** What a new thing is, with a plus set into its corner. */
 const added = (thing: ReactNode) => <>
   <g mask="url(#kind-corner)">{thing}</g>
-  <circle fill={paint("deep")} cx="18.2" cy="18.2" r="5.6" />
-  <circle fill={paint("light")} cx="18.2" cy="18.2" r="5.6" />
-  <path stroke="#fff" strokeWidth="2" strokeLinecap="round" d="M18.2 15.5v5.4M15.5 18.2h5.4" />
+  {solid(PLUS, { width: 3 })}
 </>;
 
 const PIN = (
@@ -144,9 +143,9 @@ const ART = {
     <rect fill={paint("red")} x="2.3" y="4" width="19.4" height="4" rx="2" />
     <rect fill="#fff" opacity="0.5" x="4.5" y="4.6" width="15" height="1" rx="0.5" />
   </>,
-  "go-back": button("M16.8 12H7.2M11.4 7.5 7 12l4.4 4.5"),
-  "go-forward": button("M7.2 12h9.6M12.6 7.5 17 12l-4.4 4.5"),
-  "reopen-closed-tab": button("M7.6 8.8a5.3 5.3 0 1 1-.5 5.2M7 5.8v3.6h3.6"),
+  "go-back": solid("M20 12H4.6M11 5l-7 7 7 7"),
+  "go-forward": solid("M4 12h15.4M13 5l7 7-7 7"),
+  "reopen-closed-tab": solid("M4 12.4a8 8 0 1 0 2.6-6L4 8.6M4 3.4v5.2h5.2", { width: 3.8 }),
   "open-recent": CLOCK,
   "folder-overview": ([["front", 1.5, 1.5], ["back", 12.6, 1.5], ["back", 1.5, 12.6], ["front", 12.6, 12.6]] as const).map(([color, x, y]) => <g key={`${x} ${y}`}>
     <rect fill={paint(color)} x={x} y={y} width="9.9" height="9.9" rx="2.8" />
@@ -155,9 +154,8 @@ const ART = {
   "pin-folder": PIN,
   "unpin-folder": <>
     <g mask="url(#kind-corner)">{PIN}</g>
-    <circle fill={paint("steel")} cx="18.2" cy="18.2" r="5.6" />
-    <circle fill={paint("light")} cx="18.2" cy="18.2" r="5.6" />
-    <path stroke="#fff" strokeWidth="2" strokeLinecap="round" d="M15.5 18.2h5.4" />
+    <rect fill="#5d6672" x="12.6" y="18" width="11.2" height="3.2" rx="1.6" />
+    <rect fill={paint("steel")} x="12.6" y="16.7" width="11.2" height="3.2" rx="1.6" />
   </>,
   "reveal-folder": <>
     <g mask="url(#kind-corner)">{SMALL.folder}</g>
@@ -165,7 +163,7 @@ const ART = {
     <circle fill="#d6eaff" stroke="#737d8a" strokeWidth="2" cx="17" cy="17" r="4.4" />
     <path fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" d="M14.8 16.8a2.3 2.3 0 0 1 2-2.1" />
   </>,
-  "close-folder": button("m8.2 8.2 7.6 7.6M15.8 8.2l-7.6 7.6"),
+  "close-folder": solid("m5 5 14 14M19 5 5 19", { width: 4.8 }),
   "toggle-home": <>
     <rect fill={paint("back")} x="16" y="2.5" width="3.4" height="7" rx="0.8" />
     <path className="page" fill={paint("paper")} d="M4 10.5 12 4l8 6.5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
@@ -195,10 +193,10 @@ const ART = {
     <path fill="none" stroke="#fff" opacity="0.55" strokeWidth="1" strokeLinecap="round" d="M5.2 9.2a7.4 7.4 0 0 1 13.6 0" />
     <circle fill={paint("slate")} cx="12" cy="12" r="3.7" />
   </>,
-  "sync-now": button("M7 10.6A5.3 5.3 0 0 1 16.6 9.6M17 13.4a5.3 5.3 0 0 1-9.6 1M17 6.6v3.2h-3.2M7 17.4v-3.2h3.2"),
-  "sync-pause": button("M9.4 8v8M14.6 8v8"),
-  "sync-resume": button("M9.6 7.6v8.8l7-4.4Z"),
-  "sync-connect": button("M13.4 7.2h2a1.6 1.6 0 0 1 1.6 1.6v6.4a1.6 1.6 0 0 1-1.6 1.6h-2M6.8 12h6.4M10.6 9.4l2.6 2.6-2.6 2.6"),
+  "sync-now": solid("M4 11.2a8 8 0 0 1 13.8-4.6L20 8.6M20 3.4v5.2h-5.2M20 12.8a8 8 0 0 1-13.8 4.6L4 15.4M4 20.6v-5.2h5.2", { width: 3.6 }),
+  "sync-pause": solid("M7.2 5v14M16.8 5v14", { width: 6 }),
+  "sync-resume": solid("M7 5v14l12-7Z", { width: 4, fill: true }),
+  "sync-connect": solid("M14.6 4h3A2.6 2.6 0 0 1 20.2 6.6v10.8a2.6 2.6 0 0 1-2.6 2.6h-3M3.6 12h9.8M9.4 7.6l4.4 4.4-4.4 4.4", { width: 3.6 }),
   "sync-review": <>
     <path fill={paint("gold")} d="M9.9 2.9a2.4 2.4 0 0 1 4.2 0l8.5 15.4a2.4 2.4 0 0 1-2.1 3.6h-17a2.4 2.4 0 0 1-2.1-3.6Z" />
     <path fill={paint("light")} d="M9.9 2.9a2.4 2.4 0 0 1 4.2 0l8.5 15.4a2.4 2.4 0 0 1-2.1 3.6h-17a2.4 2.4 0 0 1-2.1-3.6Z" />

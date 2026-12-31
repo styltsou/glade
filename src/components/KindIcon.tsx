@@ -122,7 +122,8 @@ const PAINTS = {
   wood: ["#e6b985", "#b57b46"],
 } satisfies Record<string, [top: string, bottom: string]>;
 
-export const paint = (name: keyof typeof PAINTS | "light") => `url(#kind-${name})`;
+export type Paint = keyof typeof PAINTS | "light";
+export const paint = (name: Paint) => `url(#kind-${name})`;
 
 export const CLOUD = "M18 20.5H7A6 6 0 0 1 5.9 8.6a7 7 0 0 1 13.2 2A5 5 0 0 1 18 20.5Z";
 /** Onto the corner that the `kind-cloud` mask keeps free. */
