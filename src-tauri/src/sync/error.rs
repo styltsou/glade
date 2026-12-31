@@ -13,8 +13,11 @@ pub enum SyncError {
     TimedOut,
     #[error("Access wasn't allowed")]
     Denied,
-    #[error("This build of Glade isn't set up for {0}")]
+    #[error("{0} needs keys first. Add them in Settings → Sync.")]
     NotConfigured(&'static str),
+    /// The app Glade signs in as is unknown there, or its secret is wrong.
+    #[error("{0} doesn't accept the keys. Check them in Settings → Sync.")]
+    BadKeys(&'static str),
     #[error("The sign-in reply didn't match. Try again.")]
     InvalidCallback,
     #[error("The system keyring isn't available ({0})")]

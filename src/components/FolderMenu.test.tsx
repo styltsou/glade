@@ -41,17 +41,15 @@ it("keeps the folder menu to the folder, by name", async () => {
   ]);
 });
 
-it("offers to sync a folder that doesn't, where a service is set up", async () => {
+it("offers to sync a folder that doesn't yet, also before any service is set up", async () => {
   const sync = (configured: boolean, folder: SyncFolder | null): SyncOverview => ({
     providers: [{ id: "google_drive", name: "Google Drive", configured, connecting: false, account: null }], folder,
   });
   const synced: SyncFolder = { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] };
   await render(<FolderMenu />, folder);
-  await act(async () => useStore.setState({ sync: sync(false, null) }));
-  expect(await items()).not.toContain("Sync this folder…");
   await act(async () => useStore.setState({ sync: sync(true, synced) }));
-  expect(document.body.textContent).not.toContain("Sync this folder…");
-  await act(async () => useStore.setState({ sync: sync(true, null) }));
+  expect(await items()).not.toContain("Sync this folder…");
+  await act(async () => useStore.setState({ sync: sync(false, null) }));
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.includes("Sync this folder…"))!;
   await act(async () => item.click());
   expect(useStore.getState().settingsOpen).toBe(true);

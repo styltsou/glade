@@ -1,8 +1,11 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
@@ -22,11 +25,19 @@ const LIMITS: Partial<Record<SyncProviderId, string>> = {
   google_drive: "Files added to Google Drive by hand aren't picked up, only the ones Glade put there.",
 };
 
-/** Glade's own place at each service. At Dropbox, `Glade` is the name given to the app there. */
+/** Glade's own place at each service. */
 const PLACES: Record<SyncProviderId, string> = { google_drive: "Google Drive / Glade", dropbox: "Dropbox / Apps / Glade" };
 
-/** Where a folder is at the service. */
-const placeOf = (provider: SyncProviderId, folder: string) => `${PLACES[provider]} / ${folder}`;
+/** Where a folder is at the service. At Dropbox the place has the name of the app, which with own keys only the user knows. */
+const placeOf = (id: SyncProviderId, provider: SyncProvider | undefined, folder: string) =>
+  `${id === "dropbox" && provider?.own_key ? "Dropbox / Apps / your app" : PLACES[id]} / ${folder}`;
+
+/** The keys each service gives to an app, as it calls them. */
+const KEYS: Record<SyncProviderId, { id: string; secret?: string }> = {
+  google_drive: { id: "Client ID", secret: "Client secret" },
+  dropbox: { id: "App key" },
+};
+const KEYS_GUIDE = "https://github.com/styltsou/glade/blob/main/docs/folder-sync-setup.md";
 
 /** Something that takes a moment and may fail, with the failure to show beside it. */
 function useAttempt() {
@@ -87,7 +98,7 @@ export function SyncSettings() {
   const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const synced = useSyncFolder();
   if (!providers) return null;
-  const connected = providers.filter((p) => p.account);
+  const connected = providers.filter((p) => p.account && p.configured);
 
   return (
     <div aria-label="Sync settings" className="flex flex-col gap-8">
@@ -103,8 +114,9 @@ export function SyncSettings() {
 }
 
 function AccountRow({ provider }: { provider: SyncProvider }) {
-  const { id, name, account, connecting, configured } = provider;
+  const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
+  const [editing, setEditing] = useState(false);
   const signInError = useStore((s) => (s.syncSignInError?.provider === id ? s.syncSignInError.message : ""));
 
   const disconnect = async () => {
@@ -117,22 +129,80 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
   };
 
   const hint = connecting ? "Finish signing in in your browser."
+    : !configured ? `Needs keys from ${name}. Getting them is free and done once.`
     : account ? [account.name, account.email].filter(Boolean).join(" · ")
-    : configured ? "Not connected."
-    : `This build isn't set up for ${name}.`;
+    : "Not connected.";
   return (
     <div>
       <Row icon={<ProviderIcon provider={id} className="size-5" />} label={name} hint={hint}>
         {connecting ? (
           <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
+        ) : editing ? null : !configured ? (
+          <Button variant="outline" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
         ) : account ? (
           <ActionButton busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
-        ) : configured ? (
-          <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
-        ) : null}
+        ) : (
+          <div className="flex gap-2">
+            {own_key && <Button variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
+            <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
+          </div>
+        )}
       </Row>
       <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
+      {editing && !connecting && <KeysForm provider={provider} onDone={() => setEditing(false)} />}
     </div>
+  );
+}
+
+/** The user's own app at the service, for builds that don't come with Glade's. */
+function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => void }) {
+  const { id, name, own_key } = provider;
+  const fields = KEYS[id];
+  const [key, setKey] = useState(own_key ?? "");
+  const [secret, setSecret] = useState("");
+  const { busy, error, attempt } = useAttempt();
+  const { setSyncKeys, removeSyncKeys, connectSync } = useStore.getState();
+
+  const save = () => attempt(async () => {
+    await setSyncKeys(id, key.trim(), secret.trim());
+    onDone();
+    // An account that was connected before goes on with them.
+    if (!provider.account) void connectSync(id);
+  });
+  const remove = async () => {
+    const yes = await confirmDialog({
+      title: `Remove the keys for ${name}?`,
+      message: `Glade forgets them on this computer. They stay valid at ${name}, and you need the same ones to reach your synced folders again.`,
+      confirmLabel: "Remove keys",
+    });
+    if (yes) await attempt(async () => { await removeSyncKeys(id); onDone(); });
+  };
+
+  return (
+    <form
+      aria-label={`Keys for ${name}`}
+      className="max-w-md pb-3 pl-8"
+      onSubmit={(event) => { event.preventDefault(); void save(); }}
+    >
+      <p className="text-[12px] leading-[1.5] text-muted-foreground">
+        Use the same keys on all your computers: Glade only sees folders synced with them.{" "}
+        <button type="button" className="rounded-sm text-foreground underline underline-offset-2" onClick={() => void openUrl(KEYS_GUIDE).catch(() => {})}>How to get them</button>
+      </p>
+      <Label htmlFor={`${id}-key`} className="mt-3 mb-1 block text-[12px]">{fields.id}</Label>
+      <Input id={`${id}-key`} autoFocus autoComplete="off" spellCheck={false} className="h-8 md:text-[13px]" value={key} onChange={(event) => setKey(event.target.value)} />
+      {fields.secret && (
+        <>
+          <Label htmlFor={`${id}-secret`} className="mt-3 mb-1 block text-[12px]">{fields.secret}</Label>
+          <Input id={`${id}-secret`} type="password" autoComplete="off" className="h-8 md:text-[13px]" value={secret} onChange={(event) => setSecret(event.target.value)} />
+        </>
+      )}
+      {error && <p role="alert" className="mt-2 text-[12px] leading-[1.5] text-destructive">{error}</p>}
+      <div className="mt-3 flex gap-2">
+        <ActionButton type="submit" busy={busy} disabled={!key.trim() || (!!fields.secret && !secret.trim())}>{provider.account ? "Save" : "Save and connect"}</ActionButton>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
+        {own_key && <Button type="button" variant="ghost" size="sm" disabled={busy} className="ml-auto text-destructive hover:text-destructive" onClick={() => void remove()}>Remove keys</Button>}
+      </div>
+    </form>
   );
 }
 
@@ -160,7 +230,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
       heading="This folder"
       description={<>If a file changes on two computers, the later change is kept.{LIMITS[folder.provider] && <><br />{LIMITS[folder.provider]}</>}</>}
     >
-      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={name} hint={placeOf(folder.provider, folder.remote_name)}>
+      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={name} hint={placeOf(folder.provider, provider, folder.remote_name)}>
         <ActionButton busy={stop.busy} onClick={() => void stopSyncing()}>Stop syncing</ActionButton>
       </Row>
       <ErrorLine>{stop.error}</ErrorLine>
@@ -283,7 +353,7 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
       <Row
         icon={choose ? <ProviderIcon provider={provider.id} className="size-5" /> : <KindIcon kind="folder" className="size-5 text-muted-foreground" />}
         label={choose ? provider.name : name}
-        hint={placeOf(provider.id, existing?.name ?? name)}
+        hint={placeOf(provider.id, provider, existing?.name ?? name)}
       >
         {/* Not before the folders are known: it could make a second one for a folder already there. */}
         {!merge && <ActionButton busy={busy} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>}

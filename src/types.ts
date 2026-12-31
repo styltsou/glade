@@ -133,8 +133,10 @@ export type SyncProviderId = "google_drive" | "dropbox";
 export interface SyncProvider {
   id: SyncProviderId;
   name: string;
-  /** Whether this build has the keys it needs to connect. */
+  /** Whether there are keys to connect with: the user's own, or this build's. */
   configured: boolean;
+  /** The client id of the user's own keys, when those are used. */
+  own_key?: string | null;
   account: { id: string; name: string; email: string } | null;
   /** A sign-in is waiting for the browser. */
   connecting: boolean;

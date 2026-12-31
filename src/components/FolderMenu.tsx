@@ -24,7 +24,7 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
   const path = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const pinned = useStore((s) => !!s.home?.pinned_folders.some((f) => f.path === path));
   // Once it syncs, the icon beside this menu has what there is to do.
-  const canSync = useStore((s) => !!s.sync && !s.sync.folder && s.sync.providers.some((p) => p.configured));
+  const canSync = useStore((s) => !!s.sync && !s.sync.folder);
   const openSwitcher = useStore((s) => s.openSwitcher);
   const pinFolder = useStore((s) => s.pinFolder);
   const unpinFolder = useStore((s) => s.unpinFolder);

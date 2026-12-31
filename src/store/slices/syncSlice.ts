@@ -19,6 +19,9 @@ export interface SyncSlice {
   syncNow: () => Promise<void>;
   // The ones below reject with a message to show where they were asked for.
   disconnectSync: (provider: SyncProviderId) => Promise<void>;
+  /** Use the user's own keys for a service. `secret` is empty where it has none. */
+  setSyncKeys: (provider: SyncProviderId, clientId: string, secret: string) => Promise<void>;
+  removeSyncKeys: (provider: SyncProviderId) => Promise<void>;
   listSyncFolders: (provider: SyncProviderId) => Promise<SyncRemoteFolder[]>;
   /** What `enableSync` with this folder would do first. */
   previewSync: (provider: SyncProviderId, remoteId: string) => Promise<SyncPreview>;
@@ -88,6 +91,8 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     },
 
     disconnectSync: (provider) => run("sync_disconnect", { provider }),
+    setSyncKeys: (provider, clientId, secret) => run("sync_set_keys", { provider, clientId, secret }),
+    removeSyncKeys: (provider) => run("sync_remove_keys", { provider }),
     listSyncFolders: async (provider) => (await invoke<SyncRemoteFolder[] | null>("sync_remote_folders", { provider })) ?? [],
     previewSync: (provider, remoteId) => invoke<SyncPreview>("sync_preview", { provider, remoteId }),
     enableSync: (provider, remoteId) => run("sync_enable", { provider, remoteId }),

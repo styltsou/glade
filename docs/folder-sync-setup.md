@@ -1,133 +1,231 @@
-# Set up folder sync
+# Get keys for folder sync
 
-Folder sync signs in to Google Drive and Dropbox as an app registered with each. Registering is
-free, takes about ten minutes for Google and five for Dropbox, and is done once. The two are
-independent: set up one, and add the other whenever you like. Until then Settings → Sync says the
-build isn't set up for that service.
+Glade syncs folders through a person's own Google Drive or Dropbox. It signs in with **keys**: an app
+that the person registers once with the service, for free. This guide gets those keys and enters them.
 
-In short:
+It is written so that an AI agent with a browser can follow it. A person can follow it just as well:
+skip the first section.
 
-1. [Register Glade with Google](#1-google-drive), [with Dropbox](#2-dropbox), or both.
-2. [Put the keys](#3-give-the-keys-to-glade) in `src-tauri/keys/sync.env`.
-3. [Run Glade](#4-run-it) and connect in Settings → Sync.
-4. [Check it](#5-check-it-with-a-real-account) with a few throwaway notes.
+## For the agent
 
-## 1. Google Drive
+**Your job:** end up with the values below, entered in Glade, for each service the person wants.
 
-You need a Google account. Any will do; it doesn't have to be the one you sync with.
+| Service | Values | Look like |
+| --- | --- | --- |
+| Google Drive | Client ID | `123456789-abc….apps.googleusercontent.com` |
+| | Client secret | often starts with `GOCSPX-` |
+| Dropbox | App key | about 15 lowercase letters and digits |
 
-1. In the [Google Cloud console](https://console.cloud.google.com/), open the project picker at the top →
-   **New project**, name it e.g. "Glade", create it, and make sure it is the selected project in every step below.
-2. [Turn on the Drive API](https://console.cloud.google.com/apis/enableflow;apiid=drive.googleapis.com) for it.
-3. Open [Google Auth platform → Branding](https://console.cloud.google.com/auth/branding) → **Get started**:
-   app name "Glade", your support email, audience **External**, your contact email. Leave the logo out:
-   it can bring in a brand review.
-4. [Data Access](https://console.cloud.google.com/auth/scopes) → **Add or remove scopes** →
-   `https://www.googleapis.com/auth/drive.file` → **Update** → **Save**. Google lists it as non-sensitive.
-   It only lets Glade see files that Glade put in Drive.
-5. [Audience](https://console.cloud.google.com/auth/audience) → **Publish app**. While the app is in
-   *Testing*, only listed test users can sign in and every sign-in ends after 7 days.
-6. [Clients](https://console.cloud.google.com/auth/clients) → **Create client** → type **Desktop app** →
-   **Create**. There is no redirect address to fill in.
-7. Copy both the **client ID** (ends in `.apps.googleusercontent.com`) and the **client secret** now, as
-   the secret may not be shown again.
+**Ask first**, all at once:
 
-## 2. Dropbox
+1. Google Drive, Dropbox, or both? If unsure: Drive only sees files Glade put there, while Dropbox also
+   picks up files added from a phone or the website.
+2. Which Google or Dropbox account should own the app?
+3. Do they already sync with Glade on another computer? Then **don't register anything**: the same keys
+   have to be used on every computer. Get them from there or from where they were saved, and go to
+   [Enter the keys](#enter-the-keys).
 
-You need a Dropbox account; a free one will do.
+**The person does these.** Stop, say what is needed, and go on when they are done:
 
-1. Open the [App Console](https://www.dropbox.com/developers/apps) → **Create app**:
-   - API: **Scoped access**
-   - Type of access: **App folder**. Not *Full Dropbox*; this can't be changed later.
-   - Name: "Glade". Names are unique across Dropbox, so if it is taken use another, such as
-     "Glade Notes". The name is also the folder's: files go to `Apps/<name>`. If it isn't "Glade",
-     change `PLACES` in `src/components/sync/SyncSettings.tsx` so that Settings shows the right place.
-2. **Permissions** tab: tick these four, then **Submit**.
-   - `account_info.read` (already ticked)
-   - `files.metadata.read`
-   - `files.content.read`
-   - `files.content.write`
-3. **Settings** tab → **OAuth 2** → **Redirect URIs**: add each of these, exactly as written. Glade uses
-   the first whose port is free.
-   - `http://127.0.0.1:47821/dropbox`
-   - `http://127.0.0.1:47822/dropbox`
-   - `http://127.0.0.1:47823/dropbox`
-4. Just below, leave **Allow public clients (Implicit Grant & PKCE)** on *Allow*.
-5. At the top of the Settings tab, copy the **App key**. Glade doesn't use the app secret, so leave it there.
+- 🧑 Signing in, passwords, codes, captchas, and making an account.
+- 🧑 Accepting terms. Show which ones, and get a clear yes before ticking or pressing agree.
+- 🧑 Allowing access when Glade connects.
 
-The app starts in *Development* status, where it works for you right away. The same tab has **Enable
-additional users** for up to 500 people. Once 50 have connected, apply for production there within two
-weeks, or nobody new can connect. It is free, but Dropbox reviews the app.
+**Rules:**
 
-## 3. Give the keys to Glade
+- Use a browser where the person is signed in, or can sign in themselves. Google often refuses sign-ins in
+  automated browsers. If it does, ask for another browser and don't try to get around it.
+- Don't write the client secret in chat, logs, screenshots, commits or any file other than those named here.
+- Consoles change. When a button isn't where this guide says, go by the step's **Goal** and **Done when**.
+- Do only what is listed. Never enter payment details or start a trial: none of this needs billing. If a page
+  insists on it, stop and tell the person.
+- Before making a project or an app, look whether one named for Glade exists already, and use that.
+- Check **Done when** before going on. If a step can't be completed, say which one and what the page shows.
 
-Create the file `src-tauri/keys/sync.env` with the lines you have:
+## Google Drive
 
-```
-GLADE_GOOGLE_CLIENT_ID=….apps.googleusercontent.com
-GLADE_GOOGLE_CLIENT_SECRET=…
-GLADE_DROPBOX_APP_KEY=…
-```
+About ten minutes. Every page must show the same project in the picker at the top.
 
-It is git-ignored. Keep it that way: the keys end up inside the app, as with every desktop app, and
-give nobody access to a user's files, but they don't belong in a public repository.
+### G1. Make a project
 
-**For releases**, add repository secrets with the same three names on GitHub (Settings → Secrets and
-variables → Actions → **New repository secret**). `release.yml` passes them on. A release built without
-a service's keys simply can't connect to it.
+- **Goal:** a Google Cloud project for Glade.
+- **Open:** <https://console.cloud.google.com/projectcreate>
+- **Do:** Project name `Glade` → **Create**. Leave organization and location as they are. A first visit asks to
+  accept Google Cloud's terms (🧑).
+- **Done when:** the project picker shows `Glade`. Note the project ID (like `glade-123456`), and add
+  `?project=<project ID>` to the addresses below to stay in it.
 
-## 4. Run it
+### G2. Turn on the Drive API
 
-```bash
-bun run tauri dev
-```
+- **Goal:** the Google Drive API is enabled in the project.
+- **Open:** <https://console.cloud.google.com/apis/library/drive.googleapis.com>
+- **Do:** **Enable**.
+- **Done when:** the page says the API is enabled, or shows **Manage** in place of **Enable**.
 
-The keys are read when Glade is built, so stop and start it after changing them.
-`bun run install:local` builds with the same file.
+### G3. Describe the app
 
-Then in Glade: open a folder → Settings → **Sync** → **Connect** beside the service. The browser opens;
-allow access, and return to Glade. Then **Sync this folder**.
+- **Goal:** the sign-in screen is configured, for external users.
+- **Open:** <https://console.cloud.google.com/auth/branding>
+- **Do:** **Get started**, then:
 
-- Google may warn that it hasn't verified the app. It is your own: **Advanced** → **Go to Glade**.
-- On another computer: connect the same account, then **Get a folder from …** in the same place. Don't
-  copy the folder over by hand first.
-- A folder syncs with one service at a time.
+  | Field | Value |
+  | --- | --- |
+  | App name | `Glade` |
+  | User support email | the person's own, from the list |
+  | Audience | **External** |
+  | Contact information | the person's email |
 
-## 5. Check it with a real account
+  Agree to the user data policy (🧑) → **Create**. Add no logo: it can bring in a review.
+- **Done when:** the Branding page shows the app name and no longer offers **Get started**.
 
-None of this has been run against the real services yet, only against stand-ins for them. Use a folder
-with a few throwaway notes first, and go through it for each service you set up.
+### G4. Allow the one permission
 
-- [ ] **Connect** opens the browser; afterwards Glade shows your name and email.
-- [ ] **Cancel** while waiting, and denying access in the browser, both return to Connect.
-- [ ] **Sync this folder**: the files appear in `My Drive/Glade/<folder name>` or
-      `Dropbox/Apps/Glade/<folder name>`, and the sidebar shows it synced.
-- [ ] Edit a note: the new version is there a few seconds later.
-- [ ] Quit and reopen Glade: still connected, and it syncs by itself.
-- [ ] Dropbox only: put a file in the folder from the website or a phone. It arrives within two minutes.
-      (At Google, files Glade didn't put there aren't seen.)
-- [ ] Dropbox only: change just the case of a note's name, `note.md` → `Note.md`. Nothing is deleted.
-- [ ] Attach a file larger than 8 MB: it arrives whole.
-- [ ] On another computer, get the folder from the list. Edits travel both ways.
-- [ ] Change the same note on both sides while one is offline: the later change wins, and the other is in
-      `~/.config/glade/sync/replaced/` or in the service's version history.
-- [ ] **Stop syncing**, change a note, then sync with the same folder again: it shows what merging does and
-      waits for **Merge and sync**.
-- [ ] Delete a folder of more than 10 notes: Glade lists them and asks before anything goes.
-- [ ] Delete a note: it goes to the trash on the other side.
-- [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
-- [ ] **Disconnect**: files stay on both sides, and the "Glade" entry is gone from the system keyring.
+- **Goal:** the scope `https://www.googleapis.com/auth/drive.file`, and no other.
+- **Open:** <https://console.cloud.google.com/auth/scopes>
+- **Do:** **Add or remove scopes** → filter for `drive.file` and tick it, or paste the scope under **Manually add
+  scopes** → **Update** → **Save**.
+- **Done when:** it is listed under **non-sensitive** scopes. If something is under sensitive or restricted, the
+  wrong one was picked: remove it.
+
+### G5. Publish it
+
+- **Goal:** the publishing status is **In production**. In *Testing*, every sign-in ends after 7 days.
+- **Open:** <https://console.cloud.google.com/auth/audience>
+- **Do:** tell the person that this lets any Google account sign in to the app, but gives nobody access to
+  their files. Then **Publish app** → **Confirm**.
+- **Done when:** the status says **In production**. No verification is needed for this scope: don't submit one.
+
+### G6. Get the keys
+
+- **Goal:** a client ID and a client secret of type **Desktop app**.
+- **Open:** <https://console.cloud.google.com/auth/clients>
+- **Do:** **Create client** → Application type **Desktop app**, name `Glade` → **Create**.
+- **Done when:** the client ID and secret are shown. **Don't close this before both are entered or saved**: the
+  secret may not be shown again. If it is lost, open the client and add a new secret.
+- **Check:** the type is Desktop app. A *Web application* client doesn't work with Glade.
+
+Go to [Enter the keys](#enter-the-keys).
+
+## Dropbox
+
+About five minutes.
+
+### D1. Make the app
+
+- **Goal:** a Dropbox app that can reach only its own folder.
+- **Open:** <https://www.dropbox.com/developers/apps/create>
+- **Do:**
+
+  | Field | Value |
+  | --- | --- |
+  | API | **Scoped access** |
+  | Type of access | **App folder**. Not *Full Dropbox*: it can't be changed later |
+  | Name | `Glade <something of theirs>`, such as `Glade Ada` |
+
+  Names are unique across all of Dropbox, so plain `Glade` is likely taken. The synced files go to
+  `Apps/<name>`, so ask the person if they mind the name. Accept the terms (🧑) → **Create app**.
+- **Done when:** the app's Settings tab opens and shows **App folder** as its permission type.
+
+### D2. Allow the permissions
+
+- **Goal:** exactly these four. Do this before connecting: a sign-in keeps the permissions it was made with.
+- **Do:** **Permissions** tab → tick → **Submit**.
+  - `account_info.read` (ticked from the start)
+  - `files.metadata.read`
+  - `files.content.read`
+  - `files.content.write`
+- **Done when:** the four are still ticked after reloading the page.
+
+### D3. Add the redirect addresses
+
+- **Goal:** Dropbox can send the person back to Glade. Glade uses the first address whose port is free.
+- **Do:** **Settings** tab → **OAuth 2** → **Redirect URIs** → add each one, exactly as written, with no slash
+  at the end:
+
+  ```
+  http://127.0.0.1:47821/dropbox
+  http://127.0.0.1:47822/dropbox
+  http://127.0.0.1:47823/dropbox
+  ```
+
+  Leave **Allow public clients (Implicit Grant & PKCE)** on **Allow**.
+- **Done when:** all three are listed.
+
+### D4. Get the key
+
+- **Goal:** the **App key**, at the top of the Settings tab.
+- Glade doesn't use the app secret: leave it hidden. Don't generate an access token, and don't apply for
+  production.
+
+## Enter the keys
+
+1. In Glade: **Settings → Sync → Add keys** beside the service.
+2. Fill in the values and press **Save and connect**. An agent that can't operate Glade asks the person to
+   paste them, straight from the open browser tab.
+3. 🧑 The browser opens: sign in and allow access. Google may say it hasn't verified the app. It is the
+   person's own: **Advanced → Go to Glade**.
+4. **Done when:** Settings → Sync shows the person's name and email under the service.
+
+Then open a folder and press **Sync this folder**. **Done when** it says *Synced*, and the files are in
+`My Drive/Glade/<folder>` or `Dropbox/Apps/<app name>/<folder>`.
+
+**Keep the keys** in the person's password manager. On another computer, enter the *same* ones, connect, and
+use **Get a folder from …** there. With keys from another app Glade can't see the folders already synced.
+
+Glade keeps the client secret in the system keyring. The client ID and app key are not secret.
 
 ## If something goes wrong
 
-| What you see | Cause |
-| --- | --- |
-| "isn't set up" in Settings although the keys are in the file | Glade wasn't restarted, a name is misspelled, or Google's secret is missing |
-| Google: `accessNotConfigured` | The Drive API isn't on for this project (step 1.2) |
-| Google: "Access blocked" or only test users can sign in | The app isn't published (step 1.5) |
-| Google: signed out after a week | The same: *Testing* ends every sign-in after 7 days |
-| Dropbox: "Invalid redirect_uri" in the browser | The three addresses don't match exactly (step 2.3) |
-| Dropbox: "Glade's Dropbox app lacks a permission" | Tick the four permissions and **Submit** (step 2.2), then disconnect and connect again: an existing sign-in keeps its old permissions |
-| Connecting to Dropbox fails before the browser opens | Something else uses all three ports |
+| What you see | Cause | Do |
+| --- | --- | --- |
+| Google: "Access blocked", or only test users can sign in | Not published | G5 |
+| Google: signed out after a week | The same | G5, then connect again |
+| Google: `Error 401: invalid_client` in the browser | Wrong client ID, or the client was deleted | Copy it again from G6 |
+| Glade: "doesn't accept the keys" | Wrong client secret | **Change keys**; if the secret is lost, make a new one in G6 |
+| `accessNotConfigured` when syncing | The Drive API is off in this project | G2, then wait a few minutes |
+| Dropbox: "Invalid redirect_uri" in the browser | An address differs | D3 |
+| Dropbox: "lacks a permission" | Permissions were added after connecting | D2, then disconnect and connect again |
+| Dropbox can't connect, and no browser opens | Something else uses all three ports | Close it |
+| The browser shows an error and Glade keeps waiting | It isn't told about errors on the service's own page | **Cancel** in Glade, fix, connect again |
+| "The synced folder is no longer in your cloud storage" after changing keys | Keys of another app | Enter the first ones again |
+
+## Building Glade with keys
+
+Not needed to use sync. It is for a build that connects without asking for keys. Keys entered in Settings come first.
+
+- Put them in `src-tauri/keys/sync.env` (git-ignored), then build or restart `bun run tauri dev`:
+
+  ```
+  GLADE_GOOGLE_CLIENT_ID=….apps.googleusercontent.com
+  GLADE_GOOGLE_CLIENT_SECRET=…
+  GLADE_DROPBOX_APP_KEY=…
+  ```
+
+- For releases, add repository secrets with the same names on GitHub (Settings → Secrets and variables →
+  Actions); `release.yml` passes them on. Without them, releases ask people for their own.
+- They end up readable inside the app, as with every desktop app. They give nobody access to a user's files.
+- Whoever registered them is then responsible for them: Dropbox reviews an app before many people can
+  connect to it, and a suspended app stops sync for everyone. People who synced with their own keys keep using those.
+- If the Dropbox app isn't called `Glade`, change `PLACES` in `src/components/sync/SyncSettings.tsx`.
+
+## For contributors: check it with real accounts
+
+This has only been run against stand-ins for the services. With a few throwaway notes, for each service:
+
+- [ ] Wrong keys, then the right ones. **Cancel** while waiting, and denying access, both return to Connect.
+- [ ] **Sync this folder**: the files are there, and the sidebar shows it synced.
+- [ ] Edit a note: the new version is there a few seconds later.
+- [ ] Quit and reopen Glade: still connected, and it syncs by itself.
+- [ ] Dropbox: a file added from the website or a phone arrives within two minutes.
+- [ ] Dropbox: change just the case of a name, `note.md` → `Note.md`. Nothing is deleted.
+- [ ] Attach a file larger than 8 MB: it arrives whole.
+- [ ] Another computer, same keys: get the folder from the list. Edits travel both ways.
+- [ ] Change the same note on both sides while one is offline: the later change wins, and the other is in
+      `~/.config/glade/sync/replaced/` or in the service's version history.
+- [ ] **Stop syncing**, change a note, sync with the same folder again: it shows what merging does first.
+- [ ] Delete a folder of more than 10 notes: Glade lists them and asks before anything goes.
+- [ ] Delete a note: it goes to the trash on the other side.
+- [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
+- [ ] **Disconnect**: files stay on both sides, and the account's entry is gone from the system keyring.
 
 How it works, and what it does about conflicts and deletions: [specs/folder-sync.md](./specs/folder-sync.md).

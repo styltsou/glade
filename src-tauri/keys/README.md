@@ -9,4 +9,4 @@ GLADE_DROPBOX_APP_KEY=…
 ```
 
 The same names set in the environment win over the file, which is how release builds get them.
-Each service works on its own: without its keys, Settings → Sync says the build isn't set up for it. How to get them: `docs/folder-sync-setup.md`.
+This is optional: without a service's keys, Glade asks people for their own in Settings → Sync. How to get them: `docs/folder-sync-setup.md`.

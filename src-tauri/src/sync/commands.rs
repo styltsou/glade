@@ -22,6 +22,8 @@ pub struct ProviderInfo {
     id: ProviderKind,
     name: &'static str,
     configured: bool,
+    /// The client id of the user's own key, when that is what is used.
+    own_key: Option<String>,
     account: Option<Account>,
     connecting: bool,
 }
@@ -56,6 +58,7 @@ pub async fn sync_overview(window: Window) -> Result<Overview, AppError> {
             id: kind,
             name: kind.name(),
             configured: accounts.as_ref().is_some_and(|accounts| accounts.is_configured(kind)),
+            own_key: accounts.as_ref().and_then(|accounts| accounts.own_key(kind)),
             account: accounts.as_ref().and_then(|accounts| accounts.account(kind)),
             connecting: connecting == Some(kind),
         });
@@ -113,6 +116,37 @@ pub async fn sync_disconnect(app: AppHandle, provider: ProviderKind) -> Result<(
         manager.sync_all();
         accounts_changed(&app);
         result
+    })
+    .await
+}
+
+/// Sign in to a service with the user's own keys. The secret goes to the keyring and never back.
+#[tauri::command]
+pub async fn sync_set_keys(
+    app: AppHandle,
+    provider: ProviderKind,
+    client_id: String,
+    secret: String,
+) -> Result<(), AppError> {
+    change_key(app, provider, Some((client_id, secret))).await
+}
+
+#[tauri::command]
+pub async fn sync_remove_keys(app: AppHandle, provider: ProviderKind) -> Result<(), AppError> {
+    change_key(app, provider, None).await
+}
+
+async fn change_key(app: AppHandle, kind: ProviderKind, key: Option<(String, String)>) -> Result<(), AppError> {
+    blocking(move || {
+        let manager = app.state::<SyncManager>();
+        let accounts = manager.accounts()?;
+        if manager.signing_in() == Some(kind) {
+            return Err(SyncError::Local("Finish or cancel the sign-in in the browser first".into()));
+        }
+        accounts.set_key(kind, key.as_ref().map(|(id, secret)| (id.as_str(), secret.as_str())))?;
+        manager.sync_all();
+        accounts_changed(&app);
+        Ok(())
     })
     .await
 }

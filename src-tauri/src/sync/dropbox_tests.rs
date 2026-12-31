@@ -520,6 +520,8 @@ fn refusals_become_errors_the_user_can_act_on() {
     };
     assert_eq!(error(409, "path/insufficient_space/.."), SyncError::StorageFull);
     assert_eq!(error(401, "expired_access_token/"), SyncError::SignedOut);
+    let unknown_app = refusal(400, None, r#"{"error":"invalid_client","error_description":"x"}"#).error;
+    assert_eq!(unknown_app, SyncError::BadKeys("Dropbox"));
     assert!(matches!(error(401, "missing_scope/.."), SyncError::Provider(why) if why.contains("permission")));
     assert_eq!(error(409, "path/disallowed_name/."), SyncError::File("Dropbox doesn't allow this name".into()));
     assert_eq!(error(409, "path/no_write_permission/"), SyncError::File("Dropbox didn't allow it (path/no_write_permission)".into()));

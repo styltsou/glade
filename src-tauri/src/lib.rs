@@ -239,6 +239,8 @@ pub fn run() {
             sync::commands::sync_connect,
             sync::commands::sync_cancel_connect,
             sync::commands::sync_disconnect,
+            sync::commands::sync_set_keys,
+            sync::commands::sync_remove_keys,
             sync::commands::sync_remote_folders,
             sync::commands::sync_preview,
             sync::commands::sync_enable,

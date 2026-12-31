@@ -27,6 +27,7 @@ use super::accounts::{lock, Service, TokenSource};
 use super::engine::fold;
 use super::error::{SyncError, SyncResult};
 use super::http::{from_byte, hex, interrupted, read_json, setting, unreadable, Failure, Http, Pause, UPLOAD_TIMEOUT};
+use super::keys::OwnKey;
 use super::provider::{
     AccessToken, Account, AuthProvider, RemoteFile, RemoteFolder, SyncProvider, Tokens,
 };
@@ -45,9 +46,10 @@ const BLOCK: usize = 4 * 1024 * 1024;
 /// Larger files go up in chunks of this size, a multiple of `BLOCK`.
 const CHUNK: u64 = 8 * 1024 * 1024;
 
-/// `None` when this build has no Dropbox app key.
-pub fn service() -> Option<Service> {
-    let key = setting("GLADE_DROPBOX_APP_KEY", option_env!("GLADE_DROPBOX_APP_KEY"))?;
+/// With the user's own app, else this build's. `None` when there is neither.
+pub fn service(own: Option<OwnKey>) -> Option<Service> {
+    let built = || setting("GLADE_DROPBOX_APP_KEY", option_env!("GLADE_DROPBOX_APP_KEY"));
+    let key = own.map(|own| own.id).or_else(built)?;
     let dropbox = Arc::new(Dropbox::new(key, Hosts::dropbox(), Box::new(thread::sleep)));
     let auth = Arc::new(DropboxAuth(dropbox.clone()));
     Some(Service { auth, files: Box::new(move |tokens| Arc::new(DropboxFiles::new(dropbox.clone(), tokens))) })
@@ -104,8 +106,9 @@ fn refusal(status: u16, retry_after: Option<u64>, body: &str) -> Failure {
     let slow_down = || SyncError::Network("Dropbox asked Glade to slow down".into());
     let (status, error) = match status {
         _ if has("invalid_grant") => (status, SyncError::SignedOut),
+        _ if has("invalid_client") => (status, SyncError::BadKeys(NAME)),
         // The app isn't set up as docs/folder-sync-setup.md says.
-        401 if has("missing_scope") => (status, SyncError::Provider("Glade's Dropbox app lacks a permission".into())),
+        401 if has("missing_scope") => (status, SyncError::Provider("the Dropbox app lacks a permission".into())),
         401 => (status, SyncError::SignedOut),
         409 if has("too_many_write_operations") => (429, slow_down()),
         409 if summary.contains("insufficient_space") => (status, SyncError::StorageFull),

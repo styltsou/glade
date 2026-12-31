@@ -25,11 +25,26 @@ sync: they stay on each computer, with an error saying so. Moving them between f
 
 Google's docs mark the desktop client secret optional, but developers report the token endpoint asks
 for it. Google does not treat it as confidential in a desktop app. It is still kept out of the
-repository: both values come from the environment when Glade is built or run.
+repository: see [Keys](#keys).
+
+## Keys
+
+Glade is open source and ships without keys, so that nobody has to maintain a registration for everyone.
+People enter their own in Settings → Sync, following [folder-sync-setup.md](../folder-sync-setup.md), which is
+written for an agent to carry out. In order:
+
+1. The user's own (`keys.rs`): the client id in `<Glade config>/sync/keys.json`, Google's secret in the system keyring.
+2. The environment Glade runs in, then the one it was built in (`sync.env`, `build.rs`). A build with keys
+   connects without asking.
+
+The user's own come first because the synced folders belong to the app that made them: with another
+app's keys Drive and Dropbox don't show them, and the sync stops with "no longer in your cloud storage".
+Nothing is deleted then. It is also why every computer needs the same keys. Changing keys keeps the
+connected account, but it has to be signed in to again.
 
 ## Dropbox
 
-- Glade is an **app folder** app: it can reach `Apps/Glade` and nothing else in the user's Dropbox, but it
+- Glade is an **app folder** app: it can reach `Apps/<app name>` and nothing else in the user's Dropbox, but it
   sees everything in there, including files added from a phone or the website. Drive has no such permission.
 - **Case:** `Note.md` and `note.md` are one file there. Files take the spelling they have on this
   computer (`ignores_case`, `spell_as_here`), so changing only the case of a name deletes nothing. The other
@@ -42,9 +57,9 @@ repository: both values come from the environment when Glade is built or run.
 
 ## Behaviour
 
-- **Set up:** Settings → Sync → Connect (browser sign-in), then "Sync this folder". On another
+- **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then "Sync this folder". On another
   computer: Connect, then pick the folder from the list and where to put it.
-- **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/Glade/<folder name>/…`, ordinary files.
+- **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
 - **One service per folder.** Both can be connected, for different folders.
 - **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window
   regains focus, every two minutes while open, and on "Sync now". Only folders open in a window sync.
@@ -98,7 +113,7 @@ Deletions go to the system trash locally, and to Drive's trash or Dropbox's dele
 | `engine.rs` | One pass over one folder. Knows no service, no Tauri |
 | `state.rs` | Links and baselines on disk, in Glade's config folder |
 | `manager.rs` | When passes run, status, events to windows |
-| `accounts.rs`, `oauth.rs`, `secrets.rs` | Connected accounts, loopback + PKCE sign-in, system keyring |
+| `accounts.rs`, `keys.rs`, `oauth.rs`, `secrets.rs` | Connected accounts, the user's own keys, loopback + PKCE sign-in, system keyring |
 | `http.rs` | Shared by the services: retries, waiting, token renewal, resumed downloads |
 | `google_drive.rs`, `dropbox.rs` | The services |
 | `commands.rs` | Tauri commands |
@@ -139,7 +154,7 @@ take away access everywhere, remove Glade in the account's connected apps.
 
 Implement `SyncProvider` and `AuthProvider`, add a `ProviderKind`, and register the service in
 `Accounts::open`, as `google_drive::service` is. The UI needs its id in `SyncProviderId` and a mark in
-`ProviderIcon`, and its place in `PLACES`. Keys go in `build.rs` and `release.yml`. The engine and the
+`ProviderIcon`, and its place in `PLACES`. Its keys go in `keys.rs`, `KEYS` in `SyncSettings`, `build.rs` and `release.yml`. The engine and the
 commands need no change. `http.rs` does the requests and `http/fake.rs` the test server; `dropbox.rs` is the shorter example.
 
 - **GitHub:** the Git Data API fits the same calls, but one commit per file is noisy: it should
@@ -162,6 +177,8 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | `sync_connect({ provider })` | Opens the browser; resolves once signed in, rejects otherwise |
 | `sync_cancel_connect()` | Ends a waiting sign-in |
 | `sync_disconnect({ provider })` | Folders stay linked, as `signed_out` |
+| `sync_set_keys({ provider, clientId, secret })` | The user's own keys. The secret never comes back |
+| `sync_remove_keys({ provider })` | Back to the build's, if it has any |
 | `sync_remote_folders({ provider }) → SyncRemoteFolder[]` | |
 | `sync_preview({ provider, remoteId }) → SyncPreview` | What `sync_enable` with that folder would do first. Changes nothing |
 | `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one |

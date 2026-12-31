@@ -69,7 +69,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 
 - **Local-First** — Your notes are plain `.md` files wherever you keep them. No proprietary format, no lock-in.
 - **Safe deletes** — Deleting a note moves it to the system trash.
-- **Folder sync** — Keep a folder the same on several computers through your own Google Drive or Dropbox: optional, per folder, last change wins. Builds need [keys](./docs/folder-sync-setup.md) for it.
+- **Folder sync** — Keep a folder the same on several computers through your own Google Drive or Dropbox: optional, per folder, last change wins. It uses [your own keys](./docs/folder-sync-setup.md), which are free; you can hand that guide to an AI agent.
 - **Copy as Markdown** — Copy a note to the clipboard as clean Markdown, without its YAML frontmatter.
 
 ### 🎨 Appearance

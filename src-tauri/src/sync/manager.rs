@@ -168,7 +168,7 @@ impl From<SyncError> for Failure {
     fn from(error: SyncError) -> Self {
         let state = match error {
             SyncError::Network(_) => SyncState::Offline,
-            SyncError::SignedOut | SyncError::NotConfigured(_) => SyncState::SignedOut,
+            SyncError::SignedOut | SyncError::NotConfigured(_) | SyncError::BadKeys(_) => SyncState::SignedOut,
             _ => SyncState::Error,
         };
         Self { state, message: error.to_string() }
@@ -704,6 +704,7 @@ mod tests {
             (SyncError::Network("timeout".into()), SyncState::Offline),
             (SyncError::SignedOut, SyncState::SignedOut),
             (SyncError::NotConfigured("X"), SyncState::SignedOut),
+            (SyncError::BadKeys("X"), SyncState::SignedOut),
             (SyncError::StorageFull, SyncState::Error),
             (SyncError::RemoteFolderMissing, SyncState::Error),
             (SyncError::Local("x".into()), SyncState::Error),

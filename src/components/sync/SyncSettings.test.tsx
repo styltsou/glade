@@ -41,6 +41,12 @@ const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("bu
 const button = (name: string, scope?: ParentNode) => buttons(scope).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const click = (name: string, scope?: ParentNode) => act(async () => button(name, scope)!.click());
 const calls = (command: string) => invoke.mock.calls.filter(([c]) => c === command).map(([, args]) => args);
+const field = (label: string) => [...document.querySelectorAll("label")].find((l) => l.textContent === label)!.control as HTMLInputElement;
+const type = (label: string, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(label), text);
+  field(label).dispatchEvent(new Event("input", { bubbles: true }));
+});
+const submit = () => act(async () => panel().querySelector("form")!.requestSubmit());
 const confirm = (name: string) => click(name, document.querySelector('[role="alertdialog"]')!);
 
 beforeEach(async () => {
@@ -76,12 +82,67 @@ it("has no Sync section where the backend has no sync", async () => {
 });
 
 describe("accounts", () => {
-  it("says so when this build can't connect", async () => {
+  it("asks for the user's own keys where the build has none, and connects with them", async () => {
     setUp({ configured: false });
+    const answer = invoke.getMockImplementation()!;
+    let refusal: string | null = "That isn't a client ID.";
+    invoke.mockImplementation(async (command: string) => {
+      if (command !== "sync_set_keys") return answer(command);
+      if (refusal) throw refusal;
+      Object.assign(overview.providers[0], { configured: true, own_key: "id-1" });
+    });
     await show();
     expect(document.activeElement?.textContent).toBe("Sync");
-    expect(panel().textContent).toContain("This build isn't set up for Google Drive.");
-    expect(buttons(panel())).toHaveLength(0);
+    expect(panel().textContent).toContain("Needs keys from Google Drive.");
+    expect(button("Connect")).toBeUndefined();
+    await click("Add keys for Google Drive");
+    expect(button("Save and connect")!.disabled).toBe(true);
+    await type("Client ID", " id-1 ");
+    await type("Client secret", "hush");
+    expect(field("Client secret").type).toBe("password");
+    await submit();
+    expect(calls("sync_set_keys")).toEqual([{ provider: "google_drive", clientId: "id-1", secret: "hush" }]);
+    expect(panel().querySelector('form [role="alert"]')?.textContent).toBe("That isn't a client ID.");
+    expect(calls("sync_connect")).toHaveLength(0);
+
+    refusal = null;
+    await submit();
+    expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
+    expect(panel().querySelector("form")).toBeNull();
+  });
+
+  it("changes and removes the user's own keys, but doesn't offer that for the build's", async () => {
+    setUp({});
+    await show();
+    expect(button("Change keys for Google Drive")).toBeUndefined();
+    overview.providers = [{ id: "dropbox", name: "Dropbox", configured: true, own_key: "abc", connecting: false, account: null }];
+    await act(async () => useStore.getState().loadSync());
+    await click("Change keys for Dropbox");
+    expect(field("App key").value).toBe("abc");
+    expect(panel().querySelectorAll("form input")).toHaveLength(1);
+    await type("App key", "def");
+    await submit();
+    expect(calls("sync_set_keys")).toEqual([{ provider: "dropbox", clientId: "def", secret: "" }]);
+    await click("Change keys for Dropbox");
+    await click("Remove keys");
+    await confirm("Cancel");
+    expect(calls("sync_remove_keys")).toHaveLength(0);
+    await click("Remove keys", panel());
+    await confirm("Remove keys");
+    expect(calls("sync_remove_keys")).toEqual([{ provider: "dropbox" }]);
+  });
+
+  it("keeps an account whose keys are gone, and goes on once they are back", async () => {
+    setUp({ account, configured: false }, { state: "signed_out", message: "Google Drive needs keys first." });
+    await show();
+    expect(button("Disconnect")).toBeUndefined();
+    expect(calls("sync_remote_folders")).toHaveLength(0);
+    await click("Add keys for Google Drive");
+    await type("Client ID", "id-1");
+    await type("Client secret", "hush");
+    await submit();
+    expect(calls("sync_set_keys")).toHaveLength(1);
+    expect(calls("sync_connect")).toHaveLength(0);
   });
 
   it("signs in, waits for the browser, and can be cancelled without an error", async () => {
@@ -243,11 +304,11 @@ describe("the open folder", () => {
 });
 
 describe("two services", () => {
-  const dropbox = { id: "dropbox" as const, name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "ada@example.org" } };
+  const dropbox: SyncOverview["providers"][number] = { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "ada@example.org" } };
 
   it("offers the open folder to either, each with its own folders", async () => {
     setUp({ account });
-    overview.providers.push(dropbox);
+    overview.providers.push({ ...dropbox });
     const answer = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (command: string, args?: { provider: string }) => {
       if (command === "sync_remote_folders") return args!.provider === "dropbox" ? [{ id: "id:1", name: "Notes" }] : [{ id: "r1", name: "Recipes" }];
@@ -261,11 +322,15 @@ describe("two services", () => {
     await click("Sync this folder with Dropbox");
     expect(calls("sync_preview")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
     expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
+    // With the user's own app, only they know what its folder is called.
+    overview = { ...overview, providers: [overview.providers[0], { ...dropbox, own_key: "abc" }] };
+    await act(async () => useStore.getState().loadSync());
+    expect(panel().textContent).toContain("Dropbox / Apps / your app / Notes");
   });
 
   it("still offers one while the other can't be reached", async () => {
     setUp({ account });
-    overview.providers.push(dropbox);
+    overview.providers.push({ ...dropbox });
     const answer = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (command: string, args?: { provider: string }) => {
       if (command === "sync_remote_folders" && args!.provider === "google_drive") throw "Couldn't reach the service (timeout)";

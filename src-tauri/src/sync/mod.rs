@@ -8,6 +8,7 @@ pub mod engine;
 pub mod error;
 pub mod google_drive;
 pub mod http;
+pub mod keys;
 pub mod manager;
 pub mod oauth;
 pub mod provider;

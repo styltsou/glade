@@ -9,11 +9,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
 use super::error::{SyncError, SyncResult};
-use super::{dropbox, google_drive};
+use super::keys::{Keys, OwnKey};
 use super::oauth::{random_token, Loopback, Pkce};
 use super::provider::{AccessToken, Account, AuthProvider, ProviderKind, SyncProvider};
 use super::secrets::{KeyringStore, SecretStore};
+use super::{dropbox, google_drive};
 
 /// An abandoned sign-in ends after this.
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -29,16 +33,21 @@ pub trait TokenSource: Send + Sync {
     fn renew(&self, rejected: &str) -> SyncResult<String>;
 }
 
-/// A service this build is set up for.
+/// A service Glade has keys for.
 pub struct Service {
     pub auth: Arc<dyn AuthProvider>,
     pub files: Box<dyn Fn(Arc<dyn TokenSource>) -> Arc<dyn SyncProvider> + Send + Sync>,
 }
 
+/// The service with someone's own key, or without one as this build is set up for it, if it is.
+type Services = Box<dyn Fn(ProviderKind, Option<OwnKey>) -> Option<Service> + Send + Sync>;
+
 pub struct Accounts {
     file: PathBuf,
     secrets: Arc<dyn SecretStore>,
-    services: HashMap<ProviderKind, Service>,
+    keys: Keys,
+    make: Services,
+    services: Mutex<HashMap<ProviderKind, Arc<Service>>>,
     /// As in the file, by provider id. Held while an account is saved or removed. Ids this version
     /// doesn't know are kept.
     saved: Mutex<BTreeMap<String, Account>>,
@@ -48,7 +57,7 @@ pub struct Accounts {
 
 struct Connection {
     account: Account,
-    /// `None` when this build isn't set up for the service.
+    /// `None` when there are no keys for the service.
     live: Option<(Arc<Session>, Arc<dyn SyncProvider>)>,
 }
 
@@ -107,24 +116,25 @@ impl TokenSource for Session {
 }
 
 impl Accounts {
-    /// The real one: Glade's config folder, the system keyring, and the services this build is set up for.
+    /// The real one: Glade's config folder, the system keyring and the real services.
     pub fn open() -> SyncResult<Self> {
         let config = crate::config::get_config_dir().map_err(|e| SyncError::Local(e.to_string()))?;
-        let services = [(ProviderKind::GoogleDrive, google_drive::service()), (ProviderKind::Dropbox, dropbox::service())];
-        let services = services.into_iter().filter_map(|(kind, service)| Some((kind, service?))).collect();
-        Self::with(&config.join("sync"), Arc::new(KeyringStore::new()), services)
+        let make: Services = Box::new(|kind, own| match kind {
+            ProviderKind::GoogleDrive => google_drive::service(own),
+            ProviderKind::Dropbox => dropbox::service(own),
+        });
+        Self::with(&config.join("sync"), Arc::new(KeyringStore::new()), make)
     }
 
     /// `dir` holds the account list. Tests bring their own secrets and services.
-    pub fn with(
-        dir: &Path,
-        secrets: Arc<dyn SecretStore>,
-        services: HashMap<ProviderKind, Service>,
-    ) -> SyncResult<Self> {
+    pub fn with(dir: &Path, secrets: Arc<dyn SecretStore>, make: Services) -> SyncResult<Self> {
         let file = dir.join("accounts.json");
-        let saved = load(&file)?;
-        let accounts = Self { file, secrets, services, saved: Mutex::default(), connected: Mutex::default() };
+        let saved: BTreeMap<String, Account> = load(&file, "the list of connected accounts")?;
+        let keys = Keys::open(dir, secrets.clone())?;
+        let (services, connected) = (Mutex::default(), Mutex::default());
+        let accounts = Self { file, secrets, keys, make, services, saved: Mutex::default(), connected };
         for kind in ProviderKind::ALL {
+            accounts.make_service(kind);
             if let Some(account) = saved.get(kind.id()) {
                 lock(&accounts.connected).insert(kind, accounts.connection(kind, account.clone(), None));
             }
@@ -134,7 +144,7 @@ impl Accounts {
     }
 
     fn connection(&self, kind: ProviderKind, account: Account, access: Option<AccessToken>) -> Connection {
-        let live = self.services.get(&kind).map(|service| {
+        let live = self.service(kind).ok().map(|service| {
             let session = Arc::new(Session {
                 key: secret_key(kind, &account),
                 auth: service.auth.clone(),
@@ -148,13 +158,44 @@ impl Accounts {
         Connection { account, live }
     }
 
-    fn service(&self, kind: ProviderKind) -> SyncResult<&Service> {
-        self.services.get(&kind).ok_or(SyncError::NotConfigured(kind.name()))
+    fn make_service(&self, kind: ProviderKind) {
+        let service = (self.make)(kind, self.keys.get(kind));
+        let mut services = lock(&self.services);
+        match service {
+            Some(service) => services.insert(kind, Arc::new(service)),
+            None => services.remove(&kind),
+        };
     }
 
-    /// Whether this build has what it needs to connect to the service.
+    fn service(&self, kind: ProviderKind) -> SyncResult<Arc<Service>> {
+        lock(&self.services).get(&kind).cloned().ok_or(SyncError::NotConfigured(kind.name()))
+    }
+
+    /// Whether there are keys to connect to the service with.
     pub fn is_configured(&self, kind: ProviderKind) -> bool {
-        self.services.contains_key(&kind)
+        lock(&self.services).contains_key(&kind)
+    }
+
+    /// The client id of the user's own key, if they gave one.
+    pub fn own_key(&self, kind: ProviderKind) -> Option<String> {
+        self.keys.id(kind)
+    }
+
+    /// Use the user's own key from now on, or with `None` the one of this build. A connected account
+    /// stays, but with the key of another app it has to be signed in to again.
+    pub fn set_key(&self, kind: ProviderKind, key: Option<(&str, &str)>) -> SyncResult<()> {
+        let saved = lock(&self.saved);
+        match key {
+            Some((id, secret)) => self.keys.set(kind, id, secret)?,
+            None => self.keys.remove(kind)?,
+        }
+        self.make_service(kind);
+        if let Some(account) = saved.get(kind.id()) {
+            let connection = self.connection(kind, account.clone(), None);
+            let old = lock(&self.connected).insert(kind, connection);
+            end(&old);
+        }
+        Ok(())
     }
 
     pub fn account(&self, kind: ProviderKind) -> Option<Account> {
@@ -170,7 +211,7 @@ impl Accounts {
         cancel: &AtomicBool,
         timeout: Duration,
     ) -> SyncResult<Account> {
-        let auth = &self.service(kind)?.auth;
+        let auth = self.service(kind)?.auth.clone();
         let pkce = Pkce::new()?;
         let state = random_token(16)?;
         let loopback = Loopback::bind(auth.redirect_ports(), auth.redirect_path())?;
@@ -199,7 +240,7 @@ impl Accounts {
         self.secrets.set(&key, refresh)?;
         let mut list = saved.clone();
         list.insert(kind.id().to_owned(), account.clone());
-        if let Err(error) = save(&self.file, &list) {
+        if let Err(error) = save(&self.file, &list, ACCOUNT) {
             // The same account's older sign-in is still listed and needs the entry.
             if replaced.is_some() || !saved.contains_key(kind.id()) {
                 let _ = self.secrets.delete(&key);
@@ -224,7 +265,7 @@ impl Accounts {
         let Some(account) = list.remove(kind.id()) else {
             return Ok(());
         };
-        save(&self.file, &list)?;
+        save(&self.file, &list, ACCOUNT)?;
         *saved = list;
         let old = lock(&self.connected).remove(&kind);
         end(&old);
@@ -256,27 +297,30 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What `save` calls one.
+const ACCOUNT: &str = "the connected account";
+
 /// A file that can't be understood counts as empty: connecting again writes a new one.
-fn load(file: &Path) -> SyncResult<BTreeMap<String, Account>> {
+pub(super) fn load<T: DeserializeOwned>(file: &Path, what: &str) -> SyncResult<BTreeMap<String, T>> {
     match fs::read_to_string(file) {
         Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(_) => Err(SyncError::Local("Couldn't read the list of connected accounts".into())),
+        Err(_) => Err(SyncError::Local(format!("Couldn't read {what}"))),
     }
 }
 
-fn save(file: &Path, accounts: &BTreeMap<String, Account>) -> SyncResult<()> {
+pub(super) fn save<T: Serialize>(file: &Path, list: &BTreeMap<String, T>, what: &str) -> SyncResult<()> {
     let write = || -> std::io::Result<()> {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
         let temporary = file.with_extension("json.tmp");
         let mut out = fs::File::create(&temporary)?;
-        out.write_all(serde_json::to_string_pretty(accounts)?.as_bytes())?;
+        out.write_all(serde_json::to_string_pretty(list)?.as_bytes())?;
         out.sync_all()?;
         fs::rename(&temporary, file)
     };
-    write().map_err(|_| SyncError::Local("Couldn't save the connected account".into()))
+    write().map_err(|_| SyncError::Local(format!("Couldn't save {what}")))
 }
 
 #[cfg(test)]
@@ -390,10 +434,14 @@ mod tests {
         Ok(files.list_folders()?.remove(0).id)
     }
 
+    fn service(auth: &Arc<FakeAuth>) -> Service {
+        Service { auth: auth.clone(), files: Box::new(|tokens| Arc::new(FakeFiles(tokens)) as Arc<dyn SyncProvider>) }
+    }
+
     fn open(dir: &Path, auth: &Arc<FakeAuth>, secrets: &Arc<MemoryStore>) -> Accounts {
-        let files = Box::new(|tokens| Arc::new(FakeFiles(tokens)) as Arc<dyn SyncProvider>);
-        let service = Service { auth: auth.clone(), files };
-        Accounts::with(dir, secrets.clone(), HashMap::from([(KIND, service)])).unwrap()
+        let auth = auth.clone();
+        let make: Services = Box::new(move |kind, _| (kind == KIND).then(|| service(&auth)));
+        Accounts::with(dir, secrets.clone(), make).unwrap()
     }
 
     /// Plays the browser: follows the authorize URL straight back to the redirect.
@@ -532,7 +580,7 @@ mod tests {
     #[test]
     fn without_credentials_nothing_connects() {
         let dir = tempfile::tempdir().unwrap();
-        let accounts = Accounts::with(dir.path(), Arc::new(MemoryStore::default()), HashMap::new()).unwrap();
+        let accounts = Accounts::with(dir.path(), Arc::new(MemoryStore::default()), Box::new(|_, _| None)).unwrap();
         assert!(!accounts.is_configured(KIND));
         assert_eq!(connect(&accounts), Err(SyncError::NotConfigured("Google Drive")));
         assert_eq!(accounts.provider(KIND).err(), Some(SyncError::NotConfigured("Google Drive")));
@@ -548,5 +596,46 @@ mod tests {
         assert!(text.contains("later") && text.contains("google_drive"));
         fs::write(&file, "{").unwrap();
         assert_eq!(open(dir.path(), &auth, &secrets).account(KIND), None);
+    }
+
+    #[test]
+    fn a_users_own_key_sets_the_service_up_and_comes_before_the_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, secrets) = (Arc::new(FakeAuth::default()), Arc::new(MemoryStore::default()));
+        let id = "1.apps.googleusercontent.com";
+        let used = Arc::new(Mutex::new(Vec::new()));
+        let open = || {
+            let (auth, used) = (auth.clone(), used.clone());
+            let make: Services = Box::new(move |_, own| {
+                let own = own?;
+                used.lock().unwrap().push((own.id, (own.secret)().unwrap().unwrap()));
+                Some(service(&auth))
+            });
+            Accounts::with(dir.path(), secrets.clone(), make).unwrap()
+        };
+        let accounts = open();
+        assert!(!accounts.is_configured(KIND) && accounts.own_key(KIND).is_none());
+        assert!(accounts.set_key(KIND, Some(("nonsense", "s"))).is_err());
+        assert!(!accounts.is_configured(KIND));
+
+        accounts.set_key(KIND, Some((id, "s1"))).unwrap();
+        assert!(accounts.is_configured(KIND));
+        connect(&accounts).unwrap();
+        let before = accounts.provider(KIND).unwrap();
+
+        // Changing it keeps the account, and ends what still ran with the old one.
+        accounts.set_key(KIND, Some((id, "s2"))).unwrap();
+        assert_eq!(token(&before), Err(SyncError::SignedOut));
+        assert!(token(&accounts.provider(KIND).unwrap()).is_ok());
+        assert_eq!(*used.lock().unwrap(), [(id.to_owned(), "s1".to_owned()), (id.to_owned(), "s2".to_owned())]);
+
+        // It is there after a restart, and gone once removed.
+        let accounts = open();
+        assert_eq!(accounts.own_key(KIND).as_deref(), Some(id));
+        assert!(token(&accounts.provider(KIND).unwrap()).is_ok());
+        accounts.set_key(KIND, None).unwrap();
+        assert!(!accounts.is_configured(KIND) && accounts.account(KIND).is_some());
+        assert_eq!(accounts.provider(KIND).err(), Some(SyncError::NotConfigured("Google Drive")));
+        assert!(!open().is_configured(KIND));
     }
 }

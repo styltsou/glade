@@ -5,7 +5,7 @@
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/glade.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  the password chosen for that key
-# and these for folder sync, which leaves out the services without them (docs/folder-sync-setup.md):
+# and, optionally, these for folder sync. Without them people enter their own (docs/folder-sync-setup.md):
 #   GLADE_GOOGLE_CLIENT_ID, GLADE_GOOGLE_CLIENT_SECRET, GLADE_DROPBOX_APP_KEY
 name: Release
 

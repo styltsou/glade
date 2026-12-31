@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::accounts::{lock, Service, TokenSource};
 use super::error::{SyncError, SyncResult};
+use super::keys::OwnKey;
 use super::http::{from_byte, hex, interrupted, read_json, setting, unreadable, Failure, Http, Pause, Retry, UPLOAD_TIMEOUT};
 use super::oauth::random_token;
 use super::provider::{
@@ -46,11 +47,14 @@ const CHUNK: u64 = 8 * 1024 * 1024;
 /// How long a listing is checked against what was just uploaded or deleted here.
 const RECENT: Duration = Duration::from_secs(10 * 60);
 
-/// `None` when this build has no Google client id.
-pub fn service() -> Option<Service> {
-    let id = setting("GLADE_GOOGLE_CLIENT_ID", option_env!("GLADE_GOOGLE_CLIENT_ID"))?;
-    let secret = setting("GLADE_GOOGLE_CLIENT_SECRET", option_env!("GLADE_GOOGLE_CLIENT_SECRET"));
-    let google = Arc::new(Google::new(id, secret, Hosts::google(), Box::new(thread::sleep)));
+/// With the user's own client, else this build's. `None` when there is neither.
+pub fn service(own: Option<OwnKey>) -> Option<Service> {
+    let built = || {
+        let id = setting("GLADE_GOOGLE_CLIENT_ID", option_env!("GLADE_GOOGLE_CLIENT_ID"))?;
+        let secret = setting("GLADE_GOOGLE_CLIENT_SECRET", option_env!("GLADE_GOOGLE_CLIENT_SECRET"));
+        Some(OwnKey { id, secret: Box::new(move || Ok(secret.clone())) })
+    };
+    let google = Arc::new(Google::new(own.or_else(built)?, Hosts::google(), Box::new(thread::sleep)));
     let auth = Arc::new(GoogleAuth(google.clone()));
     Some(Service { auth, files: Box::new(move |tokens| Arc::new(GoogleDrive::new(google.clone(), tokens))) })
 }
@@ -76,22 +80,22 @@ impl Hosts {
 
 /// The app at Google and the connection to it, shared by the sign-in and the files.
 struct Google {
-    id: String,
-    secret: Option<String>,
+    key: OwnKey,
     hosts: Hosts,
     http: Http,
 }
 
 impl Google {
-    fn new(id: String, secret: Option<String>, hosts: Hosts, pause: Pause) -> Self {
+    fn new(key: OwnKey, hosts: Hosts, pause: Pause) -> Self {
         let http = Http::new(ProviderKind::GoogleDrive.name(), hosts.local, refusal, pause);
-        Self { id, secret, hosts, http }
+        Self { key, hosts, http }
     }
 
     fn token_request(&self, form: &[(&str, &str)]) -> Result<TokenReply, Failure> {
         let mut form = form.to_vec();
-        form.push(("client_id", &self.id));
-        if let Some(secret) = &self.secret {
+        form.push(("client_id", &self.key.id));
+        let secret = (self.key.secret)()?;
+        if let Some(secret) = &secret {
             form.push(("client_secret", secret));
         }
         read_json(self.http.send(|client| client.post(&self.hosts.token).form(&form))?)
@@ -102,7 +106,9 @@ impl Google {
 fn refusal(status: u16, retry_after: Option<u64>, body: &str) -> Failure {
     let (reason, detail) = reason(body);
     let error = match (status, reason.as_str()) {
-        (_, "invalid_grant") | (401, "") => SyncError::SignedOut,
+        // `unauthorized_client`: the sign-in was made with another app's keys.
+        (_, "invalid_grant" | "unauthorized_client") | (401, "") => SyncError::SignedOut,
+        (_, "invalid_client") => SyncError::BadKeys(ProviderKind::GoogleDrive.name()),
         // The token endpoint: Google wants the secret this build was made without.
         (_, "invalid_request") if detail.contains("client_secret") => {
             SyncError::NotConfigured(ProviderKind::GoogleDrive.name())
@@ -113,7 +119,7 @@ fn refusal(status: u16, retry_after: Option<u64>, body: &str) -> Failure {
         }
         (500..=599, _) => SyncError::Network("Google Drive is having problems".into()),
         (_, "") => SyncError::Provider(format!("HTTP {status}")),
-        // The API says `authError`, the token endpoint `invalid_client`.
+        // The API says `authError`.
         (401, reason) if !reason.starts_with("invalid_") => SyncError::SignedOut,
         (_, reason) => SyncError::Provider(reason.to_owned()),
     };
@@ -160,7 +166,7 @@ impl AuthProvider for GoogleAuth {
 
     fn authorize_url(&self, redirect_uri: &str, challenge: &str, state: &str) -> String {
         let query = [
-            ("client_id", self.0.id.as_str()),
+            ("client_id", self.0.key.id.as_str()),
             ("redirect_uri", redirect_uri),
             ("response_type", "code"),
             ("scope", SCOPE),
@@ -884,6 +890,10 @@ mod tests {
     use super::super::http::fake::{read_request, start, FakeTokens, Fault, Reply, Request, Server, TOKEN};
     use super::super::http::{LONGEST_WAIT, OFFLINE_TRIES, TRIES};
 
+    fn key(id: &str, secret: Option<&'static str>) -> OwnKey {
+        OwnKey { id: id.into(), secret: Box::new(move || Ok(secret.map(str::to_owned))) }
+    }
+
     fn refused(status: u16, reason: &str) -> Reply {
         let error = json!({ "error": { "code": status, "errors": [{ "reason": reason }] } });
         Reply { status, ..Reply::json(error) }
@@ -1172,7 +1182,7 @@ mod tests {
         };
         let waits = waits.clone();
         let pause = Box::new(move |wait| waits.lock().unwrap().push(wait));
-        Arc::new(Google::new("client".into(), Some("hush".into()), hosts, pause))
+        Arc::new(Google::new(key("client", Some("hush")), hosts, pause))
     }
 
     /// A Drive holding one synced folder, `top`.
@@ -1393,7 +1403,7 @@ mod tests {
         assert_eq!(s.drive.server.count("PUT"), 0);
 
         let strict = GoogleDrive::new(
-            Arc::new(Google::new("c".into(), None, Hosts::google(), Box::new(|_| {}))),
+            Arc::new(Google::new(key("c", None), Hosts::google(), Box::new(|_| {}))),
             Arc::new(FakeTokens::default()),
         );
         assert!(strict.session("https://www.googleapis.com/upload/drive/v3/files?upload_id=x").is_some());
@@ -1567,7 +1577,7 @@ mod tests {
             error(400, r#"{"error":"invalid_request","error_description":"client_secret is missing."}"#),
             SyncError::NotConfigured("Google Drive")
         );
-        assert_eq!(error(401, r#"{"error":"invalid_client"}"#), SyncError::Provider("invalid_client".into()));
+        assert_eq!(error(401, r#"{"error":"invalid_client"}"#), SyncError::BadKeys("Google Drive"));
         assert_eq!(error(401, "<html>"), SyncError::SignedOut);
         assert_eq!(error(400, "<html>"), SyncError::Provider("HTTP 400".into()));
         assert!(matches!(error(502, "<html>"), SyncError::Network(_)));
