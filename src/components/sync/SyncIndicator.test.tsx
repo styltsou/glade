@@ -23,7 +23,16 @@ const set = (folder: Partial<SyncFolder> | null) => act(async () => useStore.get
 const trigger = () => host.querySelector<HTMLButtonElement>("button");
 const state = () => trigger()?.querySelector("[data-sync-state]")?.getAttribute("data-sync-state");
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
-const item = (name: string) => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.trim() === name);
+/** What isn't fading out. */
+const here = (el: Element) => !el.closest("[inert]");
+/** The text of what isn't fading out. */
+const textOf = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll("[inert]").forEach((gone) => gone.remove());
+  return copy.textContent!.trim();
+};
+const item = (name: string) => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(here).find((el) => textOf(el) === name);
+const texts = () => [...menu()!.querySelectorAll("p")].filter(here).map((p) => p.textContent);
 const open = () => act(async () => void trigger()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
 
 beforeEach(async () => {
@@ -113,7 +122,6 @@ it("goes at once when the folder stops syncing, also from under its open menu", 
 });
 
 it("says in a few words why it stopped to ask, and about signing in only what isn't plain", async () => {
-  const texts = () => [...menu()!.querySelectorAll("p")].map((p) => p.textContent);
   await set({ state: "needs_review", deletions: { here: 14, there: 1, files_here: [], files_there: [] }, last_synced: "2026-12-29T11:58:00Z" });
   await open();
   expect(texts()).toEqual(["15 files would be deleted", "Last synced 2 minutes ago"]);
@@ -124,7 +132,6 @@ it("says in a few words why it stopped to ask, and about signing in only what is
 });
 
 it("opens to the details, and syncs by hand only after a failure", async () => {
-  const texts = () => [...menu()!.querySelectorAll("p")].map((p) => p.textContent);
   await set({ last_synced: "2026-12-29T11:58:00Z", skipped: [{ path: "a:b", reason: "x" }] });
   await open();
   expect(menu()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
@@ -155,9 +162,8 @@ it("pauses and resumes, and shows it at once", async () => {
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: true });
   await set({ state: "paused", last_synced: "2026-12-29T11:58:00Z" });
   expect(trigger()!.getAttribute("aria-label")).toBe("Google Drive: paused");
-  // The state before it is still fading out.
-  expect(menu()!.querySelector('[role="status"]')!.lastElementChild!.textContent).toBe("Paused");
-  expect([...menu()!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Last synced 2 minutes ago"]);
+  expect(textOf(menu()!.querySelector('[role="status"]')!)).toBe("Paused");
+  expect(texts()).toEqual(["Last synced 2 minutes ago"]);
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Resume syncing")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: false });

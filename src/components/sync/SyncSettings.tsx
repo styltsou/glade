@@ -12,6 +12,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
+import { EASE_SOFT, Fade, Reveal, Swap } from "@/components/sync/Morph";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncPill } from "@/components/sync/SyncPill";
 import { SyncProgress } from "@/components/sync/SyncProgress";
@@ -61,12 +62,6 @@ function useAttempt() {
 }
 
 /**
- * Gentler than the app's usual curve: that one creeps through its last pixels long after the panel looks open,
- * and what is below it is seen to settle in steps.
- */
-const EASE_PANEL = [0.25, 0.46, 0.45, 0.94] as const;
-
-/**
  * Something to fill in or decide, under the item it belongs to. What it is for is the primary action, at the right.
  * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
  */
@@ -80,8 +75,8 @@ function Panel({ children, ...props }: { children: React.ReactNode; role?: strin
       // On its way out it can't be answered any more.
       {...(!present && { inert: "" })}
       initial={away}
-      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.2, ease: EASE_PANEL } }}
-      exit={{ ...away, transition: { duration: 0.14, ease: EASE_PANEL } }}
+      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.2, ease: EASE_SOFT } }}
+      exit={{ ...away, transition: { duration: 0.14, ease: EASE_SOFT } }}
       // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
       onUpdate={() => {}}
       // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
@@ -97,8 +92,18 @@ const PANEL_ACTIONS = "mt-4 flex items-center justify-end gap-2";
 const RowActions = ({ away, children }: { away: boolean; children: React.ReactNode }) =>
   <div className={cn("flex gap-2 duration-100", away ? "invisible opacity-0 transition-[opacity,visibility]" : "transition-opacity")}>{children}</div>;
 
-const ErrorLine = ({ children }: { children: string }) =>
-  children ? <p role="alert" className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words text-destructive")}>{children}</p> : null;
+const ErrorLine = ({ children }: { children: string }) => (
+  <AnimatePresence initial={false}>
+    {children && <Reveal><p role="alert" className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words text-destructive")}>{children}</p></Reveal>}
+  </AnimatePresence>
+);
+
+/** The buttons of a row as they come and go with its state: what is at the right end stays where it is. */
+const Actions = ({ children }: { children: React.ReactNode }) => (
+  <div className="relative flex shrink-0 items-center">
+    <AnimatePresence initial={false} mode="popLayout" anchorX="right">{children}</AnimatePresence>
+  </div>
+);
 
 /** Keeps its width while it works: the spinner stands where the label was. */
 function ActionButton({ busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { busy?: boolean }) {
@@ -183,16 +188,22 @@ export function SyncSettings() {
   const settled = synced?.state === "needs_review" && !synced.deletions ? null : synced;
 
   return (
-    <div aria-label="Sync settings" className="flex flex-col gap-8">
+    <div aria-label="Sync settings">
       <Section heading="Accounts" description="Keep a folder the same on all your computers. Glade uses one service at a time.">
         <div className="assistant-agent-list">
           {providers.map((provider) => <AccountRow key={provider.id} provider={provider} switches={providers.some((p) => p.account && p.id !== provider.id)} />)}
         </div>
       </Section>
-      {root && settled && (
-        <SyncedFolder key={root} name={baseName(root)} folder={settled} provider={providers.find((p) => p.id === settled.provider)} />
-      )}
-      {connected && <KeptFolders key={`${connected.id} ${connected.account!.id}`} provider={connected} root={root} synced={settled} />}
+      <AnimatePresence initial={false}>
+        {root && settled && (
+          <Reveal key={root}>
+            <div className="pt-8"><SyncedFolder name={baseName(root)} folder={settled} provider={providers.find((p) => p.id === settled.provider)} /></div>
+          </Reveal>
+        )}
+        {connected && (
+          <Reveal key={`${connected.id} ${connected.account!.id}`}><KeptFolders provider={connected} root={root} synced={settled} /></Reveal>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -202,7 +213,9 @@ function AccountRow({ provider, switches }: { provider: SyncProvider; switches: 
   const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
   const [editing, setEditing] = useState(false);
-  const edit = useRef<HTMLButtonElement>(null);
+  const edit = useRef<HTMLButtonElement | null>(null);
+  // The one that fades out goes last, and is not to take this along.
+  const setEdit = (button: HTMLButtonElement | null) => { if (button) edit.current = button; };
   const done = () => {
     setEditing(false);
     // Back to the button that opened the form, once it is there again.
@@ -228,9 +241,13 @@ function AccountRow({ provider, switches }: { provider: SyncProvider; switches: 
     <Item
       icon={<ServiceIcon provider={id} />}
       name={name}
-      pill={account && configured && !connecting && <span role="status" className="assistant-agent-state" data-tone="ready">Connected</span>}
-      detail={detail}
-      actions={
+      pill={
+        <AnimatePresence initial={false}>
+          {account && configured && !connecting && <Fade><div role="status" className="assistant-agent-state" data-tone="ready">Connected</div></Fade>}
+        </AnimatePresence>
+      }
+      detail={<Swap id={detail} className="block" inner="block truncate">{detail}</Swap>}
+      actions={<Actions><Fade key={connecting ? "connecting" : !configured ? "keys" : account ? "account" : "connect"}>{
         connecting ? (
           <div className="flex items-center gap-2">
             <LoaderCircle aria-hidden className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
@@ -238,17 +255,17 @@ function AccountRow({ provider, switches }: { provider: SyncProvider; switches: 
           </div>
         ) : !configured ? (
           <RowActions away={editing}>
-            <Button ref={edit} variant="secondary" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
+            <Button ref={setEdit} variant="secondary" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
           </RowActions>
         ) : account ? (
           <ActionButton variant="destructive-outline" busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
         ) : (
           <RowActions away={editing}>
-            {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
+            {own_key && <Button ref={setEdit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
             <Button variant={switches ? "secondary" : "default"} size="sm" aria-label={switches ? `Switch to ${name}` : undefined} onClick={() => void connect(provider)}>{switches ? "Switch" : "Connect"}</Button>
           </RowActions>
         )
-      }
+      }</Fade></Actions>}
     >
       <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
       <AnimatePresence initial={false}>
@@ -318,6 +335,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
   const service = provider?.name ?? "your cloud storage";
   const { state, skipped } = folder;
   const last = lastSynced(folder, now);
+  const progress = syncProgress(folder);
   const note = state === "needs_review" ? null : syncNote(folder);
 
   const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
@@ -339,30 +357,42 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
           icon={FOLDER_ICON}
           name={name}
           pill={<SyncPill state={state} />}
-          detail={<span className="tabular-nums">{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>}
+          detail={
+            <Swap id={progress ? "progress" : "last"} className="block tabular-nums" inner="block truncate">
+              {progress ?? (last ? `Last synced ${last}` : "Not synced yet")}
+            </Swap>
+          }
           actions={
-            <div className="flex shrink-0 items-center gap-1">
-              {folder.stuck && <ActionButton className="mr-1" busy={again.busy} onClick={() => void setUpAgain()}>Set up again</ActionButton>}
+            <Actions>
+              {folder.stuck && <Fade key="again" className="mr-2"><ActionButton busy={again.busy} onClick={() => void setUpAgain()}>Set up again</ActionButton></Fade>}
               {state === "signed_out" && (
-                <Button variant="outline" size="sm" className="mr-1" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
+                <Fade key="connect" className="mr-2">
+                  <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
+                </Fade>
+              )}
+              {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
+              {byHand && !folder.stuck && (
+                <Fade key="hand" className="mr-1"><IconAction label={byHand} onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction></Fade>
               )}
               {state !== "needs_review" && (
-                <>
-                  {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
-                  {byHand && !folder.stuck && (
-                    <IconAction label={byHand} onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
-                  )}
+                <Fade key="pause">
                   <IconAction label={paused ? "Resume syncing" : "Pause syncing"} onClick={() => void useStore.getState().pauseSync(!paused)}>
-                    {paused ? <Play /> : <Pause />}
+                    <Swap id={paused ? "resume" : "pause"} className="block" inner="block">{paused ? <Play /> : <Pause />}</Swap>
                   </IconAction>
-                </>
+                </Fade>
               )}
-            </div>
+            </Actions>
           }
         >
           {/* Laid over the room under the text, so nothing moves when a sync starts. */}
-          <div className="relative mr-3.5 ml-15"><SyncProgress folder={folder} side="bottom" className="inset-x-0 bottom-px" /></div>
-          {note && <p className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words text-muted-foreground")}>{note}</p>}
+          <div className="relative mr-3.5 ml-15">
+            <AnimatePresence initial={false}>
+              {progress && <Fade key="progress"><SyncProgress folder={folder} side="bottom" className="inset-x-0 bottom-px" /></Fade>}
+            </AnimatePresence>
+          </div>
+          <AnimatePresence initial={false}>
+            {note && <Reveal key={state}><p className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words", state === "error" ? "text-control-danger" : "text-muted-foreground")}>{note}</p></Reveal>}
+          </AnimatePresence>
           <ErrorLine>{again.error}</ErrorLine>
           <AnimatePresence initial={false}>
           {state === "needs_review" && (
@@ -388,11 +418,15 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
           )}
           </AnimatePresence>
           <ErrorLine>{review.error}</ErrorLine>
-          {skipped.length > 0 && (
-            <div className={UNDER_ITEM}>
-              <FileList label={`${countFiles(skipped.length)} left out`} files={skipped.map(({ path, reason }) => ({ path, note: reason }))} />
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {skipped.length > 0 && (
+              <Reveal>
+                <div className={UNDER_ITEM}>
+                  <FileList label={`${countFiles(skipped.length)} left out`} files={skipped.map(({ path, reason }) => ({ path, note: reason }))} />
+                </div>
+              </Reveal>
+            )}
+          </AnimatePresence>
         </Item>
       </div>
     </Section>
@@ -419,14 +453,14 @@ function KeptFolders({ provider, root, synced }: { provider: SyncProvider; root:
 
   const others = folders?.filter((folder) => folder.id !== own);
   return (
-    <>
+    <AnimatePresence initial={false}>
       {root && !synced && (
-        <Section heading="Current folder" description={["Syncs every file except hidden ones.", LIMITS[id]].filter(Boolean).join(" ")}>
+        <Reveal key="current"><div className="pt-8"><Section heading="Current folder" description={["Syncs every file except hidden ones.", LIMITS[id]].filter(Boolean).join(" ")}>
           <div className="assistant-agent-list"><EnableRow key={root} provider={provider} root={root} folders={folders} /></div>
-        </Section>
+        </Section></div></Reveal>
       )}
       {(!!others?.length || error || (others && !root)) && (
-        <Section heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
+        <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
           {error ? (
             <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
               <ActionButton busy={busy} onClick={() => void load(() => true)}>Try again</ActionButton>
@@ -436,9 +470,9 @@ function KeptFolders({ provider, root, synced }: { provider: SyncProvider; root:
           ) : (
             <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
           )}
-        </Section>
+        </Section></div></Reveal>
       )}
-    </>
+    </AnimatePresence>
   );
 }
 

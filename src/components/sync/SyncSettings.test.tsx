@@ -265,7 +265,7 @@ describe("the open folder", () => {
     expect(panel().querySelector('[role="alert"]')?.textContent).toBe("Couldn't reach the service (timeout)");
     invoke.mockImplementation(answer);
     await click("Try again");
-    expect(panel().querySelector('[role="alert"]')).toBeNull();
+    expect(panel().querySelector('[role="alert"]:not([inert] *)')).toBeNull();
     expect(button("Sync this folder")?.disabled).toBe(false);
   });
 

@@ -26,12 +26,15 @@ export function useSyncFolder(): SyncFolder | null {
   const over = folder === null || folder.state === "paused";
   const [held, setHeld] = useState(false);
   const since = useRef(0);
+  // How far the pass got, to stay in sight with it.
+  const reached = useRef<SyncFolder["progress"]>(null);
   // As it was before this pass, if that was synced with the same service.
   const calm = useRef<{ root: string; folder: SyncFolder } | null>(null);
   const before = syncing && !held && calm.current?.root === root && calm.current.folder.provider === folder.provider ? calm.current.folder : null;
   const unseen = before !== null;
   useEffect(() => {
-    if (!syncing) calm.current = root && folder?.state === "synced" ? { root, folder } : null;
+    if (syncing) reached.current = folder.progress;
+    else calm.current = root && folder?.state === "synced" ? { root, folder } : null;
   }, [root, folder, syncing]);
   useEffect(() => {
     if (syncing) {
@@ -48,5 +51,7 @@ export function useSyncFolder(): SyncFolder | null {
     return () => clearTimeout(timer);
   }, [syncing, over, unseen]);
   if (before) return before;
-  return folder && held && !syncing && !over ? { ...folder, state: "syncing", progress: null } : folder;
+  if (!folder || !held || syncing || over) return folder;
+  const at = reached.current;
+  return { ...folder, state: "syncing", progress: at && folder.state === "synced" ? { ...at, done: at.total, bytes: at.total_bytes } : at };
 }

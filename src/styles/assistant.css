@@ -121,7 +121,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-agent-row[data-installed="false"] .assistant-agent-name { color: hsl(var(--muted-foreground)); }
 .assistant-agent-detail { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
 /* A pill beside the name; only the one in use or connected, and one that needs something, have a color. */
-.assistant-agent-state { flex: none; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; background: hsl(var(--foreground) / 0.07); color: hsl(var(--muted-foreground)); transition: background-color 180ms ease, color 180ms ease; }
+.assistant-agent-state { flex: none; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; background: hsl(var(--foreground) / 0.07); color: hsl(var(--muted-foreground)); transition: background-color 200ms ease, color 200ms ease; }
 .assistant-agent-state[data-tone="ready"] { background: hsl(142 55% 45% / 0.16); color: hsl(142 70% 25%); }
 .assistant-agent-state[data-tone="attention"] { background: hsl(38 90% 50% / 0.18); color: var(--notice); }
 .assistant-agent-state[data-tone="busy"] { background: hsl(38 90% 50% / 0.22); color: var(--notice); }
