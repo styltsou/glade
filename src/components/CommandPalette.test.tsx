@@ -205,10 +205,10 @@ describe("CommandPalette current note actions", () => {
   it("says that opening a folder means another one only while one is open", async () => {
     setupSplitNotes();
     await openActions();
-    const label = () => document.querySelector('[cmdk-item][data-value="Open folder…"]')?.textContent;
-    expect(label()).toContain("Open another folder…");
+    const label = () => document.querySelector('[cmdk-item][data-value="Open folder"]')?.textContent;
+    expect(label()).toContain("Open another folder");
     await act(async () => useStore.setState({ target: null, activeNote: null, homeOpen: true }));
-    expect(label()).toContain("Open folder…");
+    expect(label()).toContain("Open folder");
   });
 
   it("follows the focused pane, even before its note is the active one", async () => {

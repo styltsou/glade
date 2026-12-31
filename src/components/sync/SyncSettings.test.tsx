@@ -333,7 +333,7 @@ describe("two services", () => {
     expect([...panel().querySelectorAll("h3, h2")].filter((h) => h.textContent === "This folder")).toHaveLength(1);
     expect(panel().textContent).toContain("Google Drive / Glade / Notes");
     expect(panel().textContent).toContain("Dropbox / Apps / Glade / Notes");
-    expect(button("Download Recipes…")).toBeDefined();
+    expect(button("Download Recipes")).toBeDefined();
     await click("Sync this folder with Dropbox");
     expect(calls("sync_preview")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
     expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
@@ -369,11 +369,11 @@ describe("folders from another computer", () => {
     useStore.setState({ openPath });
 
     openDialog.mockResolvedValueOnce(null);
-    await click("Download Recipes…");
+    await click("Download Recipes");
     expect(calls("sync_download")).toHaveLength(0);
 
     openDialog.mockResolvedValueOnce("/home/me/Docs");
-    await click("Download Recipes…");
+    await click("Download Recipes");
     expect(openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ directory: true }));
     expect(calls("sync_download")).toEqual([{ provider: "google_drive", remoteId: "r1", name: "Recipes", parent: "/home/me/Docs" }]);
     expect(openPath).toHaveBeenCalledWith("/home/me/Docs/Recipes");
@@ -384,7 +384,7 @@ describe("folders from another computer", () => {
     setUp({ account }, {});
     remotes = [{ id: "r0", name: "Notes" }, { id: "r1", name: "Recipes" }];
     await show();
-    expect(button("Download Notes…")).toBeUndefined();
-    expect(button("Download Recipes…")).toBeDefined();
+    expect(button("Download Notes")).toBeUndefined();
+    expect(button("Download Recipes")).toBeDefined();
   });
 });

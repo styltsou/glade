@@ -163,7 +163,7 @@ export function MermaidFullView({ draft, onDraftChange, svg, error, copied, onCo
                 theme="none"
                 extensions={mermaidEditorExtensions}
                 onChange={onDraftChange}
-                placeholder="Type Mermaid syntax…"
+                placeholder="Type Mermaid syntax"
                 basicSetup={{
                   lineNumbers: true,
                   foldGutter: false, // ours, in mermaidEditorExtensions

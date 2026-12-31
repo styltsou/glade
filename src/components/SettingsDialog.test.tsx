@@ -38,6 +38,16 @@ it("opens on Appearance, and on AI when asked for the agents", async () => {
   expect(document.body.textContent).toContain("Agents here");
 });
 
+it("draws its sections' icons in the chosen style", async () => {
+  await act(async () => useStore.setState({ iconStyle: "rich" }));
+  await act(async () => openSettings());
+  const drawn = () => [...document.querySelectorAll('[role="tab"] svg')].map((icon) => icon.classList.contains("kind-icon"));
+  expect(new Set(drawn())).toEqual(new Set([true]));
+  await act(async () => useStore.setState({ iconStyle: "minimal" }));
+  expect(new Set(drawn())).toEqual(new Set([false]));
+  await act(async () => useStore.setState({ iconStyle: "rich" }));
+});
+
 it("hides PDFs from the Notes section, and remembers it", async () => {
   await act(async () => openSettings());
   const notes = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === "Notes")!;

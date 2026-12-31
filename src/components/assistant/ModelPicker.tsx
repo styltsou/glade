@@ -95,7 +95,7 @@ export function ModelPicker({ agents, agent, options, disabled, running = false,
           <SelectContent position="popper" side="top" align="end" sideOffset={4} collisionPadding={8} className="bg-background" data-assistant>{efforts.map((value) => <SelectItem key={value.value} value={value.value}>{value.name}</SelectItem>)}</SelectContent>
         </Select>
       </div>}
-      <button type="button" className={`${row} mt-1 text-muted-foreground`} onClick={() => { setOpen(false); openAISettings(); }}><Settings2 className="size-4" />Configure agents…</button>
+      <button type="button" className={`${row} mt-1 text-muted-foreground`} onClick={() => { setOpen(false); openAISettings(); }}><Settings2 className="size-4" />Configure agents</button>
     </PopoverContent>
   </Popover>;
 }

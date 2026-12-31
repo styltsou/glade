@@ -13,6 +13,7 @@ import { AssistantSettings } from "@/components/assistant/AssistantSettings";
 import { SyncSettings } from "@/components/sync/SyncSettings";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
+import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
 
@@ -26,11 +27,11 @@ const openSection = (id: SectionId) => {
 export const openAISettings = () => openSection("ai");
 export const openSyncSettings = () => openSection("sync");
 
-const SECTIONS: { id: SectionId; label: string; icon: typeof Sun }[] = [
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "notes", label: "Notes", icon: FileText },
-  { id: "sync", label: "Sync", icon: Cloud },
-  { id: "ai", label: "AI", icon: Sparkles },
+const SECTIONS: { id: SectionId; label: string; icon: typeof Sun; rich: Action }[] = [
+  { id: "appearance", label: "Appearance", icon: Palette, rich: "change-theme" },
+  { id: "notes", label: "Notes", icon: FileText, rich: "open-file" },
+  { id: "sync", label: "Sync", icon: Cloud, rich: "sync-settings" },
+  { id: "ai", label: "AI", icon: Sparkles, rich: "toggle-assistant" },
 ];
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
@@ -113,13 +114,13 @@ export function SettingsDialog() {
         </header>
         <Tabs.Root orientation="vertical" value={section} onValueChange={(next) => setSection(next as SectionId)} className="flex min-h-0 flex-1">
             <Tabs.List aria-label="Settings sections" className="flex w-48 shrink-0 flex-col gap-0.5 border-r border-border/60 bg-sidebar p-2.5 text-sidebar-foreground">
-              {sections.map(({ id, label, icon: Icon }) => (
+              {sections.map(({ id, label, icon, rich }) => (
                 <Tabs.Trigger
                   key={id}
                   value={id}
                   className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=active]:bg-foreground/[0.08] data-[state=active]:font-medium data-[state=active]:text-foreground"
                 >
-                  <Icon aria-hidden className="size-4 shrink-0" />
+                  <ActionIcon action={rich} line={icon} className="size-4 shrink-0" />
                   {label}
                 </Tabs.Trigger>
               ))}

@@ -478,7 +478,7 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
             >
               {list.notes
                 ? <CardText text={list.notes} notePath={notePath} className="card-notes" onToggle={(line) => onToggle(line + parts.offset)} />
-                : <p className={cn(NOTES, "text-muted-foreground")}>Add a description…</p>}
+                : <p className={cn(NOTES, "text-muted-foreground")}>Add a description</p>}
               <PictureTools
                 box={preview}
                 look={(picture) => {
@@ -566,7 +566,7 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
               {addingItem ? (
                 <div ref={newItem} className={cn(ITEM, "-mr-2")}>
                   <span className={ITEM_BOX}><Checkbox className={CHECKBOX} disabled aria-hidden tabIndex={-1} /></span>
-                  <div className={ITEM_FIELD}>{itemInput("New item", "Add an item…")}</div>
+                  <div className={ITEM_FIELD}>{itemInput("New item", "Add an item")}</div>
                 </div>
               ) : (
                 <button
@@ -575,7 +575,7 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
                   className={cn(ADD_ITEM, CARD_TEXT, "w-[calc(100%+1rem)] text-left text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring")}
                 >
                   <Plus className="my-[3px] size-[18px]" />
-                  Add an item…
+                  Add an item
                 </button>
               )}
             </section>

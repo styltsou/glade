@@ -122,7 +122,7 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
           const error = errors[agent.id] ?? installs.errors[agent.id];
           const selectable = ready && !!onSelect && !installing;
           const line = installing ? describeProgress(progress)
-            : step?.step === "browser" ? "Finish signing in in your browser…"
+            : step?.step === "browser" ? "Finish signing in in your browser"
             : step?.step === "terminal" ? "Finish signing in in the terminal window, then come back."
             : detail;
           const choose = () => { if (selectable && !isSelected) onSelect!(agent.id); };

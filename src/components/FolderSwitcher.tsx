@@ -27,7 +27,7 @@ export function FolderSwitcher() {
             value={list.query}
             onChange={(e) => list.setQuery(e.target.value)}
             maxLength={200}
-            placeholder="Open folder or file…"
+            placeholder="Open folder or file"
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
           />
           <Kbd>Esc</Kbd>

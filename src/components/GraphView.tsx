@@ -133,7 +133,7 @@ export function GraphView({ root }: { root: string }) {
         >
           <Search aria-hidden className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground" />
           <CommandPrimitive.Input
-            placeholder="Find a note or PDF…"
+            placeholder="Find a note or PDF"
             value={query}
             onValueChange={(value) => { setQuery(value); setPicked(""); setSearchOpen(true); }}
             className="h-7 min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-muted-foreground"

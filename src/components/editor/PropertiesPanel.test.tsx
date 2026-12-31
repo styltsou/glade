@@ -187,7 +187,7 @@ it.each([false, true])("creates a list property from Add property with a first i
     act(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Add property"))!.click());
     await type(host.querySelector<HTMLInputElement>('input[placeholder="Name"]')!, "references");
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Use a list property"]')!.click());
-    const input = host.querySelector<HTMLInputElement>('input[placeholder="Add an item… (Enter to save)"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="Add an item (Enter to save)"]')!;
     expect(document.activeElement).toBe(input);
     if (withFirstItem) {
       await type(input, "Alpha");

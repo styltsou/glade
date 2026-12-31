@@ -47,7 +47,7 @@ export function CreateFolderDialog({
               onChange={(e) => setName(e.target.value)}
               autoFocus
               className="w-full"
-              placeholder="Folder name..."
+              placeholder="Folder name"
             />
           </div>
           <div className="flex justify-end gap-2">

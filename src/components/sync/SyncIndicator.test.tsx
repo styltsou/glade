@@ -125,7 +125,7 @@ it("offers what each state needs, in Settings", async () => {
   await open();
   expect(menu()!.textContent).toContain("This sync would delete 12 files in Google Drive.");
   expect(item("Sync now")).toBeUndefined();
-  await act(async () => item("Review…")!.click());
+  await act(async () => item("Review")!.click());
   expect(useStore.getState().settingsOpen).toBe(true);
   expect(onOpenChange).toHaveBeenLastCalledWith(false);
 

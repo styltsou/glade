@@ -111,6 +111,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 }
 
 /* Settings → AI: the agents this machine has, one quiet row each. */
+/* Agents in Settings → AI, and the accounts in Settings → Sync. */
 .assistant-agent-list { border: 1px solid hsl(var(--border) / 0.7); border-radius: var(--radius-lg); }
 .assistant-agent-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; }
 .assistant-agent-row + .assistant-agent-row { border-top: 1px solid hsl(var(--border) / 0.6); }

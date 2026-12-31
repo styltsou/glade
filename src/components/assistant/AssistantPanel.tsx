@@ -97,7 +97,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     enableInputRules: false,
     enablePasteRules: false,
     editorProps: {
-      attributes: { class: "assistant-composer-input", role: "textbox", "aria-label": "Message assistant", "aria-multiline": "true", "aria-autocomplete": "list", "data-placeholder": "Ask, write, or explore…" },
+      attributes: { class: "assistant-composer-input", role: "textbox", "aria-label": "Message assistant", "aria-multiline": "true", "aria-autocomplete": "list", "data-placeholder": "Ask, write, or explore" },
       handleKeyDown: (_view, event) => keyHandler.current(event),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData("text/plain");

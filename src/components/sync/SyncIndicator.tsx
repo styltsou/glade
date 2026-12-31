@@ -111,7 +111,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
         {state === "signed_out" ? (
           <DropdownMenuItem onSelect={() => { toSettings(); void useStore.getState().connectSync(folder.provider); }}><LogIn /> Connect again</DropdownMenuItem>
         ) : state === "needs_review" ? (
-          <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Review…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Review</DropdownMenuItem>
         ) : (
           <>
             <DropdownMenuItem disabled={paused || state === "syncing"} onSelect={stay(useStore.getState().syncNow)}>

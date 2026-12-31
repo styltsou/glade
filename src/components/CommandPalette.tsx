@@ -156,8 +156,8 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "toggle-home", label: "Go to Home", icon: HomeIcon },
       { id: "reopen-closed-tab", label: "Reopen closed tab", icon: HistoryIcon, searchOnly: true },
       { id: "open-recent", label: "Show recent folders and files", icon: HistoryIcon },
-      { id: "open-folder", label: "Open folder…", icon: FolderOpenIcon },
-      { id: "open-file", label: "Open a file…", icon: FileTextIcon },
+      { id: "open-folder", label: "Open folder", icon: FolderOpenIcon },
+      { id: "open-file", label: "Open a file", icon: FileTextIcon },
       { id: "sync-now", label: "Sync now", icon: RefreshCwIcon },
       { id: "sync-pause", label: "Pause syncing", icon: PauseIcon, searchOnly: true },
     ],
@@ -268,7 +268,7 @@ function liveLabel(def: CommandDef): string {
   switch (def.id) {
     case "open-folder":
       // It takes the place of the one this window shows.
-      return inFolder ? "Open another folder…" : def.label;
+      return inFolder ? "Open another folder" : def.label;
     case "toggle-sidebar":
       return s.sidebarCollapsed ? "Show sidebar" : "Hide sidebar";
     case "toggle-toc":
@@ -456,8 +456,7 @@ const shortcutOf = (id: CommandId) => (id === "change-mode" ? "open-mode-picker"
 export function menuCommand(id: CommandId) {
   const def = COMMAND_GROUPS.flatMap((g) => g.items).find((i) => i.id === id);
   return {
-    // Menus do without the "…".
-    label: def ? liveLabel(def).replace(/…$/, "") : "",
+    label: def ? liveLabel(def) : "",
     enabled: isAvailable(id),
     /** False for what this build doesn't have at all. */
     offered: id !== "toggle-assistant" || AI_ENABLED,
@@ -919,7 +918,7 @@ export function CommandPalette() {
                   if (first) previewTheme(first);
                 }
               }}
-              placeholder={mode === "search" ? "Search files, or filter with tag: and type:" : mode === "themes" ? "Pick a theme…" : mode === "modes" ? "Light, dark or system…" : "Search actions…"}
+              placeholder={mode === "search" ? "Search files, or filter with tag: and type:" : mode === "themes" ? "Pick a theme" : mode === "modes" ? "Light, dark or system" : "Search actions"}
               className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
               onKeyDown={(event) => {
                 if (mode !== "search" || event.key !== "Enter") return;

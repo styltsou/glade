@@ -240,7 +240,7 @@ export function InlineAssistant({ editor, scope, path, snapshot, applySource }: 
             {(draft.base.selected ? ["Rewrite", "Shorten", "Expand"] : ["Continue writing", "Draft an outline"]).map((label) => <button type="button" className="assistant-chip" key={label} onClick={() => void generate(label)}>{label}</button>)}
           </div>}
           <div className="flex items-end gap-2">
-            <textarea ref={inputRef} aria-label="AI writing instruction" rows={2} maxLength={8000} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={draft.output ? "Refine this draft…" : "What would you like to write?"} className="min-w-0 flex-1 resize-none bg-transparent text-sm outline-none" onKeyDown={(e) => {
+            <textarea ref={inputRef} aria-label="AI writing instruction" rows={2} maxLength={8000} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder={draft.output ? "Refine this draft" : "What would you like to write?"} className="min-w-0 flex-1 resize-none bg-transparent text-sm outline-none" onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void generate(); }
             }} />
             <Button type="submit" size="icon-sm" disabled={!instruction.trim()} aria-label="Send writing instruction"><ArrowUp className="size-4" /></Button>

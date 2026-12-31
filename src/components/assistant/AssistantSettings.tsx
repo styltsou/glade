@@ -129,7 +129,7 @@ export function AssistantSettings() {
 
     <Section heading="Chat history">
       <Row label="Saved chats" hint={cleared ? "All chats were deleted." : "Kept on this device, per folder. Open them from the history button in the assistant."}>
-        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => void clearChats()}>Clear all…</Button>
+        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => void clearChats()}>Clear all</Button>
       </Row>
     </Section>
 

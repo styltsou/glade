@@ -69,7 +69,7 @@ const EASE_PANEL = [0.25, 0.46, 0.45, 0.94] as const;
  * Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right.
  * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
  */
-function Panel({ children, ...props }: { children: React.ReactNode; role?: string; "aria-label"?: string }) {
+function Panel({ children, className, ...props }: { children: React.ReactNode; className?: string; role?: string; "aria-label"?: string }) {
   const present = useIsPresent();
   const reduceMotion = useReducedMotion();
   const away = reduceMotion ? { opacity: 0 } : { height: 0, marginTop: 0, marginBottom: 0, opacity: 0 };
@@ -84,7 +84,7 @@ function Panel({ children, ...props }: { children: React.ReactNode; role?: strin
       // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
       onUpdate={() => {}}
       // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
-      className="ml-8 overflow-clip rounded-lg bg-foreground/[0.04]"
+      className={cn("ml-8 overflow-clip rounded-lg bg-foreground/[0.04]", className)}
     >
       <div className="p-4">{children}</div>
     </motion.div>
@@ -97,8 +97,8 @@ const RowActions = ({ away, children }: { away: boolean; children: React.ReactNo
   <div className={cn("flex gap-2 duration-100", away ? "invisible opacity-0 transition-[opacity,visibility]" : "transition-opacity")}>{children}</div>;
 
 /** Under a row, in line with its text. */
-const ErrorLine = ({ children }: { children: string }) =>
-  children ? <p role="alert" className="pb-2 pl-8 text-[12px] leading-[1.5] break-words text-destructive">{children}</p> : null;
+const ErrorLine = ({ children, className }: { children: string; className?: string }) =>
+  children ? <p role="alert" className={cn("pb-2 pl-8 text-[12px] leading-[1.5] break-words text-destructive", className)}>{children}</p> : null;
 
 /** Keeps its width while it works: the spinner stands where the label was. */
 function ActionButton({ busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { busy?: boolean }) {
@@ -142,7 +142,9 @@ export function SyncSettings() {
   return (
     <div aria-label="Sync settings" className="flex flex-col gap-8">
       <Section heading="Accounts" description="Keep a folder the same on all your computers, through your own cloud storage.">
-        {providers.map((provider) => <AccountRow key={provider.id} provider={provider} />)}
+        <div className="assistant-agent-list">
+          {providers.map((provider) => <AccountRow key={provider.id} provider={provider} />)}
+        </div>
       </Section>
       {root && synced && (
         <SyncedFolder key={root} name={baseName(root)} folder={synced} provider={providers.find((p) => p.id === synced.provider)} />
@@ -152,6 +154,7 @@ export function SyncSettings() {
   );
 }
 
+/** Looks like an agent in Settings → AI. */
 function AccountRow({ provider }: { provider: SyncProvider }) {
   const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
@@ -178,8 +181,13 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
     : account ? [account.name, account.email].filter(Boolean).join(" · ")
     : "Not connected.";
   return (
-    <div>
-      <Row icon={<ProviderIcon provider={id} className="size-5" />} label={name} hint={hint}>
+    <div className="assistant-agent-item">
+      <div className="assistant-agent-row">
+        <ProviderIcon provider={id} className="size-5" />
+        <div className="min-w-0 flex-1">
+          <div className="assistant-agent-name">{name}</div>
+          <div className="assistant-agent-detail">{hint}</div>
+        </div>
         {connecting ? (
           <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
         ) : !configured ? (
@@ -194,10 +202,10 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
             <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
           </RowActions>
         )}
-      </Row>
-      <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
+      </div>
+      <ErrorLine className="pr-3 pl-11">{connecting ? "" : error || signInError}</ErrorLine>
       <AnimatePresence initial={false}>
-        {editing && !connecting && <Panel key="keys"><KeysForm provider={provider} onDone={done} /></Panel>}
+        {editing && !connecting && <Panel key="keys" className="mr-3 ml-11"><KeysForm provider={provider} onDone={done} /></Panel>}
       </AnimatePresence>
     </div>
   );
@@ -474,7 +482,7 @@ function RemoteRow({ provider, folder }: { provider: SyncProviderId; folder: Syn
   return (
     <>
       <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={<span className="break-words">{folder.name}</span>}>
-        <ActionButton busy={busy} aria-label={`Download ${folder.name}…`} onClick={() => void download()}>Download…</ActionButton>
+        <ActionButton busy={busy} aria-label={`Download ${folder.name}`} onClick={() => void download()}>Download</ActionButton>
       </Row>
       <ErrorLine>{error}</ErrorLine>
     </>

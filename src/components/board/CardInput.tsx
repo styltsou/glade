@@ -27,7 +27,7 @@ function fit(field: HTMLTextAreaElement) {
   field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
 }
 
-export function CardInput({ label, notePath, value, onChange, onFinish, placeholder = "Write a card…", caretAt, field: outer, onImages, className }: {
+export function CardInput({ label, notePath, value, onChange, onFinish, placeholder = "Write a card", caretAt, field: outer, onImages, className }: {
   label: string;
   notePath: string;
   value: string;

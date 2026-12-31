@@ -48,9 +48,9 @@ it("offers to sync a folder that doesn't yet, also before any service is set up"
   const synced: SyncFolder = { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] };
   await render(<FolderMenu />, folder);
   await act(async () => useStore.setState({ sync: sync(true, synced) }));
-  expect(await items()).not.toContain("Sync this folder…");
+  expect(await items()).not.toContain("Sync this folder");
   await act(async () => useStore.setState({ sync: sync(false, null) }));
-  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.includes("Sync this folder…"))!;
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.includes("Sync this folder"))!;
   await act(async () => item.click());
   expect(useStore.getState().settingsOpen).toBe(true);
 });

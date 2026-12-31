@@ -254,7 +254,7 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
             notePath={notePath}
             ref={valueRef}
             value={value}
-            placeholder={kind === "list" ? (items.length ? "Add another… (Enter to save)" : "Add an item… (Enter to save)") : "Value"}
+            placeholder={kind === "list" ? (items.length ? "Add another (Enter to save)" : "Add an item (Enter to save)") : "Value"}
             aria-label={kind === "list" ? "Add a list item" : "Value"}
             readOnly={saving}
             onValueChange={setValue}
