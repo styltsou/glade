@@ -42,10 +42,10 @@ describe("confirmDialog", () => {
 
 	it("is red only for what deletes something", async () => {
 		await ask("Update links");
-		expect(button("Update").className).not.toContain("bg-destructive");
+		expect(button("Update").dataset.variant).toBe("default");
 		await act(async () => button("Leave as is").click());
 		await act(async () => void confirmDialog({ title: "Delete it?", message: "", confirmLabel: "Delete", destructive: true }));
-		expect(button("Delete").className).toContain("bg-destructive");
+		expect(button("Delete").dataset.variant).toBe("destructive");
 		await act(async () => button("Cancel").click());
 	});
 

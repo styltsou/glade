@@ -9,9 +9,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-[var(--control-shadow)] hover:bg-primary/90",
+        default: "button-solid text-primary-foreground",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-[var(--control-shadow)] hover:bg-destructive/90 focus-visible:ring-destructive/25",
+          "button-solid [--solid:var(--destructive)] [--solid-label:var(--destructive-foreground)] text-destructive-foreground focus-visible:ring-destructive/25",
         outline:
           "border border-input bg-control shadow-xs hover:bg-control-hover active:bg-control-active data-[state=open]:bg-control-active",
         // For a row's own button. The one that confirms it in a dialog is `destructive`.

@@ -1,5 +1,5 @@
 /* ── Filled controls ─────────────────────────────────────────────────────────
-   Buttons that act, ticked checkboxes and progress bars share one surface. Rich (Settings →
+   Ticked checkboxes and progress bars share one surface; solid buttons are below. Rich (Settings →
    Appearance → Style) lights it softly from above; Minimal leaves it flat. The
    light is laid over whatever color is beneath, so it works for every theme's
    accent and for the red of deleting.
@@ -8,18 +8,15 @@
 :root {
   --control-edge: inset 0 0 0 1px rgb(0 0 0 / 0.14);
   --control-shadow: var(--control-edge), inset 0 2px 0 -0.5px rgb(255 255 255 / 0.18), 0 1px 2px rgb(var(--shadow-rgb) / 0.2);
-  --control-pressed: var(--control-edge), inset 0 2px 3px rgb(0 0 0 / 0.22);
 }
 
 [data-look="minimal"] {
   --control-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), var(--elev-xs);
 }
-[data-look="minimal"] [data-slot="button"][data-variant="destructive"] { --control-shadow: 0 0 #0000; }
 
 /* The label keeps its contrast: behind it, a surface with a light label only gets darker, and one with
    a dark label only lighter. The opposite shade stays at the edge, above or below the letters. */
 :root:not([data-look="minimal"]) :is(
-  [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"]),
   [data-slot="checkbox"][data-state="checked"],
   .card-text input[type="checkbox"]:checked,
   .note-excerpt .task-box[data-checked]
@@ -30,8 +27,6 @@
     linear-gradient(rgb(0 0 0 / 0) 20%, oklch(from hsl(var(--control-label, var(--primary-foreground))) 0 0 0 / clamp(0, (l - 0.6) * 100, 0.1)));
   background-image: var(--control-light);
 }
-[data-slot="button"][data-variant="destructive"] { --control-label: var(--destructive-foreground); }
-
 /* A checkbox has a border of its own, which takes the place of the edge. */
 :root:not([data-look="minimal"]) :is(
   [data-slot="checkbox"][data-state="checked"],
@@ -42,10 +37,51 @@
   background-origin: border-box;
 }
 
-:root:not([data-look="minimal"]) [data-slot="button"]:is([data-variant="default"], [data-variant="destructive"]):not(:disabled):active {
-  --control-light: linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.04));
-  --control-shadow: var(--control-pressed);
+/* ── Solid buttons ───────────────────────────────────────────────────────────
+   The pattern of Mnemee's: opaque in every state, a little darker at the bottom, an edge of its own
+   color. Pointed at, the whole of it moves one shade; pressed, it gives a little.
+
+   The shades come from the theme's color. They move away from the label's, so it only gets easier to
+   read: darker under a light label, lighter under a dark one. Near black has no darker shade to show
+   and near white no lighter one, so those two move the other way or give up some of their dark end.
+   Minimal is flat, with the same states.
+   ──────────────────────────────────────────────────────────────────────────── */
+.button-solid {
+  --solid-color: hsl(var(--solid, var(--primary)));
+  --solid-text: hsl(var(--solid-label, var(--primary-foreground)));
+  --solid-shade: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0));
+  --solid-hover: linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0));
+  background-color: var(--solid-color);
+  background-image: var(--solid-hover), var(--solid-shade);
+  font-weight: 600;
+  transition: scale var(--dur-fast) var(--ease-ui);
 }
+:root:not([data-look="minimal"]) .button-solid {
+  --solid-end: 0.1;
+  --solid-shade:
+    linear-gradient(rgb(0 0 0 / 0), oklch(from var(--solid-text) 0 0 0 / clamp(0, (l - 0.6) * 100, 0.12))),
+    linear-gradient(oklch(from var(--solid-text) 1 0 0 / clamp(0, (0.6 - l) * 100, 0.14)), rgb(255 255 255 / 0)),
+    linear-gradient(oklch(from var(--solid-color) 1 0 0 / clamp(0, (0.35 - l) * 100, 0.09)), rgb(255 255 255 / 0)),
+    linear-gradient(rgb(0 0 0 / 0), oklch(from var(--solid-color) 0 0 0 / clamp(0, (l - 0.9) * 100, var(--solid-end))));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.06);
+}
+:root[data-mode="dark"]:not([data-look="minimal"]) .button-solid {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.16);
+}
+@media (hover: hover) {
+  .button-solid:not(:disabled):hover {
+    --solid-end: 0.05;
+    --solid-hover:
+      linear-gradient(oklch(from var(--solid-color) 1 0 0 / clamp(0, (0.35 - l) * 100, 0.12)) 0 0),
+      linear-gradient(oklch(from var(--solid-text) 0 0 0 / clamp(0, (l - 0.6) * 100, 0.09)) 0 0),
+      linear-gradient(oklch(from var(--solid-text) 1 0 0 / clamp(0, (0.6 - l) * 100, 0.16)) 0 0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button-solid:not(:disabled, :focus-visible):active { scale: 0.985; }
+}
+/* In place of the press all buttons share. */
+.button-solid:not(:disabled):active { transform: none; }
 
 /* Ticking a box draws its tick, from left to right; unticking fades it, a little faster. A change of
    mind midway carries on from what is there. */
