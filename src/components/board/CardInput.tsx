@@ -232,7 +232,7 @@ export function CardInput({ label, notePath, value, onChange, onFinish, placehol
           event.stopPropagation();
           if (!adding.current) onFinish(event.key === "Enter");
         }}
-        className={cn("w-full shrink-0 resize-none overflow-hidden rounded-lg border border-primary bg-background px-3 py-2 text-sm leading-5 shadow-sm outline-none placeholder:text-muted-foreground dark:bg-muted", className)}
+        className={cn("w-full shrink-0 resize-none overflow-hidden rounded-lg border border-primary bg-tile px-3 py-2 text-sm leading-5 shadow-sm outline-none placeholder:text-muted-foreground", className)}
       />
       {/* An `@` with no such note is just text, so it says nothing. */}
       {picker && position && notes && (picker.wiki || notes.length > 0) && createPortal(

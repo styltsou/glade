@@ -985,7 +985,7 @@ const CardBox = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div"> & {
         "data-drop:border-primary data-drop:ring-1 data-drop:ring-primary",
         selected && !isDragging && "border-primary ring-1 ring-primary hover:border-primary",
         // Where the carried card will land.
-        isDragging && "border-dashed border-input bg-foreground/[0.03] shadow-none *:invisible dark:bg-foreground/[0.03]",
+        isDragging && "border-dashed border-input bg-foreground/[0.03] shadow-none *:invisible",
       )}
     >
       {children}

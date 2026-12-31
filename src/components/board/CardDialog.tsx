@@ -119,7 +119,7 @@ const FIELD = "relative -mx-2 w-[calc(100%+1rem)] rounded-md border px-2 py-1 ou
 const SHOWN = "cursor-text border-transparent hover:bg-foreground/[0.04] focus-visible:border-primary";
 
 /** Keeps the fill it had under the pointer. */
-const WRITING = "block border-primary bg-foreground/[0.04] shadow-none dark:bg-foreground/[0.04]";
+const WRITING = "block border-primary bg-foreground/[0.04] shadow-none";
 
 const TITLE = "text-[22px] font-semibold leading-8";
 
@@ -332,7 +332,7 @@ function CardFields({ text, notePath, column, columns, onWrite, onSettle, onTogg
       onChange={typeItem}
       onFinish={finishItem}
       caretAt={item!.caret}
-      className={cn(CARD_TEXT, "min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none dark:bg-transparent")}
+      className={cn(CARD_TEXT, "min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none")}
     />
   );
 

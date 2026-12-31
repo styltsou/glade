@@ -55,7 +55,7 @@ export function NewCard({ notePath, value, images, onChange, onFinish }: {
     <div
       ref={box}
       // The cards keep 6px between them, which a first one has nothing to keep from.
-      className="shrink-0 rounded-lg border border-primary bg-background first:mt-1.5 dark:bg-muted"
+      className="shrink-0 rounded-lg border border-primary bg-tile first:mt-1.5"
       // A press beside the text is not one elsewhere.
       onMouseDown={(event) => {
         if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
@@ -80,7 +80,7 @@ export function NewCard({ notePath, value, images, onChange, onFinish }: {
         onChange={(next) => onChange(next, images)}
         onImages={(added) => onChange(value, [...images, ...added])}
         onFinish={onFinish}
-        className={cn(CARD_TEXT, "block rounded-none border-0 bg-transparent px-3 py-[5px] shadow-none dark:bg-transparent")}
+        className={cn(CARD_TEXT, "block rounded-none border-0 bg-transparent px-3 py-[5px] shadow-none")}
       />
     </div>
   );

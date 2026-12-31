@@ -1,6 +1,6 @@
 /** Shared by the board and by what follows the pointer while dragging, so they match. */
-export const COLUMN = "flex max-h-full w-72 shrink-0 flex-col rounded-xl bg-[color-mix(in_srgb,hsl(var(--muted))_70%,hsl(var(--background)))] dark:bg-card";
-export const CARD = "flex shrink-0 items-start gap-2 rounded-lg border border-border/80 bg-background px-3 py-2.5 dark:bg-muted";
+export const COLUMN = "flex max-h-full w-72 shrink-0 flex-col rounded-xl bg-column";
+export const CARD = "flex shrink-0 items-start gap-2 rounded-lg border border-border/80 bg-tile px-3 py-2.5";
 export const CARD_TEXT = "text-[15px] leading-6";
 export const COLUMN_HEAD = "flex h-11 shrink-0 items-center gap-2";
 export const COLUMN_NAME = "text-[15px] font-semibold";

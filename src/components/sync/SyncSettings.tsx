@@ -250,11 +250,11 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
         <button type="button" className="rounded-sm text-foreground underline underline-offset-2" onClick={() => void openUrl(KEYS_GUIDE).catch(() => {})}>How to get them</button>
       </p>
       <Label htmlFor={`${id}-key`} className="mt-3 mb-1 block text-[12px]">{fields.id}</Label>
-      <Input id={`${id}-key`} autoFocus autoComplete="off" spellCheck={false} className="h-8 bg-background md:text-[13px]" value={key} onChange={(event) => setKey(event.target.value)} />
+      <Input id={`${id}-key`} autoFocus autoComplete="off" spellCheck={false} className="h-8 bg-tile md:text-[13px]" value={key} onChange={(event) => setKey(event.target.value)} />
       {fields.secret && (
         <>
           <Label htmlFor={`${id}-secret`} className="mt-3 mb-1 block text-[12px]">{fields.secret}</Label>
-          <Input id={`${id}-secret`} type="password" autoComplete="off" className="h-8 bg-background md:text-[13px]" value={secret} onChange={(event) => setSecret(event.target.value)} />
+          <Input id={`${id}-secret`} type="password" autoComplete="off" className="h-8 bg-tile md:text-[13px]" value={secret} onChange={(event) => setSecret(event.target.value)} />
         </>
       )}
       {error && <p role="alert" className="mt-2 text-[12px] leading-[1.5] text-destructive">{error}</p>}

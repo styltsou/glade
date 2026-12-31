@@ -78,7 +78,7 @@ export function ThemePicker() {
         <button
           type="button"
           aria-label={`Theme: ${themes.find((t) => t.id === theme)?.label}. Change`}
-          className="flex h-8 w-56 items-center gap-2.5 rounded-md border border-input px-2.5 text-sm shadow-xs outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-accent dark:hover:bg-accent/50"
+          className="flex h-8 w-56 items-center gap-2.5 rounded-md border border-input bg-control px-2.5 text-sm shadow-xs outline-none hover:bg-control-hover focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-control-hover"
         >
           <ThemeStrip theme={theme} mode={mode} />
           <span className="min-w-0 flex-1 truncate text-left">{themes.find((t) => t.id === theme)?.label}</span>
