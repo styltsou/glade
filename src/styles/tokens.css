@@ -138,7 +138,7 @@
        pointer, and one more pressed or open: darker each time in light mode, lighter in dark
      - control-danger: the label of one that deletes or disconnects, kept legible on that fill
      - field: where text is typed
-     - tile: a card on a board, the page's own color in light mode and above it in dark
+     - tile: a card on a board, the page's own color
      - column: what those cards lie on */
   --control: hsl(var(--input) / 0.3);
   --control-hover: hsl(var(--input) / 0.55);
@@ -172,6 +172,5 @@
 [data-mode="dark"] {
   --popover: var(--gray-2);
   --field: hsl(var(--input) / 0.3);
-  --tile: hsl(var(--muted));
   --column: hsl(var(--card));
 }
