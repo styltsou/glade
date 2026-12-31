@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronRight, FolderPlus, LoaderCircle } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { confirmDialog } from "@/components/ConfirmDialog";
+import { ActionIcon } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { EASE_SOFT, Fade, Reveal, Swap } from "@/components/sync/Morph";
@@ -16,7 +17,7 @@ import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncPill } from "@/components/sync/SyncPill";
 import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
-import { baseName } from "@/lib/paths";
+import { baseName, shortenPath } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
@@ -447,15 +448,7 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
         )}
         {asks && (
           <Panel key="merge" role="group" aria-label="Merge the folders" className="mx-0">
-            <p className="text-[12px] leading-[1.5]">This folder and the one in {provider!.name} both have files. Merging them deletes nothing:</p>
-            <ul className="mt-1 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
-              {mergeLines(asks.preview, provider!.name).map((line) => <li key={line}>{line}</li>)}
-            </ul>
-            {asks.preview.differing.length > 0 && (
-              <div className="mt-1.5">
-                <FileList label={listLabel("Show the files that differ", asks.preview.differing.length, asks.preview.newer_here + asks.preview.newer_there)} files={asks.preview.differing.map((path) => ({ path }))} />
-              </div>
-            )}
+            <MergeText preview={asks.preview} service={provider!.name}>This folder and the one in {provider!.name} both have files. Merging them deletes nothing:</MergeText>
             <div className={PANEL_ACTIONS}>
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Don't sync</Button>
               <ActionButton variant="default" busy={busy} onClick={() => void attempt(() => enable(asks.remoteId))}>Merge and sync</ActionButton>
@@ -496,19 +489,27 @@ function useKeptFolders(provider: SyncProvider | undefined, own?: string): Kept 
 }
 
 /** The other folders the connected service keeps, to bring here. */
-function KeptFolders({ provider: { id, name }, root, own, kept: { folders, error, busy, reload } }: { provider: SyncProvider; root: string | null; own?: string; kept: Kept }) {
+function KeptFolders({ provider, root, own, kept: { folders, error, busy, reload } }: { provider: SyncProvider; root: string | null; own?: string; kept: Kept }) {
+  const [getting, setGetting] = useState<string | null>(null);
   // Nor the one that the open folder would sync with once turned on.
   const others = folders?.filter((folder) => (own ? folder.id !== own : !root || folder.name !== baseName(root)));
   return (
     <AnimatePresence initial={false}>
       {(!!others?.length || error || (others && !root)) && (
-        <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${name}`}>
+        <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${provider.name}`}>
           {error ? (
             <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
               <ActionButton busy={busy} onClick={reload}>Try again</ActionButton>
             </Row>
           ) : others!.length ? (
-            <div className="assistant-agent-list mt-2">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
+            <div className="assistant-agent-list mt-2">{others!.map((folder) => (
+              <RemoteRow
+                key={folder.id} provider={provider} folder={folder}
+                // One that already syncs isn't there to be filled.
+                fillable={own ? null : root}
+                getting={getting === folder.id} setGetting={(on) => setGetting(on ? folder.id : null)}
+              />
+            ))}</div>
           ) : (
             <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
           )}
@@ -518,23 +519,121 @@ function KeptFolders({ provider: { id, name }, root, own, kept: { folders, error
   );
 }
 
-function RemoteRow({ provider, folder }: { provider: SyncProviderId; folder: SyncRemoteFolder }) {
+/**
+ * A folder kept there, and where it goes on this computer: a new folder, one that is already here, or the open one
+ * (`fillable`). Picking is all it takes, unless the one picked has files of its own: then it says first what mixes.
+ */
+function RemoteRow({ provider, folder, fillable, getting, setGetting }: {
+  provider: SyncProvider; folder: SyncRemoteFolder; fillable: string | null; getting: boolean; setGetting: (on: boolean) => void;
+}) {
+  const home = useStore((s) => s.homeDir);
   const { busy, error, attempt } = useAttempt();
-  const download = () => attempt(async () => {
-    const parent = await open({ directory: true, multiple: false, title: `Choose where to put “${folder.name}”` });
-    if (typeof parent !== "string") return;
+  const [picked, setPicked] = useState<"new" | "here" | "open" | null>(null);
+  const [merge, setMerge] = useState<{ path: string; preview: SyncPreview } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const { downloadSync, fillSync, previewSync } = useStore.getState();
+
+  const show = (on: boolean) => {
+    setMerge(null);
+    setGetting(on);
+    if (!on) requestAnimationFrame(() => button.current?.focus({ preventScroll: true }));
+  };
+  const pick = (what: typeof picked, work: () => Promise<unknown>) => {
+    setPicked(what);
+    void attempt(work);
+  };
+  /** Shows it: it fills once it is open. */
+  const done = async (path: string) => {
+    setMerge(null);
+    setGetting(false);
     const store = useStore.getState();
-    const path = await store.downloadSync(provider, folder, parent);
+    // The open one shows how it goes right here, above.
+    if (store.target?.kind === "folder" && store.target.path === path) return;
     store.setSettingsOpen(false);
     await store.openPath(path);
-  });
+  };
+  const choose = async (title: string) => {
+    const path = await open({ directory: true, multiple: false, title });
+    return typeof path === "string" ? path : null;
+  };
+  const make = async () => {
+    const parent = await choose(`Choose where to put “${folder.name}”`);
+    if (parent) await done(await downloadSync(provider.id, folder, parent));
+  };
+  const fill = async (path: string | null) => {
+    if (!path) return;
+    const preview = await previewSync(provider.id, folder.id, path);
+    // Anything of its own there would go up as well.
+    if (preview.only_here + preview.newer_here + preview.newer_there > 0) return setMerge({ path, preview });
+    await done(await fillSync(provider.id, folder.id, path));
+  };
+
   return (
     <Item
       icon={FOLDER_ICON}
       name={folder.name}
-      actions={<ActionButton busy={busy} aria-label={`Download ${folder.name}`} onClick={() => void download()}>Download</ActionButton>}
+      actions={
+        <RowActions away={getting}>
+          <Button ref={button} variant="outline" size="sm" aria-label={`Download ${folder.name}`} aria-expanded={getting} onClick={() => show(true)}>Download</Button>
+        </RowActions>
+      }
     >
-      <ErrorLine>{error}</ErrorLine>
+      <AnimatePresence initial={false}>
+        {getting && !merge && (
+          <Panel key="where" role="group" aria-label={`Where to put ${folder.name}`}>
+            <p className="text-[12px] leading-[1.5]">Where should it go on this computer?</p>
+            <div className="-mx-2 mt-1.5">
+              {fillable && <Choice kind="open" hint={shortenPath(fillable, home)} busy={busy && picked === "open"} disabled={busy} onClick={() => pick("open", () => fill(fillable))}>The folder that's open</Choice>}
+              <Choice kind="new" hint={`Makes “${folder.name}” in a place you choose`} busy={busy && picked === "new"} disabled={busy} onClick={() => pick("new", make)}>A new folder</Choice>
+              <Choice kind="here" hint="Empty, or with files to merge" busy={busy && picked === "here"} disabled={busy} onClick={() => pick("here", async () => fill(await choose(`Choose the folder to sync with “${folder.name}”`)))}>A folder you already have</Choice>
+            </div>
+            <PanelError>{error}</PanelError>
+            <div className={cn(PANEL_ACTIONS, "mt-2")}><Button variant="ghost" size="sm" disabled={busy} onClick={() => show(false)}>Cancel</Button></div>
+          </Panel>
+        )}
+        {getting && merge && (
+          <Panel key="merge" role="group" aria-label="Merge the folders">
+            <MergeText preview={merge.preview} service={provider.name}><span className="font-medium break-all">{shortenPath(merge.path, home)}</span> already has files. Merging deletes nothing:</MergeText>
+            <PanelError>{error}</PanelError>
+            <div className={PANEL_ACTIONS}>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMerge(null)}>Back</Button>
+              <ActionButton variant="default" busy={busy} onClick={() => void attempt(async () => done(await fillSync(provider.id, folder.id, merge.path)))}>Merge and sync</ActionButton>
+            </div>
+          </Panel>
+        )}
+      </AnimatePresence>
     </Item>
+  );
+}
+
+const PanelError = ({ children }: { children: string }) =>
+  children ? <p role="alert" className="mt-2 text-[12px] leading-[1.5] break-words text-destructive">{children}</p> : null;
+
+/** What a merge does, under a line that says what is merged. */
+const MergeText = ({ preview, service, children }: { preview: SyncPreview; service: string; children: React.ReactNode }) => (
+  <>
+    <p className="text-[12px] leading-[1.5]">{children}</p>
+    <ul className="mt-1 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
+      {mergeLines(preview, service).map((line) => <li key={line}>{line}</li>)}
+    </ul>
+    {preview.differing.length > 0 && (
+      <div className="mt-1.5">
+        <FileList label={listLabel("Show the files that differ", preview.differing.length, preview.newer_here + preview.newer_there)} files={preview.differing.map((path) => ({ path }))} />
+      </div>
+    )}
+  </>
+);
+
+/** One of a few to pick from. Picking is all it takes. */
+function Choice({ kind, hint, busy, children, ...props }: React.ComponentProps<"button"> & { kind: "new" | "here" | "open"; hint: string; busy: boolean }) {
+  return (
+    <button type="button" {...props} aria-busy={busy || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
+      {kind === "new" ? <ActionIcon action="new-folder" line={FolderPlus} className="size-5 shrink-0" /> : <KindIcon kind="folder" open={kind === "open"} className="size-5 shrink-0 text-muted-foreground" />}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px]">{children}</span>
+        <span className="block truncate text-[12px] text-muted-foreground">{hint}</span>
+      </span>
+      {busy ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" /> : <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+    </button>
   );
 }

@@ -29,8 +29,8 @@ export interface SyncSlice {
   setSyncKeys: (provider: SyncProviderId, clientId: string, secret: string) => Promise<void>;
   removeSyncKeys: (provider: SyncProviderId) => Promise<void>;
   listSyncFolders: (provider: SyncProviderId) => Promise<SyncRemoteFolder[]>;
-  /** What `enableSync` with this folder would do first. */
-  previewSync: (provider: SyncProviderId, remoteId: string) => Promise<SyncPreview>;
+  /** What `enableSync` with this folder would do first, or `fillSync` of the one at `path`. */
+  previewSync: (provider: SyncProviderId, remoteId: string, path?: string) => Promise<SyncPreview>;
   /** Sync the open folder with one kept there, or with a new one of the same name. */
   enableSync: (provider: SyncProviderId, remoteId: string | null) => Promise<void>;
   /**
@@ -44,6 +44,8 @@ export interface SyncSlice {
   reviewSync: (apply: boolean) => Promise<void>;
   /** Make a local folder for one kept there. Returns its path; opening it fills it. */
   downloadSync: (provider: SyncProviderId, remote: SyncRemoteFolder, parent: string) => Promise<string>;
+  /** Sync a local folder that is already there with one kept there. Returns its path. */
+  fillSync: (provider: SyncProviderId, remoteId: string, path: string) => Promise<string>;
 }
 
 /** What the backend answers to a sign-in the user gave up on: not a failure. */
@@ -117,7 +119,7 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     setSyncKeys: (provider, clientId, secret) => run("sync_set_keys", { provider, clientId, secret }),
     removeSyncKeys: (provider) => run("sync_remove_keys", { provider }),
     listSyncFolders: async (provider) => (await invoke<SyncRemoteFolder[] | null>("sync_remote_folders", { provider })) ?? [],
-    previewSync: (provider, remoteId) => invoke<SyncPreview>("sync_preview", { provider, remoteId }),
+    previewSync: (provider, remoteId, path) => invoke<SyncPreview>("sync_preview", { provider, remoteId, path }),
     enableSync: async (provider, remoteId) => {
       await run("sync_enable", { provider, remoteId });
       set({ syncMove: null });
@@ -154,5 +156,11 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     reviewSync: (apply) => run("sync_review", { apply }),
     downloadSync: (provider, remote, parent) =>
       invoke<string>("sync_download", { provider, remoteId: remote.id, name: remote.name, parent }),
+    fillSync: async (provider, remoteId, path) => {
+      const filled = await invoke<string>("sync_fill", { provider, remoteId, path });
+      // It can be the one that is open.
+      await get().loadSync();
+      return filled;
+    },
   };
 };

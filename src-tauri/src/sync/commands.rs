@@ -156,11 +156,19 @@ pub async fn sync_remote_folders(app: AppHandle, provider: ProviderKind) -> Resu
     blocking(move || app.state::<SyncManager>().accounts()?.provider(provider)?.list_folders()).await
 }
 
-/// What `sync_enable` with this folder would do first. Changes nothing.
+/// What `sync_enable` with this folder would do first, or `sync_fill` of the one at `path`. Changes nothing.
 #[tauri::command]
-pub async fn sync_preview(window: Window, provider: ProviderKind, remote_id: String) -> Result<Preview, AppError> {
+pub async fn sync_preview(
+    window: Window,
+    provider: ProviderKind,
+    remote_id: String,
+    path: Option<String>,
+) -> Result<Preview, AppError> {
     blocking(move || {
-        let root = folder_of(&window)?;
+        let root = match path {
+            Some(path) => existing_folder(&path)?,
+            None => folder_of(&window)?,
+        };
         let app = window.app_handle();
         // Before reading it all: some folders are far too large, and refused anyway.
         check_root(&base_dir()?, app.path().home_dir().ok().as_deref(), &root)?;
@@ -274,6 +282,42 @@ pub async fn sync_download(
         Ok(root.to_string_lossy().into_owned())
     })
     .await
+}
+
+/// Sync a folder that is already here with one kept at the service: nothing in it is deleted. What that mixes is
+/// for `sync_preview` to say before.
+#[tauri::command]
+pub async fn sync_fill(app: AppHandle, provider: ProviderKind, remote_id: String, path: String) -> Result<String, AppError> {
+    blocking(move || {
+        let manager = app.state::<SyncManager>();
+        let _one = manager.set_up_one();
+        let base = base_dir()?;
+        let root = existing_folder(&path)?;
+        check_fill(&base, app.path().home_dir().ok().as_deref(), &root, provider, &remote_id)?;
+        let (account, service) = connected(&manager, provider)?;
+        let remote = find_folder(service.as_ref(), &remote_id)?;
+        {
+            let _saving = state::lock();
+            state::start(&base, &new_link(&root, provider, account, remote))?;
+        }
+        follow_windows(&app);
+        Ok(root.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+fn existing_folder(path: &str) -> SyncResult<PathBuf> {
+    let folder = fs::canonicalize(path).ok().filter(|folder| folder.is_dir());
+    folder.ok_or_else(|| SyncError::Local("That folder is no longer there".into()))
+}
+
+/// Whether the folder here can start to sync with the one there: neither may sync already.
+fn check_fill(base: &Path, home: Option<&Path>, root: &Path, provider: ProviderKind, remote_id: &str) -> SyncResult<()> {
+    if state::is_linked(base, root) {
+        return Err(SyncError::Local("This folder already syncs. Turn that off first, or choose another.".into()));
+    }
+    check_not_linked(base, provider, remote_id)?;
+    check_root(base, home, root)
 }
 
 fn connected(manager: &SyncManager, kind: ProviderKind) -> SyncResult<(Account, std::sync::Arc<dyn SyncProvider>)> {
@@ -411,6 +455,17 @@ mod tests {
         let error = check_not_linked(base.path(), ProviderKind::GoogleDrive, "f").unwrap_err();
         assert!(error.to_string().contains(&*notes.to_string_lossy()));
         assert!(check_not_linked(base.path(), ProviderKind::GoogleDrive, "g").is_ok());
+        // A folder that is here can be filled unless it syncs, the one there does, or it can't sync at all.
+        let empty = home.join("empty");
+        fs::create_dir(&empty).unwrap();
+        let fill = |root: &Path, id: &str| check_fill(base.path(), Some(&home), root, ProviderKind::GoogleDrive, id);
+        assert!(fill(&empty, "g").is_ok());
+        assert!(fill(&empty, "f").is_err());
+        assert!(fill(&notes, "g").is_err());
+        assert!(fill(&notes.join("sub"), "g").is_err());
+        assert!(fill(&home, "g").is_err());
+        assert_eq!(existing_folder(&empty.to_string_lossy()).unwrap(), empty);
+        assert!(existing_folder(&home.join("gone").to_string_lossy()).is_err());
         assert_eq!(state::peek(base.path(), &notes).unwrap().account_name, "Me");
     }
 }

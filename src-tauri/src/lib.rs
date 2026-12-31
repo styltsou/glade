@@ -249,6 +249,7 @@ pub fn run() {
             sync::commands::sync_pause,
             sync::commands::sync_review,
             sync::commands::sync_download,
+            sync::commands::sync_fill,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

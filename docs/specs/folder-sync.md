@@ -58,7 +58,9 @@ connected account, but it has to be signed in to again.
 ## Behaviour
 
 - **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then turn on "Sync this folder". On another
-  computer: Connect, then pick the folder from the list and where to put it.
+  computer: Connect, then pick the folder from the list ("Get a folder from …") and where it goes: a
+  new folder, one that is already on this computer, or the open one. An empty folder is just filled. If it has files of
+  its own, Glade first shows what a merge does.
 - **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
 - **One service at a time:** see [Switching services](#switching-services).
 - **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window

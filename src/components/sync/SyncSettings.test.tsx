@@ -405,25 +405,96 @@ describe("one service at a time", () => {
 });
 
 describe("folders from another computer", () => {
-  it("downloads one where asked, then opens it", async () => {
-    setUp({ account });
-    remotes = [{ id: "r1", name: "Recipes" }];
-    const openPath = vi.fn(async () => {});
+  const openPath = vi.fn(async () => {});
+  /** Two there, neither of this folder's name. */
+  async function list(path: string | null, folder: Partial<SyncFolder> | null = null) {
+    setUp({ account }, folder);
+    remotes = [{ id: "r1", name: "Recipes" }, { id: "r2", name: "Work" }];
     const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (command: string) => (command === "sync_download" ? "/home/me/Docs/Recipes" : answer(command)));
-    await show(null);
+    invoke.mockImplementation(async (command: string, args: { path: string }) =>
+      command === "sync_download" ? "/home/me/Docs/Recipes" : command === "sync_fill" ? args.path : answer(command));
+    await show(path);
+    openPath.mockClear();
     useStore.setState({ openPath });
+  }
+  const where = () => panel().querySelector('[aria-label^="Where to put"]:not([inert])');
+  const pick = (name: string) => act(async () => buttons(where()!).find((b) => b.textContent!.startsWith(name))!.click());
 
-    openDialog.mockResolvedValueOnce(null);
+  it("downloads one into a new folder where asked, then opens it", async () => {
+    await list(null);
     await click("Download Recipes");
+    // Nothing is open to be filled.
+    expect(where()!.textContent).not.toContain("The folder that's open");
+    openDialog.mockResolvedValueOnce(null);
+    await pick("A new folder");
     expect(calls("sync_download")).toHaveLength(0);
 
     openDialog.mockResolvedValueOnce("/home/me/Docs");
-    await click("Download Recipes");
+    await pick("A new folder");
     expect(openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ directory: true }));
     expect(calls("sync_download")).toEqual([{ provider: "google_drive", remoteId: "r1", name: "Recipes", parent: "/home/me/Docs" }]);
     expect(openPath).toHaveBeenCalledWith("/home/me/Docs/Recipes");
     expect(useStore.getState().settingsOpen).toBe(false);
+  });
+
+  it("fills an empty folder that is already here without another question", async () => {
+    await list(null);
+    preview.only_there = 4;
+    await click("Download Recipes");
+    openDialog.mockResolvedValueOnce("/home/me/Empty");
+    await pick("A folder you already have");
+    expect(calls("sync_preview")).toEqual([{ provider: "google_drive", remoteId: "r1", path: "/home/me/Empty" }]);
+    expect(calls("sync_fill")).toEqual([{ provider: "google_drive", remoteId: "r1", path: "/home/me/Empty" }]);
+    expect(openPath).toHaveBeenCalledWith("/home/me/Empty");
+  });
+
+  it("says first what mixes when the folder here has files of its own", async () => {
+    await list(null);
+    // Also when there is nothing to download: they would go up.
+    preview.only_here = 2;
+    await click("Download Recipes");
+    openDialog.mockResolvedValue("/home/me/Food");
+    await pick("A folder you already have");
+    expect(calls("sync_fill")).toHaveLength(0);
+    expect(panel().textContent).toContain("2 files only on this computer: copied to Google Drive.");
+    await click("Back");
+    await pick("A folder you already have");
+    await click("Merge and sync");
+    expect(calls("sync_fill")).toHaveLength(1);
+    expect(openPath).toHaveBeenCalledWith("/home/me/Food");
+  });
+
+  it("can fill the open folder, and stays to show how that goes", async () => {
+    await list("/home/me/Notes");
+    preview.only_there = 4;
+    await click("Download Work");
+    await pick("The folder that's open");
+    expect(calls("sync_fill")).toEqual([{ provider: "google_drive", remoteId: "r2", path: "/home/me/Notes" }]);
+    expect(openPath).not.toHaveBeenCalled();
+    expect(useStore.getState().settingsOpen).toBe(true);
+    expect(where()).toBeNull();
+  });
+
+  it("doesn't offer the open folder when it already syncs", async () => {
+    await list("/home/me/Notes", {});
+    await click("Download Work");
+    expect(where()!.textContent).not.toContain("The folder that's open");
+  });
+
+  it("shows why it didn't work, beside the choice", async () => {
+    await list(null);
+    const answer = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === "sync_fill") throw "This folder already syncs.";
+      return answer(command, args);
+    });
+    await click("Download Recipes");
+    openDialog.mockResolvedValueOnce("/home/me/Other");
+    await pick("A folder you already have");
+    expect(where()!.querySelector('[role="alert"]')?.textContent).toBe("This folder already syncs.");
+    // One at a time.
+    await click("Download Work");
+    expect(where()!.getAttribute("aria-label")).toBe("Where to put Work");
   });
 
   it("leaves out the one this folder syncs with", async () => {
