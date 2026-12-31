@@ -57,7 +57,7 @@ connected account, but it has to be signed in to again.
 
 ## Behaviour
 
-- **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then "Sync this folder". On another
+- **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then turn on "Sync this folder". On another
   computer: Connect, then pick the folder from the list and where to put it.
 - **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
 - **One service at a time:** see [Switching services](#switching-services).
@@ -68,11 +68,13 @@ connected account, but it has to be signed in to again.
   `node_modules`, `target`, symlinks, and empty folders.
 - **Status:** the service's icon with a dot (green: synced, pulsing amber: syncing, amber: waiting for the user,
   grey: offline or signed out, a grey ring: paused, red: failed) beside the folder's name at the foot of the sidebar.
-- **Pause:** from the sidebar's sync menu, Settings or the actions. It ends the pass at once, also in the middle
+- **Pause:** from the sidebar's sync menu or the actions; Settings offers to resume. It ends the pass at once, also in the middle
   of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
-  large upload goes on where it was. There is no separate "stop": a folder that isn't wanted any more stays paused.
+  large upload goes on where it was.
+- **Turn off:** the "Sync this folder" switch in Settings. It forgets the link, the baseline and unfinished uploads. The
+  files stay on both sides. Turned on again it is a first setup, by default with the same folder there.
 - **Set up again:** only where trying again is no help (`stuck`: the folder is gone from the service, belongs to another
-  account of it, or Glade's record is damaged). It forgets the link and the baseline.
+  account of it, or Glade's record is damaged). It turns the sync off and on again in one go.
 
 ### Conflicts: last write wins
 
@@ -94,7 +96,7 @@ A file deleted on one side and edited on the other is kept: the edit wins.
   is newer here, and files deleted here since come back.
 - **Closed or offline for long:** the baseline stays, so the next pass knows what each side did since.
   Files deleted elsewhere go to the trash here, unless they were edited here meanwhile.
-- **Set up again, or moved to another service:** that drops the baseline, so it is a first setup again. Files
+- **Turned off and on, set up again, or moved to another service:** that drops the baseline, so it is a first setup again. Files
   deleted on one side in the meantime come back. Signing out alone keeps the baseline.
 - "Later" is the file's modified time. An old copy of a folder made with new times (some copy tools,
   `git clone`) looks later than it is; the list of differing files is there to catch that. The created date

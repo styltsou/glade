@@ -166,7 +166,7 @@ About five minutes.
    person's own: **Advanced → Go to Glade**.
 4. **Done when:** Settings → Sync shows the person's name and email under the service.
 
-Then open a folder and press **Sync this folder**. **Done when** it says *Synced*, and the files are in
+Then open a folder and turn on **Sync this folder**. **Done when** it says *Synced*, and the files are in
 `My Drive/Glade/<folder>` or `Dropbox/Apps/<app name>/<folder>`.
 
 **Keep the keys** in the person's password manager. On another computer, enter the *same* ones, connect, and

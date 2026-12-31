@@ -75,7 +75,8 @@ export function Swap({ id, className, inner, children, ...props }: React.Compone
   return (
     <span ref={box} {...props} className={`relative ${className ?? ""}`}>
       <AnimatePresence initial={false} mode="popLayout">
-        <SwapItem key={id} className={inner}>{children}</SwapItem>
+        {/* From the top: on the baseline, one with an icon in it is set a little high. */}
+        <SwapItem key={id} className={`align-top ${inner ?? ""}`}>{children}</SwapItem>
       </AnimatePresence>
     </span>
   );

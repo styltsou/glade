@@ -38,7 +38,7 @@ export interface SyncSlice {
    * its name there, or a new one. Does nothing where it needn't move. `useSyncMove` calls it.
    */
   moveSync: () => Promise<void>;
-  /** Forget how the open folder syncs, to set it up another way. Files stay on both sides. */
+  /** Turn syncing off for the open folder. Files stay on both sides; turned on again, it is set up afresh. */
   disableSync: () => Promise<void>;
   /** Answer `needs_review`: delete the files, or keep them and bring back the other side's. */
   reviewSync: (apply: boolean) => Promise<void>;
@@ -127,7 +127,8 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
       if (target?.kind !== "folder" || moving.has(target.path)) return;
       const root = target.path;
       // The commands act on the folder that is open.
-      const wanted = () => get().target === target && get().sync?.folder?.state !== "paused";
+      // Not any more once its sync is turned off or paused.
+      const wanted = () => get().target === target && !!get().sync?.folder && get().sync!.folder!.state !== "paused";
       moving.add(root);
       set({ syncMove: null });
       try {
@@ -146,7 +147,10 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
         moving.delete(root);
       }
     },
-    disableSync: () => run("sync_disable"),
+    disableSync: async () => {
+      await run("sync_disable");
+      set({ syncMove: null });
+    },
     reviewSync: (apply) => run("sync_review", { apply }),
     downloadSync: (provider, remote, parent) =>
       invoke<string>("sync_download", { provider, remoteId: remote.id, name: remote.name, parent }),

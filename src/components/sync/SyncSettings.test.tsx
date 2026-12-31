@@ -39,6 +39,7 @@ async function show(path: string | null = "/home/me/Notes") {
 const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')!;
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
 const button = (name: string, scope?: ParentNode) => buttons(scope).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+const sync = () => button("Sync this folder", panel())!;
 const click = (name: string, scope?: ParentNode) => act(async () => button(name, scope)!.click());
 const calls = (command: string) => invoke.mock.calls.filter(([c]) => c === command).map(([, args]) => args);
 const field = (label: string) => [...document.querySelectorAll("label")].find((l) => l.textContent === label)!.control as HTMLInputElement;
@@ -222,7 +223,7 @@ describe("the open folder", () => {
     ]);
     await click("Show the files that differ");
     expect(lines().slice(3)).toEqual(["a.md", "b.md", "c.md"]);
-    await click("Cancel", panel());
+    await click("Don't sync", panel());
     expect(calls("sync_enable")).toEqual([]);
     await click("Sync this folder");
     await click("Merge and sync");
@@ -283,25 +284,36 @@ describe("the open folder", () => {
     expect(button("Set up again")).toBeUndefined();
   });
 
-  it("can be set up again when it can't go on as it was", async () => {
+  it("is set up again in one go when it can't go on as it was", async () => {
     setUp({ account }, { state: "error", stuck: true, message: "The synced folder is no longer in your cloud storage" });
     await show();
     expect(button("Try again")).toBeUndefined();
     await click("Set up again", panel());
-    expect(calls("sync_disable")).toHaveLength(0);
-    await confirm("Set up again");
     expect(calls("sync_disable")).toHaveLength(1);
+    expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: null }]);
   });
 
-  it("pauses and resumes the folder", async () => {
-    setUp({ account });
-    overview.folder = synced;
+  it("turns off with the switch, and on again with the same folder there", async () => {
+    setUp({ account }, { remote_id: "r7" });
+    remotes = [{ id: "r7", name: "Other name" }];
     await show();
-    await click("Pause syncing");
-    expect(calls("sync_pause")).toEqual([{ paused: true }]);
-    await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
-    await click("Resume syncing");
-    expect(calls("sync_pause")).toHaveLength(2);
+    expect(sync().getAttribute("aria-checked")).toBe("true");
+    expect(panel().textContent).not.toContain("/home/me/Notes");
+    const answer = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string) => (command === "sync_disable" ? void (overview = { ...overview, folder: null }) : answer(command)));
+    await click("Sync this folder");
+    expect(calls("sync_disable")).toHaveLength(1);
+    expect(sync().getAttribute("aria-checked")).toBe("false");
+    await click("Sync this folder");
+    expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: "r7" }]);
+  });
+
+  it("only offers to resume, as pausing is in the sidebar", async () => {
+    setUp({ account }, { state: "paused" });
+    await show();
+    expect(button("Pause syncing")).toBeUndefined();
+    await click("Resume");
+    expect(calls("sync_pause")).toEqual([{ paused: false }]);
   });
 
   it("asks about a large deletion, with neither answer picked beforehand", async () => {
@@ -319,14 +331,14 @@ describe("the open folder", () => {
     expect(calls("sync_review")).toEqual([{ apply: false }, { apply: true }]);
   });
 
-  it("can be paused, or connected again, after signing out", async () => {
+  it("can be turned off, or connected again, after signing out", async () => {
     setUp({}, { state: "signed_out", message: "The sign-in has expired." });
     await show();
     expect(panel().textContent).toContain("The sign-in has expired.");
     await click("Connect again");
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
-    await click("Pause syncing");
-    expect(calls("sync_pause")).toEqual([{ paused: true }]);
+    await click("Sync this folder");
+    expect(calls("sync_disable")).toHaveLength(1);
   });
 });
 
@@ -368,11 +380,9 @@ describe("one service at a time", () => {
     setUp({}, { state: "signed_out", message: "Connect Google Drive to go on syncing." });
     overview.providers.push({ ...dropbox, account: other });
     await show();
-    expect(panel().textContent).toContain("Synced folder");
     expect(panel().textContent).toContain("Syncing");
     expect(panel().textContent).not.toContain("Connect Google Drive");
-    expect(button("Sync this folder")).toBeUndefined();
-    expect(button("Pause syncing")).toBeDefined();
+    expect(sync().getAttribute("aria-checked")).toBe("true");
   });
 
   it("asks before the folder is mixed with a different one there", async () => {
@@ -386,6 +396,7 @@ describe("one service at a time", () => {
     // Syncing shows for a moment first.
     await act(async () => { await new Promise((done) => setTimeout(done, 650)); });
     expect(panel().querySelector('[aria-label="Merge the folders"]')?.textContent).toContain("3 files only in Dropbox");
+    expect(sync().getAttribute("aria-checked")).toBe("true");
     await click("Merge and sync");
     expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
     expect(useStore.getState().syncMove).toBeNull();
