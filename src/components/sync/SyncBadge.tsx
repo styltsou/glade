@@ -18,7 +18,7 @@ const lookOf = (state: SyncState): Look => (state === "signed_out" || state === 
  * How the sync stands, in a colour. All its looks lie on top of each other and only fade, so one goes over into
  * the next from wherever it is, also from the middle of a pulse.
  */
-export function SyncDot({ state, className }: { state: SyncState; className?: string }) {
+function SyncDot({ state, className }: { state: SyncState; className?: string }) {
   const shown = lookOf(state);
   return (
     <span aria-hidden data-sync-state={state} className={cn("relative size-[7px] shrink-0", className)}>

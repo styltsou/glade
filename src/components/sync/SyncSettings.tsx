@@ -17,10 +17,10 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateLabel, syncStateTone } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
-import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder, SyncState } from "@/types";
+import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
 
 /** What a service leaves out, where it is less than all of what is in the folder there. */
 const LIMITS: Partial<Record<SyncProviderId, string>> = {
@@ -310,8 +310,6 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   );
 }
 
-const TONES: Partial<Record<SyncState, "ready" | "attention" | "error">> = { synced: "ready", signed_out: "attention", needs_review: "attention", error: "error" };
-
 /** The open folder, once it syncs: a single item, with the actions its state calls for. */
 function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFolder; provider?: SyncProvider }) {
   const now = useMinuteClock();
@@ -341,7 +339,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
           icon={FOLDER_ICON}
           name={name}
           state={syncStateLabel(state)}
-          tone={TONES[state]}
+          tone={syncStateTone(state)}
           detail={<span className="tabular-nums">{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>}
           actions={
             <div className="flex shrink-0 items-center gap-1">

@@ -61,7 +61,7 @@ it("names the service and the state, without a native tooltip", async () => {
   await set({ state: "signed_out" });
   expect([label(), dot()]).toEqual(["Google Drive: signed out", "amber"]);
   await set({ state: "needs_review", deletions: { here: 20, there: 0, files_here: [], files_there: [] } });
-  expect([label(), dot()]).toEqual(["Google Drive: waiting for your answer", "amber"]);
+  expect([label(), dot()]).toEqual(["Google Drive: needs review", "amber"]);
   await set({ state: "error" });
   expect([label(), dot()]).toEqual(["Google Drive: couldn't sync", "destructive"]);
   await set({ state: "syncing", progress: { done: 12, total: 40, bytes: 0, total_bytes: 0 } });
@@ -116,10 +116,11 @@ it("opens to the details, and syncs by hand only after a failure", async () => {
   await set({ last_synced: "2026-12-29T11:58:00Z", skipped: [{ path: "a:b", reason: "x" }] });
   await open();
   expect(menu()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
-  expect(menu()!.textContent).toContain("2 minutes ago");
+  expect(menu()!.textContent).not.toContain("ago");
   expect(menu()!.textContent).toContain("1 file left out.");
   expect(item("Try again")).toBeUndefined();
-  await set({ state: "offline", message: "Couldn't reach the service (timeout)" });
+  await set({ state: "offline", last_synced: "2026-12-29T11:58:00Z", message: "Couldn't reach the service (timeout)" });
+  expect([...menu()!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Last synced 2 minutes ago", "Couldn't reach the service (timeout)"]);
   // Nothing went wrong: changes only wait.
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Sync now")!.click());
@@ -142,8 +143,7 @@ it("pauses and resumes, and shows it at once", async () => {
   await set({ state: "paused", last_synced: "2026-12-29T11:58:00Z" });
   expect(trigger()!.getAttribute("aria-label")).toBe("Google Drive: paused");
   expect(menu()!.querySelector('[role="status"]')!.textContent).toBe("Paused");
-  expect(menu()!.querySelector("[data-sync-state]")!.getAttribute("data-sync-state")).toBe("paused");
-  expect(menu()!.textContent).toContain("Changes wait until you resume.Last synced 2 minutes ago.");
+  expect(menu()!.textContent).toContain("Last synced 2 minutes agoChanges wait until you resume.");
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Resume syncing")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: false });
@@ -210,7 +210,7 @@ describe("after switching to another service", () => {
     there = () => [{ id: "id:1", name: "notes" }];
     await set({ state: "signed_out" });
     await act(async () => vi.advanceTimersByTime(1000));
-    expect([label(), enabled()]).toEqual(["Dropbox: waiting for your answer", []]);
+    expect([label(), enabled()]).toEqual(["Dropbox: needs review", []]);
     await open();
     expect(menu()!.textContent).toContain("Dropbox already has a folder of this name, with other files.");
     await act(async () => vi.advanceTimersByTime(300_000));

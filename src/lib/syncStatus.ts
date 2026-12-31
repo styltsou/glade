@@ -7,10 +7,13 @@ const LABELS: Record<SyncState, string> = {
   paused: "Paused",
   offline: "Offline",
   signed_out: "Signed out",
-  needs_review: "Waiting for your answer",
+  needs_review: "Needs review",
   error: "Couldn't sync",
 };
 export const syncStateLabel = (state: SyncState) => LABELS[state];
+/** The color of its pill (assistant.css). Without one it is gray. */
+export const syncStateTone = (state: SyncState) =>
+  state === "synced" ? "ready" : state === "error" ? "error" : state === "signed_out" || state === "needs_review" ? "attention" : undefined;
 
 /** The service connected in place of the folder's own, if so: it moves there (`useSyncMove`). */
 export const syncsElsewhere = (folder: SyncFolder, providers: SyncProvider[]): SyncProvider | undefined =>
@@ -69,7 +72,7 @@ export function syncSummary(folder: SyncFolder, provider: string, now: number): 
     paused: "paused",
     offline: last ? `offline, last synced ${last}` : "offline",
     signed_out: "signed out",
-    needs_review: "waiting for your answer",
+    needs_review: "needs review",
     error: "couldn't sync",
   };
   return `${provider}: ${state[folder.state]}`;

@@ -5,12 +5,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { openSyncSettings } from "@/components/SettingsDialog";
 import { ActionIcon } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
-import { SyncBadge, SyncDot } from "@/components/sync/SyncBadge";
+import { SyncBadge } from "@/components/sync/SyncBadge";
 import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewText, syncNote, syncByHand, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewText, syncNote, syncByHand, syncedPart, syncProgress, syncStateLabel, syncStateTone, syncSummary } from "@/lib/syncStatus";
+import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -41,12 +42,13 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   }, [open]);
 
   const { state } = folder;
-  const progress = syncProgress(folder);
   const last = lastSynced(folder, now);
-  const notes = state === "syncing" || state === "synced" ? []
-    : state === "needs_review" ? [folder.deletions ? reviewText(folder, name) : folder.message]
-    : [syncNote(folder), last && `Last synced ${last}.`];
-  if (folder.skipped.length) notes.push(`${countFiles(folder.skipped.length)} left out. Sync settings has the list.`);
+  const lines = [
+    // Synced says it all.
+    state === "synced" ? null : syncProgress(folder) ?? (last && `Last synced ${last}`),
+    folder.deletions ? reviewText(folder, name) : syncNote(folder),
+    folder.skipped.length ? `${countFiles(folder.skipped.length)} left out. Sync settings has the list.` : null,
+  ].filter((line) => line !== null);
   const toSettings = () => {
     leaving.current = true;
     openSyncSettings();
@@ -91,20 +93,14 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           leaving.current = false;
         }}
       >
-        <div className="relative px-2 pt-1.5 pb-3">
+        <div className={cn("relative px-2 pt-1.5", syncedPart(folder) === null ? "pb-2" : "pb-3.5")}>
           <div className="flex items-center gap-2 text-sm font-medium">
             <ProviderIcon provider={folder.provider} />
             <span className="truncate">{name}</span>
+            <span role="status" aria-live="polite" className="assistant-agent-state" data-tone={syncStateTone(state)}>{syncStateLabel(state)}</span>
           </div>
-          <div className="mt-1.5 flex items-center gap-2 text-[13px]">
-            {/* In line with the service's mark above it. */}
-            <span className="flex size-4 shrink-0 items-center justify-center"><SyncDot state={state} /></span>
-            <span role="status" aria-live="polite" className="shrink-0">{syncStateLabel(state)}</span>
-            {(state === "syncing" || state === "synced") && (
-              <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">{state === "syncing" ? progress : last}</span>
-            )}
-          </div>
-          {notes.filter(Boolean).map((note) => <p key={note} className="mt-1 pl-6 text-xs leading-[1.5] break-words text-muted-foreground">{note}</p>)}
+          {/* In line with the name. */}
+          {lines.map((line) => <p key={line} className="mt-1 pl-6 text-xs leading-[1.5] break-words text-muted-foreground tabular-nums">{line}</p>)}
           <SyncProgress folder={folder} side="top" className="inset-x-2 bottom-0" />
         </div>
         <DropdownMenuSeparator className="mt-0" />
