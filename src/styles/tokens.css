@@ -134,13 +134,15 @@
   --input: var(--gray-7);
   --ring: var(--gray-8);
   /* What each kind of thing is filled with. Light and dark differ here, never in a component.
-     - control: buttons and dropdowns, a step away from any surface they are on
+     - control: buttons and dropdowns, a step away from any surface they are on; one more under the
+       pointer, and one more pressed or open: darker each time in light mode, lighter in dark
      - control-danger: the label of one that deletes or disconnects, kept legible on that fill
      - field: where text is typed
      - tile: a card on a board, the page's own color in light mode and above it in dark
      - column: what those cards lie on */
   --control: hsl(var(--input) / 0.3);
-  --control-hover: hsl(var(--input) / 0.5);
+  --control-hover: hsl(var(--input) / 0.55);
+  --control-active: hsl(var(--input) / 0.8);
   --control-danger: color-mix(in oklab, hsl(var(--destructive)) 80%, hsl(var(--foreground)));
   --field: transparent;
   --tile: hsl(var(--background));
