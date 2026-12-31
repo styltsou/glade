@@ -155,7 +155,8 @@ it("pauses and resumes, and shows it at once", async () => {
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: true });
   await set({ state: "paused", last_synced: "2026-12-29T11:58:00Z" });
   expect(trigger()!.getAttribute("aria-label")).toBe("Google Drive: paused");
-  expect(menu()!.querySelector('[role="status"]')!.textContent).toBe("Paused");
+  // The state before it is still fading out.
+  expect(menu()!.querySelector('[role="status"]')!.lastElementChild!.textContent).toBe("Paused");
   expect([...menu()!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Last synced 2 minutes ago"]);
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Resume syncing")!.click());

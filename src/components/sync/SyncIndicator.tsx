@@ -6,12 +6,12 @@ import { openSyncSettings } from "@/components/SettingsDialog";
 import { ActionIcon } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncBadge } from "@/components/sync/SyncBadge";
+import { SyncPill } from "@/components/sync/SyncPill";
 import { SyncProgress } from "@/components/sync/SyncProgress";
-import { SyncStateLabel } from "@/components/sync/SyncStateLabel";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewReason, syncNote, syncByHand, syncProgress, syncStateTone, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewReason, syncNote, syncByHand, syncProgress, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -95,7 +95,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <div className="flex items-center gap-2 text-sm font-medium">
             <ProviderIcon provider={folder.provider} />
             <span className="truncate">{name}</span>
-            <span role="status" aria-live="polite" className="assistant-agent-state" data-tone={syncStateTone(state)}><SyncStateLabel state={state} /></span>
+            <SyncPill state={state} />
           </div>
           {/* In line with the name. */}
           <div className="pl-6 text-xs leading-[1.5] break-words text-muted-foreground *:mt-1">

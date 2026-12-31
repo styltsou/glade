@@ -13,12 +13,12 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
+import { SyncPill } from "@/components/sync/SyncPill";
 import { SyncProgress } from "@/components/sync/SyncProgress";
-import { SyncStateLabel } from "@/components/sync/SyncStateLabel";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress, syncStateTone } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncByHand, syncNote, syncProgress } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
@@ -129,15 +129,15 @@ function FileList({ label, files }: { label: string; files: { path: string; note
 }
 
 /** One account or folder, as the agents look in Settings → AI: a mark, a name with its state in a pill, a quiet line, its actions. */
-function Item({ icon, name, state, tone, detail, actions, children }: {
-  icon: React.ReactNode; name: string; state?: React.ReactNode; tone?: "ready" | "busy" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
+function Item({ icon, name, pill, detail, actions, children }: {
+  icon: React.ReactNode; name: string; pill?: React.ReactNode; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <div className="assistant-agent-item">
       <div className="assistant-agent-row">
         {icon}
         <div className="min-w-0 flex-1">
-          <div className="assistant-agent-name"><span className="truncate">{name}</span>{state && <span role="status" className="assistant-agent-state" data-tone={tone}>{state}</span>}</div>
+          <div className="assistant-agent-name"><span className="truncate">{name}</span>{pill}</div>
           {detail && <div className="assistant-agent-detail">{detail}</div>}
         </div>
         {actions}
@@ -228,8 +228,7 @@ function AccountRow({ provider, switches }: { provider: SyncProvider; switches: 
     <Item
       icon={<ServiceIcon provider={id} />}
       name={name}
-      state={account && configured && !connecting ? "Connected" : null}
-      tone="ready"
+      pill={account && configured && !connecting && <span role="status" className="assistant-agent-state" data-tone="ready">Connected</span>}
       detail={detail}
       actions={
         connecting ? (
@@ -339,8 +338,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         <Item
           icon={FOLDER_ICON}
           name={name}
-          state={<SyncStateLabel state={state} />}
-          tone={syncStateTone(state)}
+          pill={<SyncPill state={state} />}
           detail={<span className="tabular-nums">{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>}
           actions={
             <div className="flex shrink-0 items-center gap-1">
