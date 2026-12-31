@@ -29,6 +29,9 @@ pub struct Link {
     pub remote_name: String,
     #[serde(default)]
     pub last_synced: Option<DateTime<Utc>>,
+    /// By the user, until they resume it.
+    #[serde(default)]
+    pub paused: bool,
 }
 
 /// As in the file. `files` comes last, so the link can be read from one that was cut off.
@@ -221,6 +224,7 @@ mod tests {
             remote_id: "folder".into(),
             remote_name: "Notes \"files\":".into(),
             last_synced: Some(DateTime::from_timestamp_millis(1_700_000_000_123).unwrap()),
+            paused: false,
         }
     }
 
@@ -239,6 +243,16 @@ mod tests {
         remove(base.path(), root.path()).unwrap();
         assert!(!is_linked(base.path(), root.path()));
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_link_from_before_pausing_isnt_paused() {
+        let (base, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        save(base.path(), &Link { paused: true, ..link(root.path()) }, &files()).unwrap();
+        assert!(peek(base.path(), root.path()).unwrap().paused);
+        let file = link_file(base.path(), root.path());
+        fs::write(&file, fs::read_to_string(&file).unwrap().replace("\"paused\":true,", "")).unwrap();
+        assert_eq!(load(base.path(), root.path()).unwrap(), Some((link(root.path()), files())));
     }
 
     #[test]

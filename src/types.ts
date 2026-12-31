@@ -142,7 +142,7 @@ export interface SyncProvider {
   connecting: boolean;
 }
 
-export type SyncState = "syncing" | "synced" | "offline" | "signed_out" | "needs_review" | "error";
+export type SyncState = "syncing" | "synced" | "paused" | "offline" | "signed_out" | "needs_review" | "error";
 
 /** How the open folder's sync stands. */
 export interface SyncFolder {

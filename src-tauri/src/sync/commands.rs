@@ -217,6 +217,12 @@ pub async fn sync_now(window: Window) -> Result<(), AppError> {
     }
 }
 
+/// Stop for now, also in the middle of a file and across restarts, or go on.
+#[tauri::command]
+pub async fn sync_pause(window: Window, paused: bool) -> Result<(), AppError> {
+    blocking(move || window.state::<SyncManager>().pause(window.app_handle(), &folder_of(&window)?, paused)).await
+}
+
 #[tauri::command]
 pub async fn sync_review(window: Window, apply: bool) -> Result<(), AppError> {
     window.state::<SyncManager>().review(&folder_of(&window)?, apply);
@@ -276,6 +282,7 @@ fn link(base: &Path, root: &Path, provider: ProviderKind, account: Account, remo
         remote_id: remote.id,
         remote_name: remote.name,
         last_synced: None,
+        paused: false,
     };
     state::save(base, &link, &Files::new())
 }

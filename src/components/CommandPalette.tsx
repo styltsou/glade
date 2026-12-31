@@ -39,6 +39,8 @@ import {
   PanelLeft as PanelLeftIcon,
   Pencil as PencilIcon,
   PencilLine as PencilLineIcon,
+  Pause as PauseIcon,
+  Play as PlayIcon,
   RefreshCw as RefreshCwIcon,
   Search as SearchIcon,
   Sun as SunIcon,
@@ -98,6 +100,7 @@ export type CommandId =
   | "change-theme"
   | "change-mode"
   | "sync-now"
+  | "sync-pause"
   | "sync-settings"
   | "show-welcome";
 
@@ -156,6 +159,7 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "open-folder", label: "Open folder…", icon: FolderOpenIcon },
       { id: "open-file", label: "Open a file…", icon: FileTextIcon },
       { id: "sync-now", label: "Sync now", icon: RefreshCwIcon },
+      { id: "sync-pause", label: "Pause syncing", icon: PauseIcon, searchOnly: true },
     ],
   },
   {
@@ -241,6 +245,8 @@ function isAvailable(id: CommandId): boolean {
     case "open-graph":
       return inFolder;
     case "sync-now":
+      return inFolder && !!s.sync?.folder && s.sync.folder.state !== "paused";
+    case "sync-pause":
       return inFolder && !!s.sync?.folder;
     case "sync-settings":
       return !!s.sync;
@@ -278,6 +284,8 @@ function liveLabel(def: CommandDef): string {
       return s.resolvedMode === "dark" ? "Switch to light mode" : "Switch to dark mode";
     case "toggle-home":
       return s.homeOpen ? "Close Home" : "Go to Home";
+    case "sync-pause":
+      return s.sync?.folder?.state === "paused" ? "Resume syncing" : def.label;
     case "delete":
       return pdfPath ? "Delete file" : note ? "Delete note" : "Delete folder";
     case "rename-file":
@@ -291,6 +299,7 @@ function liveIcon(def: CommandDef): { line: Icon; action: Action } {
   const { s, note } = commandContext();
   if (def.id === "toggle-appearance") return s.resolvedMode === "dark" ? { line: SunIcon, action: "sun" } : { line: MoonIcon, action: "moon" };
   if (def.id === "toggle-edit-mode") return note && (s.noteEditMode[note.path] ?? false) ? { line: EyeIcon, action: "read" } : { line: PencilIcon, action: "edit" };
+  if (def.id === "sync-pause" && s.sync?.folder?.state === "paused") return { line: PlayIcon, action: "sync-resume" };
   return { line: def.icon, action: def.rich ?? (def.id as Action) };
 }
 
@@ -406,6 +415,9 @@ export function runCommand(id: CommandId): boolean {
       break;
     case "sync-now":
       void s.syncNow();
+      break;
+    case "sync-pause":
+      void s.pauseSync(s.sync?.folder?.state !== "paused");
       break;
     case "sync-settings":
       openSyncSettings();

@@ -198,7 +198,7 @@ struct Computer {
     /// What the last pass told about its progress.
     told: Vec<Moved>,
     now: DateTime<Utc>,
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Computer {
@@ -207,7 +207,7 @@ impl Computer {
         for sub in ["root", "replaced", "trash"] {
             fs::create_dir(dir.path().join(sub)).unwrap();
         }
-        Self { dir, files: Files::new(), saved: Files::new(), saves: 0, told: Vec::new(), now: Utc::now(), cancel: AtomicBool::new(false) }
+        Self { dir, files: Files::new(), saved: Files::new(), saves: 0, told: Vec::new(), now: Utc::now(), cancel: Arc::default() }
     }
 
     fn root(&self) -> PathBuf {
@@ -1262,10 +1262,10 @@ fn a_stopped_pass_goes_on_later() {
     let (service, mut a, mut b) = (Service::default(), Computer::new(), Computer::new());
     let files = numbered(30);
     files.iter().for_each(|(path, text)| a.write(path, text, minute(0)));
-    a.cancel = AtomicBool::new(true);
+    a.cancel = Arc::new(AtomicBool::new(true));
     assert_eq!(a.try_sync(&service, Deletions::Ask), Err(SyncError::Cancelled));
     assert_eq!(service.live(), 0);
-    a.cancel = AtomicBool::new(false);
+    a.cancel = Arc::new(AtomicBool::new(false));
     a.sync_clean(&service);
     b.sync_clean(&service);
     assert_same(&service, &a, &b, &borrowed(&files));
@@ -1613,4 +1613,24 @@ fn progress_counts_files_and_bytes_both_ways() {
     // One that failed has no more to come either. The other is all here, but not in place yet.
     assert!(a.told.contains(&at(1, 8)), "{:?}", a.told);
     assert_eq!(a.told.last(), Some(&at(2, 8)));
+}
+
+#[test]
+fn a_pass_cut_off_in_a_file_leaves_the_rest_for_the_next() {
+    let (service, mut a) = (Service::default(), Computer::new());
+    a.write("a.md", "1", minute(1));
+    let cancel = a.cancel.clone();
+    service.on(move |op, _| {
+        if op == Op::Upload {
+            cancel.store(true, Ordering::Relaxed);
+            return Err(SyncError::Local("cut off".into()));
+        }
+        Ok(())
+    });
+    assert_eq!(a.try_sync(&service, Deletions::Ask), Err(SyncError::Cancelled));
+    assert!(a.files.is_empty());
+    service.calm();
+    a.cancel = Arc::default();
+    a.sync(&service);
+    assert_eq!(service.content(), a.content());
 }

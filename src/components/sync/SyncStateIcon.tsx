@@ -1,10 +1,11 @@
-import { CloudAlert, CloudCheck, CloudOff, RefreshCw, type LucideIcon } from "lucide-react";
+import { CirclePause, CloudAlert, CloudCheck, CloudOff, RefreshCw, type LucideIcon } from "lucide-react";
 import type { SyncState } from "@/types";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<SyncState, LucideIcon> = {
   syncing: RefreshCw,
   synced: CloudCheck,
+  paused: CirclePause,
   offline: CloudOff,
   signed_out: CloudAlert,
   needs_review: CloudAlert,

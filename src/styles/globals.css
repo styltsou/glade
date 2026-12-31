@@ -238,6 +238,11 @@ html[data-fullscreen="true"] .app-frame {
   --tw-ease: var(--ease-ui);
 }
 
+/* What opened a menu holds its look while the menu closes, until its hover counts again (lib/menuClosing.ts). */
+:root[data-menu-closing] :is([aria-haspopup="menu"], [data-slot="context-menu-trigger"]) {
+  transition-delay: 80ms;
+}
+
 /* Menus are glass, like the editor's mention, slash and block menus: the page
    shows through, blurred, and a highlighted row is a light wash of the text
    colour rather than a solid fill. (Unlayered, so these win over the

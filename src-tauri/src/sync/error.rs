@@ -7,6 +7,7 @@ pub type SyncResult<T> = Result<T, SyncError>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SyncError {
+    /// Also a pass that was paused or stopped, which nobody is told about.
     #[error("Sign-in was cancelled")]
     Cancelled,
     #[error("Sign-in took too long. Try again.")]

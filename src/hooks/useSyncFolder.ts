@@ -12,7 +12,8 @@ const MIN_SYNCING_MS = 600;
 export function useSyncFolder(): SyncFolder | null {
   const folder = useStore((s) => (s.target?.kind === "folder" ? s.sync?.folder ?? null : null));
   const syncing = folder?.state === "syncing";
-  const none = folder === null;
+  // Another folder's sync has nothing to do with this one's, and a pause was asked for.
+  const over = folder === null || folder.state === "paused";
   const [held, setHeld] = useState(false);
   const since = useRef(0);
   useEffect(() => {
@@ -21,10 +22,9 @@ export function useSyncFolder(): SyncFolder | null {
       setHeld(true);
       return;
     }
-    // Another folder's sync has nothing to do with this one's.
-    if (none) return setHeld(false);
+    if (over) return setHeld(false);
     const timer = setTimeout(() => setHeld(false), Math.max(0, since.current + MIN_SYNCING_MS - Date.now()));
     return () => clearTimeout(timer);
-  }, [syncing, none]);
-  return folder && held && !syncing ? { ...folder, state: "syncing", progress: null } : folder;
+  }, [syncing, over]);
+  return folder && held && !syncing && !over ? { ...folder, state: "syncing", progress: null } : folder;
 }

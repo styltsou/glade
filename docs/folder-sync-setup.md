@@ -225,6 +225,8 @@ This has only been run against stand-ins for the services. With a few throwaway 
 - [ ] **Stop syncing**, change a note, sync with the same folder again: it shows what merging does first.
 - [ ] Delete a folder of more than 10 notes: Glade lists them and asks before anything goes.
 - [ ] Delete a note: it goes to the trash on the other side.
+- [ ] **Pause syncing** during a large upload, restart Glade, then **Resume**: it stays paused until then, and goes on
+      from where it was.
 - [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
 - [ ] **Disconnect**: files stay on both sides, and the account's entry is gone from the system keyring.
 

@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { confirmDialog } from "@/components/ConfirmDialog";
-import { EASE_OUT } from "@/components/board/motion";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
@@ -18,7 +17,7 @@ import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncProgress, syncStateLabel } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
@@ -61,6 +60,12 @@ function useAttempt() {
 }
 
 /**
+ * Gentler than the app's usual curve: that one creeps through its last pixels long after the panel looks open,
+ * and what is below it is seen to settle in steps.
+ */
+const EASE_PANEL = [0.25, 0.46, 0.45, 0.94] as const;
+
+/**
  * Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right.
  * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
  */
@@ -74,8 +79,8 @@ function Panel({ children, ...props }: { children: React.ReactNode; role?: strin
       // On its way out it can't be answered any more.
       {...(!present && { inert: "" })}
       initial={away}
-      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.18, ease: EASE_OUT } }}
-      exit={{ ...away, transition: { duration: 0.12, ease: EASE_OUT } }}
+      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.2, ease: EASE_PANEL } }}
+      exit={{ ...away, transition: { duration: 0.14, ease: EASE_PANEL } }}
       // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
       onUpdate={() => {}}
       // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
@@ -258,6 +263,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
   const { state, skipped } = folder;
   const last = lastSynced(folder, now);
   const progress = syncProgress(folder);
+  const note = syncNote(folder);
 
   const stopSyncing = async () => {
     const yes = await confirmDialog({
@@ -282,7 +288,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         icon={<SyncStateIcon state={state} className="mx-0.5 text-muted-foreground" />}
         label={syncStateLabel(state)}
         hint={state === "needs_review" ? reviewText(folder, service) : <>
-          {state !== "syncing" && state !== "synced" && folder.message && <div className="break-words">{folder.message}</div>}
+          {note && <div className="break-words">{note}</div>}
           <div className="relative tabular-nums">
             {progress ?? (last ? `Last synced ${last}.` : "Not synced yet.")}
             <SyncProgress folder={folder} className="top-full left-0 w-full max-w-64" />
@@ -292,7 +298,10 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         {state === "signed_out" ? (
           <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
         ) : state === "needs_review" ? null : (
-          <Button variant="outline" size="sm" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => void useStore.getState().pauseSync(state !== "paused")}>{state === "paused" ? "Resume" : "Pause"}</Button>
+            <Button variant="outline" size="sm" disabled={state === "syncing" || state === "paused"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
+          </div>
         )}
       </Row>
       <AnimatePresence initial={false}>

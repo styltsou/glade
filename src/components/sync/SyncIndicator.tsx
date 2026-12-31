@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { CloudAlert, LogIn, RefreshCw, Settings2, type LucideIcon } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { CloudAlert, LogIn, Pause, Play, RefreshCw, Settings2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openSyncSettings } from "@/components/SettingsDialog";
-import { ActionIcon, type Action } from "@/components/ActionIcon";
+import { ActionIcon } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
-import { SyncBadge } from "@/components/sync/SyncBadge";
+import { SyncBadge, SyncDot } from "@/components/sync/SyncBadge";
 import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewText, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewText, syncNote, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -31,7 +31,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   const leaving = useRef(false);
   const summary = syncSummary(folder, name, now);
 
-  // Told from here, so that it is also told when the folder stops syncing under an open popover.
+  // Told from here, so that it is also told when the folder stops syncing under an open menu.
   const tell = useRef(onOpenChange);
   tell.current = onOpenChange;
   useEffect(() => {
@@ -45,42 +45,46 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   const last = lastSynced(folder, now);
   const notes = state === "syncing" || state === "synced" ? []
     : state === "needs_review" ? [reviewText(folder, name)]
-    : [folder.message, last && `Last synced ${last}.`];
+    : [syncNote(folder), last && `Last synced ${last}.`];
   if (folder.skipped.length) notes.push(`${countFiles(folder.skipped.length)} left out. Sync settings has the list.`);
   const toSettings = () => {
     leaving.current = true;
-    setOpen(false);
     openSyncSettings();
   };
+  // What it does shows right here, so the menu stays.
+  const stay = (act: () => Promise<void>) => (event: Event) => {
+    event.preventDefault();
+    void act();
+  };
+  const paused = state === "paused";
 
   return (
-    // Modal like the folder's menu beside it: a click elsewhere only closes it, so the peeked sidebar can stay until then.
-    <Popover modal open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
-        <PopoverTrigger asChild>
+        <DropdownMenuTrigger asChild>
           <TooltipTrigger asChild>
             <button
               type="button"
               aria-label={summary}
-              // Closing the popover gives the focus back, which is no reason to open the tooltip.
+              // Closing the menu gives the focus back, which is no reason to open the tooltip.
               onFocus={(event) => { if (!event.currentTarget.matches(":focus-visible")) event.preventDefault(); }}
+              // Open from aria-expanded: the tooltip writes its own data-state over the menu's.
               className="press flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.11] aria-expanded:text-foreground"
             >
               <SyncBadge provider={folder.provider} state={state} />
             </button>
           </TooltipTrigger>
-        </PopoverTrigger>
+        </DropdownMenuTrigger>
         <TooltipContent side="top" align="end">{summary}</TooltipContent>
       </Tooltip>
-      <PopoverContent
+      <DropdownMenuContent
         side="top"
         align="end"
-        data-menu
         data-no-drag
         aria-label={`${name} sync`}
         style={RISE}
         collisionPadding={6}
-        className="w-62 p-1"
+        className="w-62"
         onCloseAutoFocus={(event) => {
           // Settings has the focus by now.
           if (leaving.current) event.preventDefault();
@@ -92,41 +96,34 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
             <ProviderIcon provider={folder.provider} />
             <span className="truncate">{name}</span>
           </div>
-          <div className="mt-1.5 flex items-baseline justify-between gap-3 text-[13px]">
-            <span role="status" aria-live="polite">{syncStateLabel(state)}</span>
+          <div className="mt-1.5 flex items-center gap-2 text-[13px]">
+            {/* In line with the service's mark above it. */}
+            <span className="flex size-4 shrink-0 items-center justify-center"><SyncDot state={state} /></span>
+            <span role="status" aria-live="polite" className="shrink-0">{syncStateLabel(state)}</span>
             {(state === "syncing" || state === "synced") && (
-              <span className="truncate text-xs text-muted-foreground tabular-nums">{state === "syncing" ? progress : last}</span>
+              <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">{state === "syncing" ? progress : last}</span>
             )}
           </div>
-          {notes.filter(Boolean).map((note) => <p key={note} className="mt-1 text-xs leading-[1.5] break-words text-muted-foreground">{note}</p>)}
+          {notes.filter(Boolean).map((note) => <p key={note} className="mt-1 pl-6 text-xs leading-[1.5] break-words text-muted-foreground">{note}</p>)}
           <SyncProgress folder={folder} side="top" className="inset-x-2 bottom-0" />
         </div>
-        <div className="-mx-1 mb-1 h-px bg-border/70" />
+        <DropdownMenuSeparator className="mt-0" />
         {state === "signed_out" ? (
-          <Item icon={LogIn} onClick={() => { toSettings(); void useStore.getState().connectSync(folder.provider); }}>Connect again</Item>
+          <DropdownMenuItem onSelect={() => { toSettings(); void useStore.getState().connectSync(folder.provider); }}><LogIn /> Connect again</DropdownMenuItem>
         ) : state === "needs_review" ? (
-          <Item icon={CloudAlert} onClick={toSettings}>Review…</Item>
+          <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Review…</DropdownMenuItem>
         ) : (
-          <Item icon={RefreshCw} action="sync-now" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Item>
+          <>
+            <DropdownMenuItem disabled={paused || state === "syncing"} onSelect={stay(useStore.getState().syncNow)}>
+              <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> Sync now
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={stay(() => useStore.getState().pauseSync(!paused))}>
+              <ActionIcon action={paused ? "sync-resume" : "sync-pause"} line={paused ? Play : Pause} className="size-4" /> {paused ? "Resume" : "Pause"} syncing
+            </DropdownMenuItem>
+          </>
         )}
-        <Item icon={Settings2} action="sync-settings" onClick={toSettings}>Sync settings</Item>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** Looks like a row of the menu beside it. */
-function Item({ icon: Icon, action, ...props }: { icon: LucideIcon; action?: Action } & React.ComponentProps<"button">) {
-  const { children, ...button } = props;
-  return (
-    <button
-      type="button"
-      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:pointer-events-none disabled:opacity-50"
-      {...button}
-    >
-      {action ? <ActionIcon action={action} line={Icon} className="size-4 shrink-0 text-muted-foreground" />
-        : <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-      {children}
-    </button>
+        <DropdownMenuItem onSelect={toSettings}><ActionIcon action="sync-settings" line={Settings2} className="size-4" /> Sync settings</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

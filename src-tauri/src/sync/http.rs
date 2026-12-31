@@ -83,11 +83,14 @@ pub struct Retry {
 impl Retry {
     /// The body of an upload. Counted as it goes out, reqwest loses an answer that comes before all of
     /// it was sent, such as why it was refused. So that is only for the first try.
-    pub fn body(&self, content: &[u8], from: u64, sent: &Meter) -> Body {
-        if self.tries > 0 || self.renewed || content.is_empty() {
-            return content.to_vec().into();
+    pub fn body(&self, content: &[u8], from: u64, sent: &Meter) -> Result<Body, Failure> {
+        if sent.is_cancelled() {
+            return Err(SyncError::Cancelled.into());
         }
-        sent.body(content.to_vec(), from)
+        if self.tries > 0 || self.renewed || content.is_empty() {
+            return Ok(content.to_vec().into());
+        }
+        Ok(sent.body(content.to_vec(), from))
     }
 }
 

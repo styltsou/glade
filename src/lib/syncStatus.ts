@@ -4,12 +4,17 @@ import type { SyncFolder, SyncPreview, SyncState } from "@/types";
 const LABELS: Record<SyncState, string> = {
   syncing: "Syncing…",
   synced: "Synced",
+  paused: "Paused",
   offline: "Offline",
   signed_out: "Signed out",
   needs_review: "Waiting for your answer",
   error: "Couldn't sync",
 };
 export const syncStateLabel = (state: SyncState) => LABELS[state];
+
+/** What there is to say about the state besides its name. */
+export const syncNote = ({ state, message }: SyncFolder): string | null =>
+  state === "syncing" || state === "synced" ? null : state === "paused" ? "Changes wait until you resume." : message;
 
 export const countFiles = (count: number) => (count === 1 ? "1 file" : `${count} files`);
 
@@ -44,6 +49,7 @@ export function syncSummary(folder: SyncFolder, provider: string, now: number): 
   const state: Record<SyncState, string> = {
     syncing: progress ? `syncing ${progress}` : "syncing",
     synced: last ? `synced ${last}` : "synced",
+    paused: "paused",
     offline: last ? `offline, last synced ${last}` : "offline",
     signed_out: "signed out",
     needs_review: "waiting for your answer",

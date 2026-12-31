@@ -298,7 +298,7 @@ impl DropboxFiles {
     fn send(&self, route: &str, argument: &Value, content: &[u8], from: u64, sent: &Meter) -> Result<Value, Failure> {
         let http = &self.dropbox.http;
         http.retrying(|retry| {
-            let body = retry.body(content, from, sent);
+            let body = retry.body(content, from, sent)?;
             let response = http.attempt(self.tokens.as_ref(), retry, |client| {
                 self.content_request(client, route, argument).timeout(UPLOAD_TIMEOUT).body(body)
             })?;
@@ -448,7 +448,7 @@ impl DropboxFiles {
             "cursor": at.cursor(), "content_hash": content_hash(chunk),
         });
         http.retrying(|retry| {
-            let body = retry.body(chunk, at.offset, sent);
+            let body = retry.body(chunk, at.offset, sent)?;
             let sent = http.attempt(self.tokens.as_ref(), retry, |client| {
                 let request = self.content_request(client, "upload_session/append_v2", &argument);
                 request.timeout(UPLOAD_TIMEOUT).body(body)

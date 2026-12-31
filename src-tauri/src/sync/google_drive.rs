@@ -599,7 +599,7 @@ impl GoogleDrive {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         drop(content);
         self.google.http.retrying(|retry| {
-            let body = retry.body(&body, 0, sent);
+            let body = retry.body(&body, 0, sent)?;
             read_json(self.attempt(retry, |client| {
                 self.upload_request(client, target, "multipart")
                     .header(CONTENT_TYPE, format!("multipart/related; boundary={boundary}"))
@@ -697,7 +697,7 @@ impl GoogleDrive {
                 file.read_exact(&mut chunk).map_err(unreadable)?;
                 (format!("bytes {offset}-{}/{size}", offset + chunk.len() as u64 - 1), chunk)
             };
-            let body = retry.body(&body, offset, sending);
+            let body = retry.body(&body, offset, sending)?;
             let sent = self
                 .attempt(&mut retry, |client| {
                     client.put(session.clone()).header(CONTENT_RANGE, range).timeout(UPLOAD_TIMEOUT).body(body)
@@ -1535,6 +1535,49 @@ mod tests {
             files.upload("top", "a", file.path(), time(), Some(&old), sending)
         });
         assert_eq!(result, Err(SyncError::StorageFull));
+    }
+
+    #[test]
+    fn a_pause_cuts_off_a_large_upload_and_keeps_its_place() {
+        // Takes the content slowly enough to be paused in the middle of it.
+        let received = Arc::new(AtomicU64::new(0));
+        let count = received.clone();
+        let address: Arc<OnceLock<String>> = Arc::default();
+        let own = address.clone();
+        let started = start(move |mut stream: TcpStream| {
+            let mut buffer = vec![0; 64 * 1024];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            if buffer[..read].starts_with(b"PATCH") {
+                let head = format!("Location: {}/session\r\n", own.get().unwrap());
+                let _ = stream.write_all(format!("HTTP/1.1 200 X\r\nConnection: close\r\n{head}Content-Length: 2\r\n\r\n{{}}").as_bytes());
+                return;
+            }
+            while let Ok(read @ 1..) = stream.read(&mut buffer) {
+                count.fetch_add(read as u64, Ordering::Relaxed);
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+        address.set(started.clone()).unwrap();
+        let files = GoogleDrive::new(google(&started, &Arc::default()), Arc::new(FakeTokens::default()));
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), vec![0; CHUNK as usize]).unwrap();
+        let old = RemoteFile { id: "x".into(), path: "a".into(), hash: "".into(), size: 0, modified: time() };
+        let (all, cancel, unfinished) = (Arc::default(), Arc::default(), Unfinished::default());
+        let sent = Meter::new(&all, CHUNK, &cancel);
+        let sending = Sending { hash: "h", sent: &sent, unfinished: &unfinished };
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                while received.load(Ordering::Relaxed) < 500_000 {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let result = files.upload("top", "a", file.path(), time(), Some(&old), &sending);
+            assert_eq!(result, Err(SyncError::Cancelled));
+        });
+        assert!(all.load(Ordering::Relaxed) < CHUNK);
+        let key = Target::Version { id: "x".into() }.key(&json!({ "modifiedTime": "2026-05-06T07:08:09.123Z" }), "h");
+        assert_eq!(unfinished.get::<String>(&key), Some(format!("{started}/session")));
     }
 
     #[test]

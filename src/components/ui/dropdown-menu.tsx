@@ -2,12 +2,29 @@ import * as React from "react"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
+import { markMenuClosing } from "@/lib/menuClosing"
 import { cn } from "@/lib/utils"
 
+/** Holds its state itself: Radix would only tell of a change once it is on screen, too late for `markMenuClosing`. */
 function DropdownMenu({
+  open: controlled,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+  const [own, setOwn] = React.useState(defaultOpen)
+  return (
+    <DropdownMenuPrimitive.Root
+      data-slot="dropdown-menu"
+      open={controlled ?? own}
+      onOpenChange={(open) => {
+        if (!open) markMenuClosing()
+        setOwn(open)
+        onOpenChange?.(open)
+      }}
+      {...props}
+    />
+  )
 }
 
 function DropdownMenuPortal({

@@ -246,6 +246,7 @@ pub fn run() {
             sync::commands::sync_enable,
             sync::commands::sync_disable,
             sync::commands::sync_now,
+            sync::commands::sync_pause,
             sync::commands::sync_review,
             sync::commands::sync_download,
         ])

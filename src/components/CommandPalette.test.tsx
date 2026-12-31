@@ -34,10 +34,18 @@ it("syncs from the actions only a folder that syncs, and hides sync where there 
   await act(async () => useStore.setState({ sync: { providers: [], folder: null } }));
   expect(labels()).toEqual(["Sync settings"]);
   await act(async () => useStore.getState().setSyncFolder({ provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] }));
-  expect(labels()).toEqual(["Sync now", "Sync settings"]);
+  expect(labels()).toEqual(["Sync now", "Pause syncing", "Sync settings"]);
   await act(async () => typeRaw("sync now"));
   await key({ key: "Enter" });
   expect(syncNow).toHaveBeenCalledOnce();
+
+  const pauseSync = vi.fn(async () => {});
+  await act(async () => useStore.setState((s) => ({ pauseSync, sync: { providers: [], folder: { ...s.sync!.folder!, state: "paused" } } })));
+  await openActions();
+  await act(async () => typeRaw("syncing"));
+  expect(labels()).toEqual(["Resume syncing", "Sync settings"]);
+  await key({ key: "Enter" });
+  expect(pauseSync).toHaveBeenCalledWith(false);
 });
 
 it("reruns an open full-text search after filesystem changes", async () => {

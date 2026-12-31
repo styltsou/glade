@@ -2,12 +2,23 @@ import * as React from "react"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 
+import { markMenuClosing } from "@/lib/menuClosing"
 import { cn } from "@/lib/utils"
 
 function ContextMenu({
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
+  return (
+    <ContextMenuPrimitive.Root
+      data-slot="context-menu"
+      onOpenChange={(open) => {
+        if (!open) markMenuClosing()
+        onOpenChange?.(open)
+      }}
+      {...props}
+    />
+  )
 }
 
 function ContextMenuTrigger({

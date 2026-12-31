@@ -37,6 +37,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 pub enum SyncState {
     Syncing,
     Synced,
+    Paused,
     Offline,
     SignedOut,
     NeedsReview,
@@ -87,7 +88,11 @@ impl FolderStatus {
         };
         // Read without `load`, which repairs a damaged record: that is for the pass to report.
         match state::peek(base, root) {
-            Some(link) => status(link.provider, link.remote_id, link.remote_name, link.last_synced),
+            Some(link) => {
+                let mut status = status(link.provider, link.remote_id, link.remote_name, link.last_synced);
+                status.pause(link.paused);
+                status
+            }
             None => {
                 let name = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 status(ProviderKind::ALL[0], String::new(), name, None)
@@ -114,6 +119,15 @@ impl FolderStatus {
             self.message = None;
         }
         self.progress = Some(moved);
+    }
+
+    fn pause(&mut self, paused: bool) {
+        if paused {
+            // A question comes back with the next pass.
+            *self = Self { state: SyncState::Paused, progress: None, message: None, deletions: None, ..self.clone() };
+        } else if self.state == SyncState::Paused {
+            self.begin(true, false);
+        }
     }
 
     fn end(&mut self, result: Result<Outcome, Failure>, now: DateTime<Utc>) {
@@ -189,6 +203,9 @@ fn check_account(link: &Link, connected: Option<&Account>) -> Result<(), Failure
 struct Schedule {
     /// Asked for by hand, or nothing ran yet.
     asked: bool,
+    paused: bool,
+    /// Ends the pass that runs. Each has its own, so that one cut short can't take itself for complete.
+    cancel: Arc<AtomicBool>,
     deletions: Deletions,
     /// The first and the latest change since the last pass began.
     changes: Option<(Instant, Instant)>,
@@ -229,8 +246,18 @@ impl Schedule {
         self.focused |= self.last.is_some_and(|last| now.duration_since(last) > FOCUS_AFTER);
     }
 
+    fn pause(&mut self, paused: bool) {
+        self.paused = paused;
+        if paused {
+            self.cancel.store(true, Ordering::Relaxed);
+        } else {
+            self.asked = true;
+        }
+    }
+
     fn begin(&mut self) -> Request {
         let visible = self.asked || self.last.is_none();
+        self.cancel = Arc::default();
         self.asked = false;
         self.focused = false;
         self.changes = None;
@@ -259,7 +286,7 @@ struct Worker {
     schedule: Mutex<Schedule>,
     wake: Condvar,
     status: Mutex<Shown>,
-    /// Ends the pass between two files, and then the thread.
+    /// Ends the thread.
     stop: AtomicBool,
     /// The folder no longer syncs: nothing more may be saved for it.
     unlinked: AtomicBool,
@@ -300,23 +327,30 @@ impl Worker {
 
     fn stop(&self) {
         // Under the lock, so the thread can't miss it between looking and waiting.
-        self.plan(|_| self.stop.store(true, Ordering::Relaxed));
+        self.plan(|schedule| {
+            self.stop.store(true, Ordering::Relaxed);
+            schedule.cancel.store(true, Ordering::Relaxed);
+        });
     }
 
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Wait until a pass is due. None when the worker has to end.
-    fn next(&self) -> Option<Request> {
+    /// Wait until a pass is due. None when the worker has to end. Also what ends that pass.
+    fn next(&self) -> Option<(Request, Arc<AtomicBool>)> {
         let mut schedule = locked(&self.schedule);
         loop {
             if self.stopped() {
                 return None;
             }
+            if schedule.paused {
+                schedule = self.wake.wait(schedule).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            }
             let wait = schedule.due().map_or(Duration::ZERO, |due| due.saturating_duration_since(Instant::now()));
             if wait.is_zero() {
-                return Some(schedule.begin());
+                return Some((schedule.begin(), schedule.cancel.clone()));
             }
             schedule = self.wake.wait_timeout(schedule, wait).unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -335,22 +369,34 @@ impl Worker {
 
     fn work(&self, app: &AppHandle) {
         self.show(app, |_| {});
-        while let Some(request) = self.next() {
+        while let Some((request, cancel)) = self.next() {
             let _turn = locked(&self.turn);
             if self.stopped() {
                 return;
             }
+            // Under the lock of the status, so that nothing from a pass that was paused can follow the pause.
+            let cancelled = || cancel.load(Ordering::Relaxed);
+            let tell = |change: &dyn Fn(&mut FolderStatus)| {
+                self.show(app, |status| if !cancelled() { change(status) });
+            };
             let answers = request.deletions != Deletions::Ask;
-            self.show(app, |status| status.begin(request.visible, answers));
-            let result = catch_unwind(AssertUnwindSafe(|| self.pass(app, request.deletions)))
+            tell(&|status| status.begin(request.visible, answers));
+            let moving = |moved| tell(&|status| status.moving(moved));
+            let result = catch_unwind(AssertUnwindSafe(|| self.pass(app, request.deletions, &cancel, &moving)))
                 .unwrap_or_else(|_| Err(SyncError::Local("Something went wrong in Glade while syncing".into()).into()));
             let unsettled = result.as_ref().is_ok_and(|out| out.unsettled);
-            locked(&self.schedule).end(Instant::now(), result.is_err(), unsettled);
-            self.show(app, |status| status.end(result, Utc::now()));
+            locked(&self.schedule).end(Instant::now(), result.is_err() && !cancelled(), unsettled);
+            self.show(app, |status| if !cancelled() { status.end(result, Utc::now()) });
         }
     }
 
-    fn pass(&self, app: &AppHandle, deletions: Deletions) -> Result<Outcome, Failure> {
+    fn pass(
+        &self,
+        app: &AppHandle,
+        deletions: Deletions,
+        cancel: &Arc<AtomicBool>,
+        moving: &dyn Fn(Moved),
+    ) -> Result<Outcome, Failure> {
         let base = base_dir()?;
         let (mut link, mut files) = {
             let _saving = state::lock();
@@ -373,13 +419,13 @@ impl Worker {
                 deletions,
                 replaced_dir: &state::replaced_dir(&base, &self.root, now),
                 now,
-                cancel: &self.stop,
+                cancel,
                 unfinished: &Unfinished::open(state::uploads_file(&base, &self.root), now),
                 trash: &|path| trash::delete(path).map_err(|error| error.to_string()),
             },
             &mut files,
             &mut |files| self.save(&base, &link, files),
-            &mut |moved| self.show(app, |status| status.moving(moved)),
+            &mut |moved| moving(moved),
         )?;
         link.last_synced = Some(Utc::now());
         self.save(&base, &link, &files)?;
@@ -393,7 +439,9 @@ impl Worker {
     fn save(&self, base: &Path, link: &Link, files: &engine::Files) -> SyncResult<()> {
         let _saving = state::lock();
         self.check_linked()?;
-        state::save(base, link, files)
+        // It can have been paused or resumed since the link was read.
+        let link = Link { paused: locked(&self.schedule).paused, ..link.clone() };
+        state::save(base, &link, files)
     }
 }
 
@@ -446,6 +494,23 @@ impl SyncManager {
         let worker = self.worker(root);
         worker.iter().for_each(|worker| worker.plan(|schedule| schedule.asked = true));
         worker.is_some()
+    }
+
+    pub fn pause(&self, app: &AppHandle, root: &Path, paused: bool) -> SyncResult<()> {
+        let worker = self.worker(root).ok_or_else(|| SyncError::Local("This folder doesn't sync".into()))?;
+        worker.plan(|schedule| schedule.pause(paused));
+        worker.show(app, |status| status.pause(paused));
+        let base = base_dir()?;
+        let _saving = state::lock();
+        worker.check_linked()?;
+        match state::load(&base, root)? {
+            // As it is now: another click can have changed it meanwhile.
+            Some((link, files)) => {
+                let paused = locked(&worker.schedule).paused;
+                state::save(&base, &Link { paused, ..link }, &files)
+            }
+            None => Ok(()),
+        }
     }
 
     /// Answer `needs_review`. Without a question it does nothing.
@@ -534,7 +599,10 @@ pub fn follow_windows(app: &AppHandle) {
         prune_once(&base);
         let worker = Arc::new(Worker {
             root: root.clone(),
-            schedule: Mutex::default(),
+            schedule: Mutex::new(Schedule {
+                paused: state::peek(&base, &root).is_some_and(|link| link.paused),
+                ..Schedule::default()
+            }),
             wake: Condvar::new(),
             status: Mutex::new(Shown { status: FolderStatus::new(&base, &root), told: None }),
             stop: AtomicBool::new(false),
@@ -674,6 +742,63 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pause_ends_the_pass_and_the_next_one_starts_afresh() {
+        let (mut schedule, now) = settled();
+        schedule.begin();
+        let running = schedule.cancel.clone();
+        schedule.pause(true);
+        assert!(running.load(Ordering::Relaxed));
+        // Resumed before that pass is over: it stays cut short, and another one follows right away.
+        schedule.pause(false);
+        schedule.end(now, false, false);
+        assert_eq!(schedule.due(), None);
+        assert!(schedule.begin().visible);
+        assert!(running.load(Ordering::Relaxed) && !schedule.cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn nothing_runs_while_paused() {
+        let worker = Arc::new(Worker {
+            root: "/notes".into(),
+            schedule: Mutex::new(Schedule { paused: true, asked: true, ..Schedule::default() }),
+            wake: Condvar::new(),
+            status: Mutex::new(Shown { status: status(), told: None }),
+            stop: AtomicBool::new(false),
+            unlinked: AtomicBool::new(false),
+            turn: Arc::default(),
+        });
+        let (sender, due) = std::sync::mpsc::channel();
+        let waiting = worker.clone();
+        let thread = thread::spawn(move || {
+            while let Some((request, _)) = waiting.next() {
+                locked(&waiting.schedule).end(Instant::now(), false, false);
+                sender.send(request.visible).unwrap();
+            }
+        });
+        worker.plan(|schedule| schedule.asked = true);
+        assert!(due.recv_timeout(Duration::from_millis(100)).is_err());
+        worker.plan(|schedule| schedule.pause(false));
+        assert_eq!(due.recv_timeout(seconds(5)), Ok(true));
+        worker.plan(|schedule| schedule.pause(true));
+        worker.stop();
+        thread.join().unwrap();
+        assert!(due.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_pause_shows_at_once_and_drops_what_the_pass_said() {
+        let mut status = status();
+        status.moving(moved(1, 3));
+        status.pause(true);
+        assert_eq!((status.state, status.progress), (SyncState::Paused, None));
+        status.pause(false);
+        assert_eq!(status.state, SyncState::Syncing);
+        status.end(Ok(Outcome::default()), Utc::now());
+        status.pause(false);
+        assert_eq!(status.state, SyncState::Synced, "it wasn't paused");
+    }
+
     fn status() -> FolderStatus {
         FolderStatus {
             provider: ProviderKind::GoogleDrive,
@@ -778,6 +903,7 @@ mod tests {
             remote_id: "f".into(),
             remote_name: "Notes".into(),
             last_synced: None,
+            paused: false,
         };
         let account = |id: &str| Account { id: id.into(), name: "N".into(), email: "other@example.com".into() };
         assert_eq!(check_account(&link, Some(&account("1"))), Ok(()));

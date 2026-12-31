@@ -17,6 +17,8 @@ export interface SyncSlice {
   connectSync: (provider: SyncProviderId) => Promise<void>;
   cancelSyncConnect: () => Promise<void>;
   syncNow: () => Promise<void>;
+  /** Stop syncing the open folder for now, also across restarts, or go on. */
+  pauseSync: (paused: boolean) => Promise<void>;
   // The ones below reject with a message to show where they were asked for.
   disconnectSync: (provider: SyncProviderId) => Promise<void>;
   /** Use the user's own keys for a service. `secret` is empty where it has none. */
@@ -87,6 +89,13 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
         await invoke("sync_now");
       } catch (cause) {
         toast.error("Couldn't sync", { description: String(cause) });
+      }
+    },
+    pauseSync: async (paused) => {
+      try {
+        await invoke("sync_pause", { paused });
+      } catch (cause) {
+        toast.error(paused ? "Couldn't pause syncing" : "Couldn't resume syncing", { description: String(cause) });
       }
     },
 

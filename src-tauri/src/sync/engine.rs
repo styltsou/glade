@@ -88,7 +88,8 @@ pub struct Pass<'a> {
     /// Where local versions that lost a conflict, or gave way to an older one, are kept. Made when needed.
     pub replaced_dir: &'a Path,
     pub now: DateTime<Utc>,
-    pub cancel: &'a AtomicBool,
+    /// Ends the pass, also in the middle of a file.
+    pub cancel: &'a Arc<AtomicBool>,
     /// The system trash, except in tests.
     pub trash: &'a (dyn Fn(&Path) -> Result<(), String> + Sync),
     pub unfinished: &'a Unfinished,
@@ -230,7 +231,7 @@ pub fn preview(root: &Path, folder: &str, provider: &dyn SyncProvider) -> SyncRe
         deletions: Deletions::Ask,
         replaced_dir: Path::new(""),
         now: Utc::now(),
-        cancel: &AtomicBool::new(false),
+        cancel: &Arc::default(),
         trash: &|_| Err("only looking".into()),
         unfinished: &Unfinished::default(),
     };
@@ -884,11 +885,15 @@ fn pool<T: Sync, R: Send>(
 }
 
 fn transfer(pass: &Pass, job: &Transfer, bytes: &Arc<AtomicU64>) -> SyncResult<Step> {
-    let meter = Meter::new(bytes, job.size());
+    let meter = Meter::new(bytes, job.size(), pass.cancel);
     let step = match &job.kind {
         Kind::Upload { here, replaces } => upload(pass, &job.path, here, replaces.as_ref(), &meter),
         Kind::Download { there, here, conflict } => download(pass, &job.path, there, here.as_ref(), *conflict, &meter),
     };
+    if step.is_err() {
+        // Being cut off isn't the file's fault.
+        pass.check_cancel()?;
+    }
     // Also when it failed: there is no more to come.
     meter.finish();
     step

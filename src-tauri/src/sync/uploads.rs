@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -33,11 +33,21 @@ pub struct Meter {
     all: Arc<AtomicU64>,
     file: Arc<AtomicU64>,
     size: u64,
+    /// The pass ends: a large file isn't waited for.
+    cancel: Arc<AtomicBool>,
 }
 
 impl Meter {
-    pub fn new(all: &Arc<AtomicU64>, size: u64) -> Self {
-        Self { all: all.clone(), file: Arc::default(), size }
+    pub fn new(all: &Arc<AtomicU64>, size: u64, cancel: &Arc<AtomicBool>) -> Self {
+        Self { all: all.clone(), file: Arc::default(), size, cancel: cancel.clone() }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.is_cancelled() { Err(io::Error::other("cancelled")) } else { Ok(()) }
     }
 
     /// It can also go back, when some of it has to be sent again.
@@ -67,6 +77,7 @@ struct Outgoing {
 
 impl Read for Outgoing {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.sent.check()?;
         let read = self.content.read(buffer)?;
         self.sent.set(self.from + self.content.position());
         Ok(read)
@@ -88,6 +99,7 @@ impl<'a> Incoming<'a> {
 
 impl Write for Incoming<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.received.check()?;
         let written = self.to.write(bytes)?;
         self.at += written as u64;
         self.received.set(self.at);
@@ -154,7 +166,7 @@ impl Unfinished {
 /// Upload with what a pass would have, for the tests of the services. The meter ends at its size.
 #[cfg(test)]
 pub fn sending<T>(hash: &str, size: usize, unfinished: &Unfinished, upload: impl FnOnce(&Sending) -> T) -> T {
-    upload(&Sending { hash, sent: &Meter::new(&Arc::default(), size as u64), unfinished })
+    upload(&Sending { hash, sent: &Meter::new(&Arc::default(), size as u64, &Arc::default()), unfinished })
 }
 
 #[cfg(test)]
@@ -165,7 +177,7 @@ mod tests {
     #[test]
     fn files_add_up_and_can_go_back() {
         let all = Arc::default();
-        let (a, b) = (Meter::new(&all, 10), Meter::new(&all, 5));
+        let (a, b) = (Meter::new(&all, 10, &Arc::default()), Meter::new(&all, 5, &Arc::default()));
         a.set(8);
         b.set(3);
         a.set(2);

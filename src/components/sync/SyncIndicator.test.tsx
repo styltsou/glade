@@ -21,9 +21,10 @@ let root: Root;
 const set = (folder: Partial<SyncFolder> | null) => act(async () => useStore.getState().setSyncFolder(folder && { ...synced, ...folder }));
 const trigger = () => host.querySelector<HTMLButtonElement>("button");
 const state = () => trigger()?.querySelector("[data-sync-state]")?.getAttribute("data-sync-state");
-const popover = () => document.querySelector<HTMLElement>('[data-slot="popover-content"]');
-const item = (name: string) => [...popover()!.querySelectorAll("button")].find((b) => b.textContent === name);
-const open = () => act(async () => trigger()!.click());
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+const item = (name: string) => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.trim() === name);
+const disabled = (name: string) => item(name)!.getAttribute("aria-disabled") === "true";
+const open = () => act(async () => void trigger()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-12-29T12:00:00Z") });
@@ -80,7 +81,7 @@ it("keeps a short pass in sight for a moment", async () => {
   expect(state()).toBe("synced");
 });
 
-it("goes at once when the folder stops syncing, also from under its open popover", async () => {
+it("goes at once when the folder stops syncing, also from under its open menu", async () => {
   await set({ state: "syncing" });
   await open();
   expect(onOpenChange.mock.calls).toEqual([[true]]);
@@ -92,22 +93,37 @@ it("goes at once when the folder stops syncing, also from under its open popover
 it("opens to the details, and syncs now", async () => {
   await set({ last_synced: "2026-12-29T11:58:00Z", skipped: [{ path: "a:b", reason: "x" }] });
   await open();
-  expect(popover()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
-  expect(popover()!.textContent).toContain("2 minutes ago");
-  expect(popover()!.textContent).toContain("1 file left out.");
+  expect(menu()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
+  expect(menu()!.textContent).toContain("2 minutes ago");
+  expect(menu()!.textContent).toContain("1 file left out.");
   await act(async () => item("Sync now")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_now");
   await set({ state: "syncing", progress: { done: 1, total: 2, bytes: 99_400_000, total_bytes: 154_500_000 } });
-  expect(popover()!.textContent).toContain("1 of 2 files");
-  const bar = popover()!.querySelector('[role="progressbar"]')!;
+  expect(menu()!.textContent).toContain("1 of 2 files");
+  const bar = menu()!.querySelector('[role="progressbar"]')!;
   expect([bar.getAttribute("aria-valuenow"), bar.getAttribute("aria-valuetext")]).toEqual(["64", "1 of 2 files, 99 of 155 MB"]);
-  expect(item("Sync now")!.disabled).toBe(true);
+  expect(disabled("Sync now")).toBe(true);
+});
+
+it("pauses and resumes, and shows it at once", async () => {
+  await set({ state: "syncing" });
+  await open();
+  await act(async () => item("Pause syncing")!.click());
+  expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: true });
+  await set({ state: "paused", last_synced: "2026-12-29T11:58:00Z" });
+  expect(trigger()!.getAttribute("aria-label")).toBe("Google Drive: paused");
+  expect(menu()!.querySelector('[role="status"]')!.textContent).toBe("Paused");
+  expect(menu()!.querySelector("[data-sync-state]")!.getAttribute("data-sync-state")).toBe("paused");
+  expect(menu()!.textContent).toContain("Changes wait until you resume.Last synced 2 minutes ago.");
+  expect(disabled("Sync now")).toBe(true);
+  await act(async () => item("Resume syncing")!.click());
+  expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: false });
 });
 
 it("offers what each state needs, in Settings", async () => {
   await set({ state: "needs_review", deletions: { here: 0, there: 12, files_here: [], files_there: [] } });
   await open();
-  expect(popover()!.textContent).toContain("This sync would delete 12 files in Google Drive.");
+  expect(menu()!.textContent).toContain("This sync would delete 12 files in Google Drive.");
   expect(item("Sync now")).toBeUndefined();
   await act(async () => item("Review…")!.click());
   expect(useStore.getState().settingsOpen).toBe(true);
@@ -116,7 +132,7 @@ it("offers what each state needs, in Settings", async () => {
   await act(async () => vi.advanceTimersByTime(500));
   await set({ state: "signed_out", message: "The sign-in has expired." });
   await open();
-  expect(popover()!.textContent).toContain("The sign-in has expired.");
+  expect(menu()!.textContent).toContain("The sign-in has expired.");
   await act(async () => item("Connect again")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_connect", { provider: "google_drive" });
 });

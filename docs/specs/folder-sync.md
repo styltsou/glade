@@ -66,7 +66,10 @@ connected account, but it has to be signed in to again.
 - **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
   `node_modules`, `target`, symlinks, and empty folders.
 - **Status:** the service's icon with a dot (green: synced, pulsing amber: syncing, amber: waiting for the user,
-  grey: offline, red: failed) beside the folder's name at the foot of the sidebar.
+  grey: offline, a grey ring: paused, red: failed) beside the folder's name at the foot of the sidebar.
+- **Pause:** from the sidebar's sync menu, Settings or the actions. It ends the pass at once, also in the middle
+  of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
+  large upload goes on where it was.
 
 ### Conflicts: last write wins
 
@@ -186,6 +189,7 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | --- | --- |
 | `sync_overview() → SyncOverview` | Reads only what is saved here: no network |
 | `sync_connect({ provider })` | Opens the browser; resolves once signed in, rejects otherwise |
+| `sync_pause({ paused })` | Stops syncing the folder for now, or goes on |
 | `sync_cancel_connect()` | Ends a waiting sign-in |
 | `sync_disconnect({ provider })` | Folders stay linked, as `signed_out` |
 | `sync_set_keys({ provider, clientId, secret })` | The user's own keys. The secret never comes back |

@@ -280,6 +280,19 @@ describe("the open folder", () => {
     expect(calls("sync_disable")).toHaveLength(1);
   });
 
+  it("pauses and resumes the folder", async () => {
+    setUp({ account });
+    overview.folder = synced;
+    await show();
+    await click("Pause");
+    expect(calls("sync_pause")).toEqual([{ paused: true }]);
+    await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
+    expect(panel().textContent).toContain("Changes wait until you resume.");
+    expect(button("Sync now")!.disabled).toBe(true);
+    await click("Resume");
+    expect(calls("sync_pause")).toHaveLength(2);
+  });
+
   it("asks about a large deletion, with neither answer picked beforehand", async () => {
     setUp({ account }, { state: "needs_review", deletions: { here: 14, there: 1, files_here: ["x.md"], files_there: ["y.md"] } });
     await show();
