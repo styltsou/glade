@@ -150,6 +150,9 @@ pub fn collect_notes_recursive(
     Ok(())
 }
 
+/// Between a board's cards in a preview: a control character, so no note has it, where the palette draws a line.
+const BETWEEN_ITEMS: char = '\u{1f}';
+
 /// A board's column names and cards as plain text.
 fn board_text(body: &str) -> String {
     let body = body.split("%% kanban:settings").next().unwrap_or_default();
@@ -175,7 +178,7 @@ fn board_text(body: &str) -> String {
             Some(line.trim()).filter(|l| !l.is_empty())
         })
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(&format!(" {BETWEEN_ITEMS} "))
 }
 
 /// The text around the first match, cut between characters rather than bytes.
@@ -200,7 +203,7 @@ pub fn make_context_preview(body: &str, query: &str) -> String {
     let start = body[..at].char_indices().rev().nth(BEFORE - 1).map_or(0, |(i, _)| i);
     let end = body[at..].char_indices().nth(AFTER).map_or(body.len(), |(i, _)| at + i);
 
-    let mut snippet = body[start..end].replace('\n', " ").trim().to_string();
+    let mut snippet = body[start..end].replace('\n', " ").trim_matches(|c: char| c.is_whitespace() || c == BETWEEN_ITEMS).to_string();
     if start > 0 {
         snippet = format!("…{snippet}");
     }
@@ -246,7 +249,7 @@ mod tests {
         let board = "---\nkanban-plugin: board\n---\n\n## To do\n\n- [ ] Call [Ana](ana.md) ^a1b2\n- [x] Ship **it**\n\n## Done\n\n**Complete**\n- [x] Rest\n\n***\n\n%% kanban:settings\n```\n{\"list-collapse\":[false]}\n```\n%%\n";
         fs::write(dir.path().join("plan.md"), board).unwrap();
         let hits = search(dir.path(), "ship");
-        assert_eq!(hits[0].preview, "To do · Call [Ana](ana.md) · Ship **it** · Done · Rest");
+        assert_eq!(hits[0].preview, "To do \u{1f} Call [Ana](ana.md) \u{1f} Ship **it** \u{1f} Done \u{1f} Rest");
         assert!(hits[0].body.contains("- [x] Ship"));
         assert!(search(dir.path(), "list-collapse").is_empty());
         let tree = vault::build_vault_tree(dir.path()).unwrap();

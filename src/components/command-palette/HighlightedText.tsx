@@ -1,9 +1,18 @@
+import { Fragment } from "react";
+import { InlineSeparator } from "@/components/ui/separator";
+
+/** What the search puts between a board's cards, where a line is drawn. */
+const BETWEEN_ITEMS = "\u001f";
+
 interface HighlightedTextProps {
   text: string;
   query: string;
 }
 
 export function HighlightedText({ text, query }: HighlightedTextProps) {
+  if (text.includes(BETWEEN_ITEMS)) {
+    return <>{text.split(BETWEEN_ITEMS).map((item, i) => <Fragment key={i}>{i > 0 && <InlineSeparator />}<HighlightedText text={item.trim()} query={query} /></Fragment>)}</>;
+  }
   if (!query.trim()) return <>{text}</>;
 
   const terms = query

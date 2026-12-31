@@ -63,8 +63,10 @@ it("shows mixed note states and explains a refused restore beside the note", asy
   } };
   await act(async () => root.render(<AssistantAnswer message={message} running={false} copied={false} onCopy={vi.fn()} onToggleEdits={vi.fn()} />));
   expect(host.textContent).toContain("Some changes have been undone.");
-  expect(host.textContent).toContain("Edited · plan.md · undone");
-  expect(host.querySelector(".assistant-edits li")?.textContent).toBe("Edited plan · undone");
+  expect(host.textContent).toContain("Edited plan.md  undone");
+  expect(host.querySelector(".assistant-edits li")?.textContent).toBe("Edited plan  undone");
+  expect(host.querySelector('.assistant-edits li [data-slot="inline-separator"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("·");
   expect(host.querySelector('button[aria-label="Redo changes to plan.md"]')).not.toBeNull();
   expect(host.querySelector('button[aria-label="Undo changes to other.md"]')).not.toBeNull();
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("The note changed since the turn.");
@@ -256,7 +258,7 @@ it("shows each step where it happened, with file links and changed lines, under 
   expect([...answer.children].map((el) => el.className)).toEqual(["assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-markdown", "assistant-tools", "assistant-answer-actions"]);
   const tools = [...host.querySelectorAll(".assistant-tool")];
   expect(tools.map((t) => t.getAttribute("data-status"))).toEqual(["completed", "completed", "failed", "pending"]);
-  expect(tools[3].textContent).toBe("Run rm old.md · not finished");
+  expect(tools[3].textContent).toBe("Run rm old.md  not finished");
   expect(tools[1].textContent).toContain("+1 −0");
   expect(tools[1].querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
   expect(tools[2].querySelector("summary")?.lastElementChild?.classList.contains("assistant-disclosure-chevron")).toBe(true);
@@ -283,7 +285,7 @@ it("lists what a turn changed, offers Undo for all of it, and says what Undo lef
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Undo changes"]')!.click());
   expect(onToggleEdits).toHaveBeenCalledOnce();
   await render({ id: "cp1", state: "undone", summary, skipped: [["plan.md", "changed since, so it was left as is"]] });
-  expect([...host.querySelectorAll(".assistant-checkpoint li")].map((li) => li.textContent)[0]).toBe("Edited plan · undone");
+  expect([...host.querySelectorAll(".assistant-checkpoint li")].map((li) => li.textContent)[0]).toBe("Edited plan  undone");
   expect(host.querySelector('button[aria-label="Redo changes"]')).not.toBeNull();
   expect(host.textContent).toContain("Left plan as is: changed since, so it was left as is.");
 });

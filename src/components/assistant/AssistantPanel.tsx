@@ -11,6 +11,7 @@ import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
+import { InlineSeparator } from "@/components/ui/separator";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
@@ -411,7 +412,7 @@ function QueuedMessages({ scope, items, paused, running, canResume }: { scope: s
   const [draft, setDraft] = useState("");
   return (
     <div className="assistant-queue" aria-label="Queued messages">
-      <div className="assistant-queue-heading">{paused ? "Queue paused" : "Queued"} · {items.length}</div>
+      <div className="assistant-queue-heading">{paused ? "Queue paused" : "Queued"}<InlineSeparator />{items.length}</div>
       <p className="assistant-queue-hint">Attached context is captured when queued.</p>
       {items.map((item, index) => <div className="assistant-queue-item" key={item.id}>
         {editing === item.id ? <>

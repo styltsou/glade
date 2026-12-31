@@ -23,4 +23,9 @@ function Separator({
   )
 }
 
-export { Separator }
+/** A thin line between two facts in one line of text, for the eye only: they stay apart as words. */
+function InlineSeparator() {
+  return <>{" "}<span aria-hidden data-slot="inline-separator" className="mx-1 inline-block h-3 w-px shrink-0 bg-foreground/20 align-[-0.125em]" />{" "}</>
+}
+
+export { InlineSeparator, Separator }

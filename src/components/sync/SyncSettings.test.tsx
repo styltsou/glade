@@ -174,7 +174,7 @@ describe("accounts", () => {
     setUp({ account });
     await show();
     expect(panel().textContent).toContain("ada@example.com");
-    expect(panel().textContent).toContain("Connected");
+    expect(panel().querySelector(".assistant-agent-name .assistant-agent-state")?.textContent).toBe("Connected");
     expect(panel().textContent).not.toContain("·");
     await click("Disconnect", panel());
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("stay on this computer and in Google Drive");

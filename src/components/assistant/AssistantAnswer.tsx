@@ -1,5 +1,6 @@
 import { Ban, Brain, Check, ChevronDown, CircleAlert, Copy, FilePen, FilePlus, FileText, FolderInput, FolderPen, FolderPlus, Globe, Heading, Link2, ListTree, Loader2, PencilLine, Redo2, Search, ShieldQuestion, Sparkles, SquareTerminal, Trash2, Undo2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { InlineSeparator } from "@/components/ui/separator";
 import { Tip } from "@/components/ui/tooltip";
 import { AssistantMarkdown } from "@/components/assistant/AssistantMarkdown";
 import { parseEdits } from "@/lib/assistantEdits";
@@ -44,8 +45,8 @@ function describeEdit(edit: AppliedEdit, link: (label: string, path?: string) =>
       failed: "edit",
       text: <>
         Edited {link(current(edit.path) ?? edit.title, edit.path)}
-        {edit.changes > 1 && <span className="text-muted-foreground"> · {edit.changes} changes</span>}
-        {edit.skipped ? <span className="text-muted-foreground"> · {edit.skipped} couldn't be placed</span> : null}
+        {edit.changes > 1 && <span className="text-muted-foreground"><InlineSeparator />{edit.changes} changes</span>}
+        {edit.skipped ? <span className="text-muted-foreground"><InlineSeparator />{edit.skipped} couldn't be placed</span> : null}
       </>,
     };
   }
@@ -71,8 +72,8 @@ function EditLine({ edit }: { edit: AppliedEdit }) {
       {edit.status === "applied" ? <Icon className="assistant-edit-icon" aria-hidden /> : <Undo2 className="assistant-edit-icon" aria-hidden />}
       <span>
         {text}
-        {edit.status === "undone" && <span className="text-muted-foreground"> · undone</span>}
-        {edit.error && <span className="text-muted-foreground"> · {edit.error}</span>}
+        {edit.status === "undone" && <span className="text-muted-foreground"><InlineSeparator />undone</span>}
+        {edit.error && <span className="text-muted-foreground"><InlineSeparator />{edit.error}</span>}
       </span>
     </li>
   );
@@ -222,8 +223,8 @@ function ToolDiffView({ diff }: { diff: ToolDiff }) {
       <summary>
         <ToolFile path={diff.path} />
         <span className="assistant-tool-counts">
-          {created && " · new file"}
-          {counts ? <> · <span data-kind="added">+{counts.added}</span> <span data-kind="removed">−{counts.removed}</span></> : !created && " · too large to show"}
+          {created && <><InlineSeparator />new file</>}
+          {counts ? <><InlineSeparator /><span data-kind="added">+{counts.added}</span> <span data-kind="removed">−{counts.removed}</span></> : !created && <><InlineSeparator />too large to show</>}
         </span>
         <DisclosureChevron />
       </summary>
@@ -251,7 +252,7 @@ function ToolLine({ tool, live }: { tool: ToolCall; live: boolean }) {
     <li className="assistant-tool" data-status={tool.status ?? "pending"}>
       <Icon className="assistant-edit-icon" data-spin={running ? "" : undefined} aria-hidden />
       <div className="min-w-0 flex-1">
-        <span><ToolTitle title={tool.title || "Used a tool"} file={touched.length === 1 ? touched[0] : undefined} />{tool.status === "failed" && <span className="text-muted-foreground"> · failed</span>}{unfinished && !live && <span className="text-muted-foreground"> · not finished</span>}</span>
+        <span><ToolTitle title={tool.title || "Used a tool"} file={touched.length === 1 ? touched[0] : undefined} />{tool.status === "failed" && <span className="text-muted-foreground"><InlineSeparator />failed</span>}{unfinished && !live && <span className="text-muted-foreground"><InlineSeparator />not finished</span>}</span>
         {(touched.length > 1 || (touched.length === 1 && !namesFile(tool.title, touched[0]))) && <div className="assistant-tool-files">{touched.map((path) => <ToolFile key={path} path={path} />)}</div>}
         {tool.diffs?.map((diff) => <ToolDiffView key={diff.path} diff={diff} />)}
         {tool.output && (
@@ -289,7 +290,7 @@ function CheckpointDiff({ id, path, label, undone, disabled, restoreError, onTog
   ))}</pre>;
   return (
     <details className="assistant-review-note" onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
-      <summary>{label}{undone && " · undone"}<DisclosureChevron /></summary>
+      <summary><span>{label}{undone && <><InlineSeparator />undone</>}</span><DisclosureChevron /></summary>
       {loading && <p className="assistant-checkpoint-note" role="status">Loading comparison…</p>}
       {error && <p className="assistant-checkpoint-note" data-error="">{error}</p>}
       {comparison}
@@ -302,12 +303,12 @@ function CheckpointDiff({ id, path, label, undone, disabled, restoreError, onTog
 function CheckpointReview({ checkpoint, onToggleEdits, onToggleNote, disabled }: { checkpoint: TurnCheckpoint; onToggleEdits: () => void; onToggleNote: (path: string) => void; disabled: boolean }) {
   const { summary } = checkpoint;
   const items = [
-    ...(summary.retitled ?? []).map(({ path }) => ({ path, label: `Retitled · ${path}` })),
-    ...summary.changed.map((path) => ({ path, label: `Edited · ${path}` })),
-    ...summary.created.map((path) => ({ path, label: `Created · ${path}` })),
-    ...summary.deleted.map((path) => ({ path, label: `Deleted · ${path}` })),
-    ...summary.moved.map(([from, path]) => ({ path, label: `Moved · ${from} → ${path}` })),
-    ...(summary.relinked ?? []).map((path) => ({ path, label: `Updated links · ${path}` })),
+    ...(summary.retitled ?? []).map(({ path }) => ({ path, label: `Retitled ${path}` })),
+    ...summary.changed.map((path) => ({ path, label: `Edited ${path}` })),
+    ...summary.created.map((path) => ({ path, label: `Created ${path}` })),
+    ...summary.deleted.map((path) => ({ path, label: `Deleted ${path}` })),
+    ...summary.moved.map(([from, path]) => ({ path, label: `Moved ${from} → ${path}` })),
+    ...(summary.relinked ?? []).map((path) => ({ path, label: `Updated links in ${path}` })),
   ];
   const undone = new Set(undoneCheckpointPaths(checkpoint));
   const mixed = undone.size > 0 && undone.size < checkpointPaths(summary).length;
@@ -352,7 +353,7 @@ function CheckpointView({ checkpoint, onToggleEdits, onToggleNote, disabled }: {
             return (
               <li key={i} className="assistant-edit" data-status={undone ? "undone" : "applied"}>
                 <Icon className="assistant-edit-icon" aria-hidden />
-                <span className="min-w-0"><FriendlyText line={line} lookup={lookup} />{undone && <span className="text-muted-foreground"> · undone</span>}{partlyUndone && <span className="text-muted-foreground"> · some undone</span>}</span>
+                <span className="min-w-0"><FriendlyText line={line} lookup={lookup} />{undone && <span className="text-muted-foreground"><InlineSeparator />undone</span>}{partlyUndone && <span className="text-muted-foreground"><InlineSeparator />some undone</span>}</span>
               </li>
             );
           })}

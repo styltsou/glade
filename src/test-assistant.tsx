@@ -144,7 +144,7 @@ applyToDOM("claude", "dark");
 function Preview() {
   const open = useAssistant((s) => s.open);
   return <TooltipProvider><div className="app-frame flex h-screen flex-col bg-sidebar text-foreground">
-    <header className="flex h-10 shrink-0 items-center justify-between px-3 text-xs text-muted-foreground"><span>Glade · Component preview</span><button aria-label="Toggle assistant" className="assistant-icon" onClick={() => useAssistant.getState().toggle()}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={open} /></span></button></header>
+    <header className="flex h-10 shrink-0 items-center justify-between px-3 text-xs text-muted-foreground"><span>Glade component preview</span><button aria-label="Toggle assistant" className="assistant-icon" onClick={() => useAssistant.getState().toggle()}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={open} /></span></button></header>
     <div className="relative flex min-h-0 flex-1"><div className="document-area sidebar-motion mx-1.5 mb-1.5 flex min-w-0 flex-1" style={{ marginRight: open ? 0 : 6 }}><div className="pane-area flex min-w-0 flex-1"><div className="relative flex min-w-0 flex-1"><main className="surface-page flex-1 p-10"><h1 className="text-2xl font-medium">Product ideas</h1><p className="mt-4 text-sm text-muted-foreground">A quiet place to shape the next version.</p></main></div></div></div><AssistantDock scope={scope} /></div>
   </div><SettingsDialog /></TooltipProvider>;
 }

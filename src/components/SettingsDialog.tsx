@@ -14,6 +14,7 @@ import { AssistantSettings } from "@/components/assistant/AssistantSettings";
 import { SyncSettings } from "@/components/sync/SyncSettings";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
@@ -128,55 +129,55 @@ export function SettingsDialog() {
               ))}
             </Tabs.List>
           {sections.map(({ id }) => (
-            // The scrollbar's 10px are always kept free, so every section has the same right edge.
-            <Tabs.Content
-              key={id}
-              value={id}
-              className="flex min-w-0 flex-1 flex-col gap-8 overflow-y-auto overscroll-contain py-4 pr-3.5 pl-6 outline-none [scrollbar-gutter:stable] data-[state=inactive]:hidden"
-            >
-              {id === "appearance" && <>
-                <Section heading="Colors">
-                  <Row label="Mode">
-                    <Segmented
-                      label="Mode"
-                      value={shownMode}
-                      onChange={pickMode}
-                      options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
-                    />
-                  </Row>
-                  <Row label="Theme"><ThemePicker /></Row>
-                </Section>
-                <Section heading="Look">
-                  <Row label="Style" hint="Icons, buttons, checkboxes, and the graph.">
-                    <Segmented
-                      label="Style"
-                      value={iconStyle}
-                      onChange={setIconStyle}
-                      options={STYLES}
-                    />
-                  </Row>
-                  <AppIconSetting />
-                </Section>
-                {AI_ENABLED && <Section heading="Window">
-                  <Row label="Sidebar position" hint="The chat takes the other side.">
-                    <Segmented label="Sidebar position" value={layout} onChange={setLayout} options={SIDEBAR_SIDES} />
-                  </Row>
-                </Section>}
-              </>}
-              {id === "notes" && <>
-                <Section heading="Names">
-                  <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
-                    <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
-                  </Row>
-                </Section>
-                <Section heading="Files">
-                  <Row label="Show PDFs" hint="Lists PDFs in the sidebar, folder overviews, search and recent files. Links to them open either way.">
-                    <Switch aria-label="Show PDFs" checked={showPdfs} onCheckedChange={setShowPdfs} />
-                  </Row>
-                </Section>
-              </>}
-              {id === "sync" && <SyncSettings />}
-              {id === "ai" && <AssistantSettings />}
+            <Tabs.Content key={id} value={id} className="min-w-0 flex-1 outline-none data-[state=inactive]:hidden">
+              {/* The scrollbar floats in the right padding: the space is the same on both sides, and nothing moves when it comes and goes. */}
+              <ScrollArea type="auto" className="h-full" viewportClassName="overscroll-contain">
+                <div className="flex flex-col gap-8 px-6 py-4">
+                  {id === "appearance" && <>
+                    <Section heading="Colors">
+                      <Row label="Mode">
+                        <Segmented
+                          label="Mode"
+                          value={shownMode}
+                          onChange={pickMode}
+                          options={MODES.map((m) => ({ id: m.id, label: <><m.icon className="size-3.5" />{m.label}</> }))}
+                        />
+                      </Row>
+                      <Row label="Theme"><ThemePicker /></Row>
+                    </Section>
+                    <Section heading="Look">
+                      <Row label="Style" hint="Icons, buttons, checkboxes, and the graph.">
+                        <Segmented
+                          label="Style"
+                          value={iconStyle}
+                          onChange={setIconStyle}
+                          options={STYLES}
+                        />
+                      </Row>
+                      <AppIconSetting />
+                    </Section>
+                    {AI_ENABLED && <Section heading="Window">
+                      <Row label="Sidebar position" hint="The chat takes the other side.">
+                        <Segmented label="Sidebar position" value={layout} onChange={setLayout} options={SIDEBAR_SIDES} />
+                      </Row>
+                    </Section>}
+                  </>}
+                  {id === "notes" && <>
+                    <Section heading="Names">
+                      <Row label="Show notes by" hint="Names notes in the sidebar, tabs, breadcrumbs and Home.">
+                        <Segmented label="Show notes by" value={noteLabel} onChange={setNoteLabel} options={NOTE_LABELS} />
+                      </Row>
+                    </Section>
+                    <Section heading="Files">
+                      <Row label="Show PDFs" hint="Lists PDFs in the sidebar, folder overviews, search and recent files. Links to them open either way.">
+                        <Switch aria-label="Show PDFs" checked={showPdfs} onCheckedChange={setShowPdfs} />
+                      </Row>
+                    </Section>
+                  </>}
+                  {id === "sync" && <SyncSettings />}
+                  {id === "ai" && <AssistantSettings />}
+                </div>
+              </ScrollArea>
             </Tabs.Content>
           ))}
         </Tabs.Root>

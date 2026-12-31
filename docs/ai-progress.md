@@ -191,8 +191,9 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ### 2026-12-31 — Clearer agent rows
 
-- **Changed:** an agent's version sits beside its name, and the line under it says one thing, such as "Signed in with ChatGPT", instead of facts joined with dots. The accounts in Settings → Sync share these rows.
-- **Checked:** the full frontend suite (1,516 tests) and TypeScript. Looked at with sample agents in dark and light, not with real ones in the desktop app.
+- **Changed:** an agent's version and state (a pill: "In use", "Ready") sit beside its name, and the line under it says one thing, such as "Signed in with ChatGPT", instead of facts joined with dots. The accounts in Settings → Sync share these rows.
+- **Changed:** the chat separates facts with a thin line (`InlineSeparator`) instead of a dot, and the review list reads "Edited plan.md".
+- **Checked:** the full frontend suite (1,517 tests) and TypeScript. Looked at with sample agents in dark and light, not with real ones in the desktop app.
 
 ### 2026-12-30 — Agent installs outlive Settings
 

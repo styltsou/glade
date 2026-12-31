@@ -17,6 +17,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
   host = document.createElement("div"); document.body.append(host);
   root = createRoot(host);
 });

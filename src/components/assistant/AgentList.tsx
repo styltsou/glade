@@ -125,6 +125,9 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
             : step?.step === "browser" ? "Finish signing in in your browser"
             : step?.step === "terminal" ? "Finish signing in in the terminal window, then come back."
             : detail;
+          // Not beside a button that says the same, such as Install.
+          const byHand = agent.id === "antigravity" && (!agent.runtime || agent.auth === "unknown");
+          const showState = !installing && !step && ((isSelected && ready) || (!action && !byHand));
           const choose = () => { if (selectable && !isSelected) onSelect!(agent.id); };
           return (
             <div key={agent.id} className="assistant-agent-item">
@@ -140,7 +143,7 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                 onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); } }}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="assistant-agent-name">{agent.name}{agent.runtime && agent.version && <span className="assistant-agent-version">{agent.version}</span>}</div>
+                  <div className="assistant-agent-name">{agent.name}{agent.runtime && agent.version && <span className="assistant-agent-version">{agent.version}</span>}{showState && <span className="assistant-agent-state" data-tone={tone}>{state}</span>}</div>
                   {line && <div className="assistant-agent-detail">{line}</div>}
                   {installing && progress?.stage === "downloading" && progress.total ? (
                     <div className="assistant-agent-progress" aria-hidden><span style={{ width: `${Math.min(100, (progress.received / progress.total) * 100)}%` }} /></div>
@@ -164,12 +167,9 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                     <Button variant="outline" size="sm" onClick={() => install(agent.id)}>Install</Button>
                   ) : action === "sign-in" ? (
                     <Button variant="outline" size="sm" onClick={() => void signIn(agent.id)}>Sign in</Button>
-                  ) : (
-                    <>
-                      {agent.update && <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => install(agent.id)}>Update</Button></Tip>}
-                      <span className="assistant-agent-state" data-tone={tone}>{state}</span>
-                    </>
-                  )}
+                  ) : agent.update ? (
+                    <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => install(agent.id)}>Update</Button></Tip>
+                  ) : null}
                 </div>
               </div>
               {step?.step === "choose" && (

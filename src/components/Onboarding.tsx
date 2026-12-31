@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ChevronLeft, ChevronRight, Monitor, Moon, Sun } from "lucide-react";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/button";
+import { InlineSeparator } from "@/components/ui/separator";
 import { applyToDOM, resolveMode } from "@/store/slices/themeSlice";
 import { effectiveMode, themes, type ThemeId, type ThemeMode } from "@/themes";
 import { cn } from "@/lib/utils";
@@ -195,7 +196,7 @@ export function Onboarding() {
 
         {assistant?.supported && (
           <section className="mb-8">
-            <h2 className="text-xs font-medium text-muted-foreground">Writing assistant <span className="font-normal text-muted-foreground/70">· optional</span></h2>
+            <h2 className="text-xs font-medium text-muted-foreground">Writing assistant<InlineSeparator /><span className="font-normal text-muted-foreground/70">optional</span></h2>
             <p className="mt-1 mb-2.5 text-[13px] leading-relaxed text-muted-foreground">
               Ask about your notes and change them with a coding agent you already use. It works in your notes folder with its own tools and asks before anything beyond editing notes. You can set this up later in Settings → AI.
             </p>

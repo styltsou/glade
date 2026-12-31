@@ -186,7 +186,7 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
       <div className="assistant-agent-row">
         <span className="assistant-agent-icon"><ProviderIcon provider={id} className="size-[18px]" /></span>
         <div className="min-w-0 flex-1">
-          <div className="assistant-agent-name">{name}</div>
+          <div className="assistant-agent-name">{name}{account && configured && !connecting && <span className="assistant-agent-state" data-tone="ready">Connected</span>}</div>
           <div className="assistant-agent-detail">{detail}</div>
         </div>
         {connecting ? (
@@ -196,17 +196,14 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
           </div>
         ) : !configured ? (
           <RowActions away={editing}>
-            <Button ref={edit} variant="outline" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
+            <Button ref={edit} variant="secondary" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
           </RowActions>
         ) : account ? (
-          <div className="flex items-center gap-3">
-            <span className="assistant-agent-state" data-tone="ready">Connected</span>
-            <ActionButton variant="destructive-outline" busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
-          </div>
+          <ActionButton variant="destructive-outline" busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
         ) : (
           <RowActions away={editing}>
             {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
-            <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
+            <Button size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
           </RowActions>
         )}
       </div>
