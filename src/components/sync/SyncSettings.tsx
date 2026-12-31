@@ -1,13 +1,15 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ChevronRight, LoaderCircle } from "lucide-react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { confirmDialog } from "@/components/ConfirmDialog";
+import { EASE_OUT } from "@/components/board/motion";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
@@ -57,9 +59,36 @@ function useAttempt() {
   return { busy, error, attempt };
 }
 
-/** Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right. */
-const PANEL = "mt-1 mb-3 ml-8 rounded-lg bg-foreground/[0.04] p-4";
+/**
+ * Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right.
+ * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
+ */
+function Panel({ children, ...props }: { children: React.ReactNode; role?: string; "aria-label"?: string }) {
+  const present = useIsPresent();
+  const reduceMotion = useReducedMotion();
+  const away = reduceMotion ? { opacity: 0 } : { height: 0, marginTop: 0, marginBottom: 0, opacity: 0 };
+  return (
+    <motion.div
+      {...props}
+      // On its way out it can't be answered any more.
+      {...(!present && { inert: "" })}
+      initial={away}
+      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.18, ease: EASE_OUT } }}
+      exit={{ ...away, transition: { duration: 0.12, ease: EASE_OUT } }}
+      // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
+      onUpdate={() => {}}
+      // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
+      className="ml-8 overflow-clip rounded-lg bg-foreground/[0.04]"
+    >
+      <div className="p-4">{children}</div>
+    </motion.div>
+  );
+}
 const PANEL_ACTIONS = "mt-4 flex items-center justify-end gap-2";
+
+/** The buttons of a row, away while its panel is open. They keep their room, so the row stays as it is. */
+const RowActions = ({ away, children }: { away: boolean; children: React.ReactNode }) =>
+  <div className={cn("flex gap-2 duration-100", away ? "invisible opacity-0 transition-[opacity,visibility]" : "transition-opacity")}>{children}</div>;
 
 /** Under a row, in line with its text. */
 const ErrorLine = ({ children }: { children: string }) =>
@@ -121,6 +150,12 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
   const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
   const [editing, setEditing] = useState(false);
+  const edit = useRef<HTMLButtonElement>(null);
+  const done = () => {
+    setEditing(false);
+    // Back to the button that opened the form, once it is there again.
+    requestAnimationFrame(() => edit.current?.focus({ preventScroll: true }));
+  };
   const signInError = useStore((s) => (s.syncSignInError?.provider === id ? s.syncSignInError.message : ""));
 
   const disconnect = async () => {
@@ -141,19 +176,23 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
       <Row icon={<ProviderIcon provider={id} className="size-5" />} label={name} hint={hint}>
         {connecting ? (
           <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
-        ) : editing ? null : !configured ? (
-          <Button variant="outline" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
+        ) : !configured ? (
+          <RowActions away={editing}>
+            <Button ref={edit} variant="outline" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
+          </RowActions>
         ) : account ? (
           <ActionButton busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
         ) : (
-          <div className="flex gap-2">
-            {own_key && <Button variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
+          <RowActions away={editing}>
+            {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
             <Button variant="outline" size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
-          </div>
+          </RowActions>
         )}
       </Row>
       <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
-      {editing && !connecting && <KeysForm provider={provider} onDone={() => setEditing(false)} />}
+      <AnimatePresence initial={false}>
+        {editing && !connecting && <Panel key="keys"><KeysForm provider={provider} onDone={done} /></Panel>}
+      </AnimatePresence>
     </div>
   );
 }
@@ -186,7 +225,6 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   return (
     <form
       aria-label={`Keys for ${name}`}
-      className={PANEL}
       onSubmit={(event) => { event.preventDefault(); void save(); }}
     >
       <p className="text-[12px] leading-[1.5] text-muted-foreground">
@@ -253,8 +291,9 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
           <Button variant="outline" size="sm" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
         )}
       </Row>
+      <AnimatePresence initial={false}>
       {state === "needs_review" && (
-        <div className={PANEL}>
+        <Panel key="review">
           <p className="text-[12px] leading-[1.5]">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
           {folder.deletions && (
             <div className="mt-1.5">
@@ -271,8 +310,9 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
             <Button variant="outline" size="sm" disabled={review.busy} className="text-destructive hover:text-destructive" onClick={() => answer(true)}>Delete them</Button>
             <ActionButton variant="default" busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
           </div>
-        </div>
+        </Panel>
       )}
+      </AnimatePresence>
       <ErrorLine>{review.error}</ErrorLine>
       {skipped.length > 0 && (
         <div className="pl-8">
@@ -361,10 +401,13 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
         hint={placeOf(provider.id, provider, existing?.name ?? name)}
       >
         {/* Not before the folders are known: it could make a second one for a folder already there. */}
-        {!merge && <ActionButton busy={busy} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>}
+        <RowActions away={!!merge}>
+          <ActionButton busy={busy && !merge} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>
+        </RowActions>
       </Row>
+      <AnimatePresence initial={false}>
       {merge && existing && (
-        <div role="group" aria-label="Merge the folders" className={PANEL}>
+        <Panel key="merge" role="group" aria-label="Merge the folders">
           <p className="text-[12px] leading-[1.5]">“{name}” and “{existing.name}” in {provider.name} both have files. Merging them deletes nothing:</p>
           <ul className="mt-1 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
             {mergeLines(merge, provider.name).map((line) => <li key={line}>{line}</li>)}
@@ -378,8 +421,9 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMerge(null)}>Cancel</Button>
             <ActionButton variant="default" busy={busy} onClick={() => void attempt(enable)}>Merge and sync</ActionButton>
           </div>
-        </div>
+        </Panel>
       )}
+      </AnimatePresence>
       <ErrorLine>{error}</ErrorLine>
       {!!folders?.length && (
         <div className="pl-8">

@@ -108,7 +108,9 @@ describe("accounts", () => {
     refusal = null;
     await submit();
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
-    expect(panel().querySelector("form")).toBeNull();
+    // It shrinks away, and can't be sent again meanwhile.
+    expect(panel().querySelector("form")!.closest("[inert]")).not.toBeNull();
+    await vi.waitFor(() => expect(panel().querySelector("form")).toBeNull());
   });
 
   it("changes and removes the user's own keys, but doesn't offer that for the build's", async () => {
