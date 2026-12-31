@@ -69,7 +69,9 @@ connected account, but it has to be signed in to again.
   grey: offline, a grey ring: paused, red: failed) beside the folder's name at the foot of the sidebar.
 - **Pause:** from the sidebar's sync menu, Settings or the actions. It ends the pass at once, also in the middle
   of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
-  large upload goes on where it was.
+  large upload goes on where it was. There is no separate "stop": a folder that isn't wanted any more stays paused.
+- **Set up again:** only where trying again is no help (`stuck`: the folder is gone from the service, belongs to another
+  account of it, or Glade's record is damaged). It forgets the link and the baseline.
 
 ### Conflicts: last write wins
 
@@ -91,7 +93,7 @@ A file deleted on one side and edited on the other is kept: the edit wins.
   is newer here, and files deleted here since come back.
 - **Closed or offline for long:** the baseline stays, so the next pass knows what each side did since.
   Files deleted elsewhere go to the trash here, unless they were edited here meanwhile.
-- **Stopped, then set up again:** stopping drops the baseline, so it is a first setup again. Files
+- **Set up again, or moved to another service:** that drops the baseline, so it is a first setup again. Files
   deleted on one side in the meantime come back. Signing out alone keeps the baseline.
 - "Later" is the file's modified time. An old copy of a folder made with new times (some copy tools,
   `git clone`) looks later than it is; the list of differing files is there to catch that. The created date
@@ -104,9 +106,11 @@ only once the new sign-in worked; one that fails or is given up on changes nothi
 
 - **The old account** is signed out on this computer. The keys of both services stay, so switching back is one sign-in.
 - **A pass that still runs** with the old service ends at its next request, and a question about deletions goes away undecided.
-- **Folders don't move by themselves.** Each keeps its link and baseline and shows as not syncing, paused ones too.
-  Switching back resumes them as after being closed for long.
-- **Moving a folder** is "Sync with Dropbox" in Settings, for one folder at a time. It replaces the link and drops the
+- **The open folder goes along** (`moveSync`): it syncs with the folder of its name at the new service, or a new one.
+  If both have files that differ, Settings shows what merging does and waits. One the user paused stays paused, and moves when it is resumed.
+- **Other folders** keep their link and baseline. Opened, they show as not syncing yet, with "Sync with Dropbox" in the
+  sidebar's sync menu and in Settings. Switching back instead resumes them as after being closed for long.
+- **Moving a folder** replaces the link and drops the
   baseline, so it is a first setup: both sides are merged and nothing is deleted. The files at the old service stay
   there and get no more changes. Notes on unfinished uploads are dropped, and a pause ends.
 - **Other computers** stay with the old service until they are switched as well. Until then the two don't see each
@@ -212,7 +216,7 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | `sync_remote_folders({ provider }) → SyncRemoteFolder[]` | |
 | `sync_preview({ provider, remoteId }) → SyncPreview` | What `sync_enable` with that folder would do first. Changes nothing |
 | `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one. Moves a folder linked to another service over |
-| `sync_disable()` | Files stay on both sides |
+| `sync_disable()` | Forgets the link, to set the folder up again. Files stay on both sides |
 | `sync_now()` | |
 | `sync_review({ apply })` | Answers `needs_review`: delete them, or keep and bring back |
 | `sync_download({ provider, remoteId, name, parent }) → string` | Makes `parent/name`, links it, returns its path. Opening it syncs it |

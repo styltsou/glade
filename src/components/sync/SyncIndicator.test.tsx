@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { SyncFolder } from "@/types";
+import type { SyncFolder, SyncOverview } from "@/types";
 
 const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown): Promise<unknown> => null));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {}, isTauri: () => false }));
@@ -12,7 +12,7 @@ import { SyncIndicator } from "./SyncIndicator";
 
 const initial = useStore.getState();
 const synced: SyncFolder = {
-  provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [],
+  provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, stuck: false, deletions: null, skipped: [],
 };
 const onOpenChange = vi.fn();
 let host: HTMLDivElement;
@@ -137,17 +137,39 @@ it("offers what each state needs, in Settings", async () => {
   expect(invoke).toHaveBeenCalledWith("sync_connect", { provider: "google_drive" });
 });
 
-it("says when Glade switched to another service, whatever state it was left in", async () => {
-  await act(async () => useStore.setState({ sync: { folder: null, providers: [
+it("goes on at the service Glade uses now, whether it was left behind or paused", async () => {
+  const providers: SyncOverview["providers"] = [
     { id: "google_drive", name: "Google Drive", configured: true, connecting: false, account: null },
     { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "" } },
-  ] } }));
-  await set({ state: "paused" });
-  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Google Drive: not syncing", "signed_out"]);
+  ];
+  let there: unknown[] = [];
+  invoke.mockImplementation(async (command) => command === "sync_overview" ? { providers, folder: useStore.getState().sync!.folder }
+    : command === "sync_remote_folders" ? there
+    : command === "sync_preview" ? { same: 0, only_here: 1, only_there: 1, newer_here: 0, newer_there: 0, differing: [] } : null);
+  await act(async () => useStore.setState({ sync: { folder: null, providers } }));
+  await set({ state: "signed_out", message: "Connect Google Drive to go on syncing." });
+  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Dropbox: this folder isn't syncing yet", "signed_out"]);
   await open();
-  expect(menu()!.textContent).toContain("Glade now uses Dropbox.");
-  expect(item("Resume syncing")).toBeUndefined();
+  expect(menu()!.textContent).toContain("This folder last synced with Google Drive.");
+  expect(item("Connect again")).toBeUndefined();
+  await act(async () => item("Pause syncing")!.click());
+  expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: true });
+
+  await set({ state: "paused" });
+  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Dropbox: paused", "paused"]);
+  await act(async () => item("Resume syncing")!.click());
+  expect(invoke).toHaveBeenCalledWith("sync_enable", { provider: "dropbox", remoteId: null });
+  expect(invoke).not.toHaveBeenCalledWith("sync_pause", { paused: false });
+  expect(useStore.getState().settingsOpen).toBe(false);
+
+  // Mixing two folders is for the user to decide.
+  invoke.mockClear();
+  there = [{ id: "id:1", name: "notes" }];
+  await set({ state: "signed_out" });
   await act(async () => item("Sync with Dropbox")!.click());
-  expect(useStore.getState().settingsOpen).toBe(true);
-  expect(invoke).not.toHaveBeenCalledWith("sync_connect", expect.anything());
+  expect(useStore.getState().syncMerge).toMatchObject({ root: "/notes", remoteId: "id:1" });
+  expect(invoke).not.toHaveBeenCalledWith("sync_enable", expect.anything());
+  await act(async () => useStore.getState().setSettingsOpen(true));
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  invoke.mockImplementation(async () => null);
 });

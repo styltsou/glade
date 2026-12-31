@@ -8,7 +8,7 @@ import { useStore } from "@/store";
 
 const initial = useStore.getState();
 const folder = (state: SyncFolder["state"], remote_name = "Notes"): SyncFolder => ({
-  provider: "google_drive", remote_id: remote_name, remote_name, state, last_synced: null, progress: null, message: null, deletions: null, skipped: [],
+  provider: "google_drive", remote_id: remote_name, remote_name, state, last_synced: null, progress: null, message: null, stuck: false, deletions: null, skipped: [],
 });
 const overview = (open: SyncFolder | null, connected = true): SyncOverview => ({
   providers: [{ id: "google_drive", name: "Google Drive", configured: true, connecting: false, account: connected ? { id: "1", name: "Ada", email: "ada@example.com" } : null }],

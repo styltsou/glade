@@ -100,7 +100,7 @@ it("docks again when reopened, and the next close is a wipe again", () => {
 it("keeps the peek while the sync menu is open, and lets it go after", async () => {
   await act(async () => useStore.setState({
     target: { kind: "folder", path: "/notes" },
-    sync: { providers: [], folder: { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, deletions: null, skipped: [] } },
+    sync: { providers: [], folder: { provider: "google_drive", remote_id: "r0", remote_name: "Notes", state: "synced", last_synced: null, progress: null, message: null, stuck: false, deletions: null, skipped: [] } },
   }));
   setCollapsed(true);
   const peek = preview(true);

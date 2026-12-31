@@ -68,6 +68,8 @@ pub struct FolderStatus {
     pub last_synced: Option<DateTime<Utc>>,
     pub progress: Option<Moved>,
     pub message: Option<String>,
+    /// It can't go on as it was set up, so trying again is no help.
+    pub stuck: bool,
     pub deletions: Option<Review>,
     pub skipped: Vec<Skipped>,
 }
@@ -83,6 +85,7 @@ impl FolderStatus {
             last_synced,
             progress: None,
             message: None,
+            stuck: false,
             deletions: None,
             skipped: Vec::new(),
         };
@@ -124,7 +127,7 @@ impl FolderStatus {
     fn pause(&mut self, paused: bool) {
         if paused {
             // A question comes back with the next pass.
-            *self = Self { state: SyncState::Paused, progress: None, message: None, deletions: None, ..self.clone() };
+            *self = Self { state: SyncState::Paused, progress: None, message: None, stuck: false, deletions: None, ..self.clone() };
         } else if self.state == SyncState::Paused {
             self.begin(true, false);
         }
@@ -132,6 +135,7 @@ impl FolderStatus {
 
     fn end(&mut self, result: Result<Outcome, Failure>, now: DateTime<Utc>) {
         self.progress = None;
+        self.stuck = matches!(&result, Err(failure) if failure.stuck);
         let out = match result {
             Ok(out) => out,
             // Being offline doesn't answer the question.
@@ -143,14 +147,14 @@ impl FolderStatus {
                 return;
             }
         };
-        let stuck = out.failed > 0 && out.moved == 0;
+        let failed = out.failed > 0 && out.moved == 0;
         self.deletions = out.needs_review.map(|Counts { here, there }| Review {
             here,
             there,
             files_here: out.deletes_here,
             files_there: out.deletes_there,
         });
-        self.state = match (&self.deletions, stuck) {
+        self.state = match (&self.deletions, failed) {
             (Some(_), _) => SyncState::NeedsReview,
             (None, true) => SyncState::Error,
             (None, false) => SyncState::Synced,
@@ -160,7 +164,7 @@ impl FolderStatus {
             failed => format!("{failed} files couldn't be synced"),
         });
         self.skipped = out.skipped.into_iter().map(|(path, reason)| Skipped { path, reason }).collect();
-        if !stuck {
+        if !failed {
             self.last_synced = Some(now);
         }
     }
@@ -171,6 +175,7 @@ impl FolderStatus {
 struct Failure {
     state: SyncState,
     message: String,
+    stuck: bool,
 }
 
 impl From<SyncError> for Failure {
@@ -180,7 +185,8 @@ impl From<SyncError> for Failure {
             SyncError::SignedOut | SyncError::NotConfigured(_) | SyncError::BadKeys(_) => SyncState::SignedOut,
             _ => SyncState::Error,
         };
-        Self { state, message: error.to_string() }
+        let stuck = matches!(error, SyncError::RemoteFolderMissing | SyncError::RecordDamaged);
+        Self { state, message: error.to_string(), stuck }
     }
 }
 
@@ -195,7 +201,8 @@ fn check_account(link: &Link, connected: Option<&Account>) -> Result<(), Failure
         }
         None => format!("Connect {service} as {needed} to go on syncing."),
     };
-    Err(Failure { state: SyncState::SignedOut, message })
+    // With another account of the service it can be set up afresh.
+    Err(Failure { state: SyncState::SignedOut, message, stuck: connected.is_some() })
 }
 
 /// When the next pass is due.
@@ -809,6 +816,7 @@ mod tests {
             last_synced: None,
             progress: None,
             message: None,
+            stuck: false,
             deletions: None,
             skipped: Vec::new(),
         }
@@ -833,10 +841,14 @@ mod tests {
             (SyncError::BadKeys("X"), SyncState::SignedOut),
             (SyncError::StorageFull, SyncState::Error),
             (SyncError::RemoteFolderMissing, SyncState::Error),
+            (SyncError::RecordDamaged, SyncState::Error),
             (SyncError::Local("x".into()), SyncState::Error),
         ] {
-            let status = ended(Err(error.clone()));
-            assert_eq!((status.state, status.message, status.last_synced), (state, Some(error.to_string()), None));
+            let mut status = ended(Err(error.clone()));
+            assert_eq!(status.stuck, matches!(error, SyncError::RemoteFolderMissing | SyncError::RecordDamaged));
+            assert_eq!((status.state, status.message.clone(), status.last_synced), (state, Some(error.to_string()), None));
+            status.end(Ok(Outcome::default()), Utc::now());
+            assert!(!status.stuck);
         }
     }
 
@@ -910,7 +922,7 @@ mod tests {
         assert_eq!(check_account(&link, Some(&account("1"))), Ok(()));
         for connected in [None, Some(account("2"))] {
             let failure = check_account(&link, connected.as_ref()).unwrap_err();
-            assert_eq!(failure.state, SyncState::SignedOut);
+            assert_eq!((failure.state, failure.stuck), (SyncState::SignedOut, connected.is_some()));
             assert!(failure.message.contains("me@example.com"), "{}", failure.message);
         }
     }
@@ -922,7 +934,7 @@ mod tests {
         status.skipped = vec![Skipped { path: "a".into(), reason: "b".into() }];
         assert_eq!(serde_json::to_value(&status).unwrap(), serde_json::json!({
             "provider": "google_drive", "remote_id": "f", "remote_name": "Notes", "state": "needs_review",
-            "last_synced": "1970-01-01T00:00:00Z", "progress": null, "message": null,
+            "last_synced": "1970-01-01T00:00:00Z", "progress": null, "message": null, "stuck": false,
             "deletions": { "here": 1, "there": 2, "files_here": ["c"], "files_there": [] }, "skipped": [{ "path": "a", "reason": "b" }],
         }));
     }

@@ -181,8 +181,10 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
         let _one = manager.set_up_one();
         let base = base_dir()?;
         check_root(&base, app.path().home_dir().ok().as_deref(), &root)?;
-        let moves = state::peek(&base, &root).is_some_and(|link| link.provider != provider);
-        if state::is_linked(&base, &root) && !moves {
+        let linked = state::is_linked(&base, &root);
+        // Also from a record that can't be read.
+        let moves = linked && state::peek(&base, &root).is_none_or(|link| link.provider != provider);
+        if linked && !moves {
             return Err(SyncError::Local("This folder already syncs".into()));
         }
         if let Some(id) = &remote_id {
@@ -206,6 +208,7 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
     .await
 }
 
+/// Forget how the folder syncs, to set it up another way.
 #[tauri::command]
 pub async fn sync_disable(window: Window) -> Result<(), AppError> {
     blocking(move || {

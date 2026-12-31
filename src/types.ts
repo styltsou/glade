@@ -157,6 +157,8 @@ export interface SyncFolder {
   progress: { done: number; total: number; bytes: number; total_bytes: number } | null;
   /** What went wrong, for `offline`, `signed_out` and `error`. */
   message: string | null;
+  /** It can't go on as it was set up: its folder there is gone, or belongs to another account. */
+  stuck: boolean;
   /** For `needs_review`: how many files the sync would delete, on which side, and which (the first of very many). */
   deletions: { here: number; there: number; files_here: string[]; files_there: string[] } | null;
   /** Files that could not be synced, with why. */

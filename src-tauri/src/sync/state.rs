@@ -70,15 +70,15 @@ pub fn is_linked(base: &Path, root: &Path) -> bool {
 }
 
 /// A damaged record is moved aside and reported once; what is left of it goes on without the
-/// baseline, which can only merge. If not even the link can be read, it stays an error until sync
-/// is turned off or set up again.
+/// baseline, which can only merge. If not even the link can be read, it stays an error until the
+/// folder is set up again.
 pub fn load(base: &Path, root: &Path) -> SyncResult<Option<(Link, Files)>> {
     let file = link_file(base, root);
     let bytes = match fs::read(&file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return if damaged_file(base, root).exists() {
-                Err(SyncError::Local("Glade's record of this folder's sync is damaged. Turn sync off and on again.".into()))
+                Err(SyncError::RecordDamaged)
             } else {
                 Ok(None)
             };

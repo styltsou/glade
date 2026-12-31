@@ -34,6 +34,9 @@ pub enum SyncError {
     /// The synced folder is gone at the service. Never a reason to delete local files.
     #[error("The synced folder is no longer in your cloud storage")]
     RemoteFolderMissing,
+    /// Not even the link can be read from what Glade saved.
+    #[error("Glade's record of this folder's sync is damaged. Set it up again.")]
+    RecordDamaged,
     /// One file is gone or can't be written there; the others can go on.
     #[error("{0}")]
     File(String),

@@ -222,14 +222,15 @@ This has only been run against stand-ins for the services. With a few throwaway 
 - [ ] Another computer, same keys: get the folder from the list. Edits travel both ways.
 - [ ] Change the same note on both sides while one is offline: the later change wins, and the other is in
       `~/.config/glade/sync/replaced/` or in the service's version history.
-- [ ] **Stop syncing**, change a note, sync with the same folder again: it shows what merging does first.
+- [ ] **Pause syncing**, change a note, resume: the change goes up. Delete the folder at the service: the sync stops with an
+      error, nothing is deleted here, and **Set up again** starts over.
 - [ ] Delete a folder of more than 10 notes: Glade lists them and asks before anything goes.
 - [ ] Delete a note: it goes to the trash on the other side.
 - [ ] **Pause syncing** during a large upload, restart Glade, then **Resume**: it stays paused until then, and goes on
       from where it was.
 - [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
 - [ ] Connect the other service: it asks first, cancelling the sign-in keeps the old one, and the open folder then
-      offers to sync with the new one. Switching back goes on where it was.
+      syncs with the new one. Another synced folder offers to, once opened.
 - [ ] **Disconnect**: files stay on both sides, and the account's entry is gone from the system keyring.
 
 How it works, and what it does about conflicts and deletions: [specs/folder-sync.md](./specs/folder-sync.md).

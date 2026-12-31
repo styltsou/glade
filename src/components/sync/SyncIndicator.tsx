@@ -10,7 +10,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, NOT_SYNCING, reviewText, syncNote, syncProgress, syncsElsewhere, syncStateLabel, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, reviewText, syncNote, syncProgress, syncsElsewhere, syncStateLabel, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -30,9 +30,12 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   const [open, setOpen] = useState(false);
   const leaving = useRef(false);
   const providers = useStore((s) => s.sync?.providers);
-  // Paused or not, it doesn't sync with a service that isn't connected.
-  const next = syncsElsewhere(folder, providers ?? [])?.name;
-  const summary = next ? `${name}: not syncing` : syncSummary(folder, name, now);
+  const next = syncsElsewhere(folder, providers ?? []);
+  const moving = useStore((s) => s.syncMoving) && !!next;
+  // What counts is the service Glade uses now.
+  const shown = next ?? { id: folder.provider, name };
+  const paused = folder.state === "paused" && !moving;
+  const summary = moving ? `${shown.name}: setting up this folder` : next && !paused ? `${next.name}: this folder isn't syncing yet` : syncSummary(folder, shown.name, now);
 
   // Told from here, so that it is also told when the folder stops syncing under an open menu.
   const tell = useRef(onOpenChange);
@@ -43,10 +46,20 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
     return () => tell.current?.(false);
   }, [open]);
 
-  const state = next ? "signed_out" : folder.state;
+  // A merge to decide on opens them over the menu.
+  const settingsOpen = useStore((s) => s.settingsOpen);
+  const isOpen = useRef(open);
+  isOpen.current = open;
+  useEffect(() => {
+    if (!settingsOpen || !isOpen.current) return;
+    leaving.current = true;
+    setOpen(false);
+  }, [settingsOpen]);
+
+  const state = moving ? "syncing" : next && !paused ? "signed_out" : folder.state;
   const progress = syncProgress(folder);
   const last = lastSynced(folder, now);
-  const notes = next ? [`Glade now uses ${next}. Sync this folder with it, or switch back to ${name}.`, last && `Last synced ${last}.`]
+  const notes = next && !paused ? [`This folder last synced with ${name}${last ? ` ${last}` : ""}.`]
     : state === "syncing" || state === "synced" ? []
     : state === "needs_review" ? [reviewText(folder, name)]
     : [syncNote(folder), last && `Last synced ${last}.`];
@@ -60,7 +73,11 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
     event.preventDefault();
     void act();
   };
-  const paused = state === "paused";
+  const pause = (
+    <DropdownMenuItem disabled={moving} onSelect={stay(() => useStore.getState().pauseSync(!paused))}>
+      <ActionIcon action={paused ? "sync-resume" : "sync-pause"} line={paused ? Play : Pause} className="size-4" /> {paused ? "Resume" : "Pause"} syncing
+    </DropdownMenuItem>
+  );
 
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -75,7 +92,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
               // Open from aria-expanded: the tooltip writes its own data-state over the menu's.
               className="press flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.11] aria-expanded:text-foreground"
             >
-              <SyncBadge provider={folder.provider} state={state} />
+              <SyncBadge provider={shown.id} state={state} />
             </button>
           </TooltipTrigger>
         </DropdownMenuTrigger>
@@ -85,7 +102,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
         side="top"
         align="end"
         data-no-drag
-        aria-label={`${name} sync`}
+        aria-label={`${shown.name} sync`}
         style={RISE}
         collisionPadding={6}
         className="w-62"
@@ -97,14 +114,14 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
       >
         <div className="relative px-2 pt-1.5 pb-3">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <ProviderIcon provider={folder.provider} />
-            <span className="truncate">{name}</span>
+            <ProviderIcon provider={shown.id} />
+            <span className="truncate">{shown.name}</span>
           </div>
           <div className="mt-1.5 flex items-center gap-2 text-[13px]">
             {/* In line with the service's mark above it. */}
             <span className="flex size-4 shrink-0 items-center justify-center"><SyncDot state={state} /></span>
-            <span role="status" aria-live="polite" className="shrink-0">{next ? NOT_SYNCING : syncStateLabel(state)}</span>
-            {(state === "syncing" || state === "synced") && (
+            <span role="status" aria-live="polite" className="shrink-0">{moving ? "Setting up…" : next && !paused ? "Not syncing yet" : syncStateLabel(state)}</span>
+            {!next && (state === "syncing" || state === "synced") && (
               <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">{state === "syncing" ? progress : last}</span>
             )}
           </div>
@@ -112,8 +129,13 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <SyncProgress folder={folder} side="top" className="inset-x-2 bottom-0" />
         </div>
         <DropdownMenuSeparator className="mt-0" />
-        {next ? (
-          <DropdownMenuItem onSelect={toSettings}><ArrowRightLeft /> Sync with {next}</DropdownMenuItem>
+        {next && !paused ? (
+          <>
+            <DropdownMenuItem disabled={moving} onSelect={stay(useStore.getState().moveSync)}><ArrowRightLeft /> Sync with {next.name}</DropdownMenuItem>
+            {pause}
+          </>
+        ) : folder.stuck ? (
+          <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Set up again</DropdownMenuItem>
         ) : state === "signed_out" ? (
           <DropdownMenuItem onSelect={() => { toSettings(); void useStore.getState().connectSync(folder.provider); }}><LogIn /> Connect again</DropdownMenuItem>
         ) : state === "needs_review" ? (
@@ -123,9 +145,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
             <DropdownMenuItem disabled={paused || state === "syncing"} onSelect={stay(useStore.getState().syncNow)}>
               <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> Sync now
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={stay(() => useStore.getState().pauseSync(!paused))}>
-              <ActionIcon action={paused ? "sync-resume" : "sync-pause"} line={paused ? Play : Pause} className="size-4" /> {paused ? "Resume" : "Pause"} syncing
-            </DropdownMenuItem>
+            {pause}
           </>
         )}
         <DropdownMenuItem onSelect={toSettings}><ActionIcon action="sync-settings" line={Settings2} className="size-4" /> Sync settings</DropdownMenuItem>
