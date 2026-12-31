@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::error::SyncResult;
+use super::uploads::Sending;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,7 +78,8 @@ pub trait SyncProvider: Send + Sync {
     fn download(&self, file: &RemoteFile, to: &mut dyn Write) -> SyncResult<()>;
 
     /// Create `path` in `folder`, or write a new version of `replaces`, making the folders on the
-    /// way. `modified` becomes the file's time at the service.
+    /// way. `modified` becomes the file's time at the service. A large one that was cut off goes on
+    /// where it was.
     fn upload(
         &self,
         folder: &str,
@@ -85,6 +87,7 @@ pub trait SyncProvider: Send + Sync {
         from: &Path,
         modified: DateTime<Utc>,
         replaces: Option<&RemoteFile>,
+        sending: &Sending,
     ) -> SyncResult<RemoteFile>;
 
     /// Whether a file `list_files` left out is still kept: a listing can lag behind, and a file can be

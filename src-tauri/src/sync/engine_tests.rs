@@ -154,6 +154,7 @@ impl SyncProvider for Service {
         from: &Path,
         modified: DateTime<Utc>,
         replaces: Option<&RemoteFile>,
+        _sending: &Sending,
     ) -> SyncResult<RemoteFile> {
         self.hook(Op::Upload, path)?;
         let bytes = fs::read(from).map_err(local)?;
@@ -194,6 +195,8 @@ struct Computer {
     /// What was last saved, as it would be found after a crash.
     saved: Files,
     saves: usize,
+    /// What the last pass told about its progress.
+    told: Vec<Moved>,
     now: DateTime<Utc>,
     cancel: AtomicBool,
 }
@@ -204,7 +207,7 @@ impl Computer {
         for sub in ["root", "replaced", "trash"] {
             fs::create_dir(dir.path().join(sub)).unwrap();
         }
-        Self { dir, files: Files::new(), saved: Files::new(), saves: 0, now: Utc::now(), cancel: AtomicBool::new(false) }
+        Self { dir, files: Files::new(), saved: Files::new(), saves: 0, told: Vec::new(), now: Utc::now(), cancel: AtomicBool::new(false) }
     }
 
     fn root(&self) -> PathBuf {
@@ -251,7 +254,8 @@ impl Computer {
         let trash = |path: &Path| {
             fs::rename(path, trash_dir.join(uuid::Uuid::new_v4().to_string())).map_err(|error| error.to_string())
         };
-        let (saved, saves) = (&mut self.saved, &mut self.saves);
+        let (saved, saves, told) = (&mut self.saved, &mut self.saves, &mut self.told);
+        told.clear();
         run(
             &Pass {
                 root: &self.dir.path().join("root"),
@@ -262,6 +266,7 @@ impl Computer {
                 now: self.now,
                 cancel: &self.cancel,
                 trash: &trash,
+                unfinished: &Unfinished::default(),
             },
             &mut self.files,
             &mut |files| {
@@ -269,7 +274,10 @@ impl Computer {
                 *saves += 1;
                 Ok(())
             },
-            &mut |done, total| assert!(done <= total, "{done} of {total}"),
+            &mut |moved| {
+                assert!(moved.done <= moved.total && moved.bytes <= moved.total_bytes, "{moved:?}");
+                told.push(moved);
+            },
         )
     }
 
@@ -1583,4 +1591,26 @@ fn passes_at_the_same_time_converge_and_lose_nothing() {
         settle(seed, &service, &mut a, &mut b);
         history.assert_nothing_lost(seed, &service, [&a, &b]);
     }
+}
+
+#[test]
+fn progress_counts_files_and_bytes_both_ways() {
+    let (service, mut a) = (Service::default(), Computer::new());
+    a.write("up.md", "12345", minute(1));
+    service.add("down.md", "123", minute(1));
+    service.on(|op, path| match (op, path) {
+        // Long enough to be told about in between.
+        (Op::Downloaded, _) => {
+            thread::sleep(TICK * 3);
+            Ok(())
+        }
+        (Op::Upload, _) => Err(SyncError::File("no".into())),
+        _ => Ok(()),
+    });
+    a.sync(&service);
+    let at = |done, bytes| Moved { done, total: 2, bytes, total_bytes: 8 };
+    assert_eq!(a.told.first(), Some(&at(0, 0)));
+    // One that failed has no more to come either. The other is all here, but not in place yet.
+    assert!(a.told.contains(&at(1, 8)), "{:?}", a.told);
+    assert_eq!(a.told.last(), Some(&at(2, 8)));
 }

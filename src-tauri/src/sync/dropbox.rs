@@ -19,7 +19,7 @@ use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::Url;
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -31,6 +31,7 @@ use super::keys::OwnKey;
 use super::provider::{
     AccessToken, Account, AuthProvider, RemoteFile, RemoteFolder, SyncProvider, Tokens,
 };
+use super::uploads::{Meter, Sending};
 
 const NAME: &str = "Dropbox";
 /// Also ticked under Permissions in the Dropbox App Console.
@@ -293,11 +294,13 @@ impl DropboxFiles {
             .header(CONTENT_TYPE, "application/octet-stream")
     }
 
-    fn send(&self, route: &str, argument: &Value, content: &[u8]) -> Result<Value, Failure> {
+    /// `content` is what the file has from `from` on.
+    fn send(&self, route: &str, argument: &Value, content: &[u8], from: u64, sent: &Meter) -> Result<Value, Failure> {
         let http = &self.dropbox.http;
         http.retrying(|retry| {
+            let body = retry.body(content, from, sent);
             let response = http.attempt(self.tokens.as_ref(), retry, |client| {
-                self.content_request(client, route, argument).timeout(UPLOAD_TIMEOUT).body(content.to_vec())
+                self.content_request(client, route, argument).timeout(UPLOAD_TIMEOUT).body(body)
             })?;
             read_json(response)
         })
@@ -340,32 +343,49 @@ impl DropboxFiles {
         lock(&self.revs).insert(meta.id.clone(), meta.rev.clone());
     }
 
-    fn send_content(&self, commit: &Value, from: &Path) -> Result<Meta, Failure> {
+    fn send_content(&self, commit: &Value, from: &Path, sending: &Sending) -> Result<Meta, Failure> {
         let size = fs::metadata(from).map_err(unreadable)?.len();
         if size > CHUNK {
-            return self.send_chunks(commit, from);
+            return self.send_chunks(commit, from, sending);
         }
         let content = fs::read(from).map_err(unreadable)?;
         let mut argument = commit.clone();
         argument["content_hash"] = json!(content_hash(&content));
-        into_meta(self.send("upload", &argument, &content)?)
+        into_meta(self.send("upload", &argument, &content, 0, sending.sent)?)
     }
 
     /// In chunks read from the disk one by one, so a large file isn't held in memory and a failed
     /// chunk doesn't start it over.
-    fn send_chunks(&self, commit: &Value, from: &Path) -> Result<Meta, Failure> {
+    fn send_chunks(&self, commit: &Value, from: &Path, sending: &Sending) -> Result<Meta, Failure> {
         let mut file = File::open(from).map_err(unreadable)?;
-        for _ in 0..2 {
-            match self.send_session(commit, &mut file) {
-                // Dropbox dropped the session, or lost count.
-                Err(failure) if failure.status == 404 => {}
+        let key = json!([commit["path"], sending.hash]).to_string();
+        let mut left: Option<Left> = sending.unfinished.get(&key);
+        for _ in 0..3 {
+            let resumed = left.is_some();
+            let keep = |left: &Left| sending.unfinished.keep(&key, json!(left));
+            let sent = self.send_session(commit, &mut file, left.take(), keep, sending.sent);
+            // Kept for the next pass when this one can't go on.
+            if !sent.as_ref().is_err_and(|failure| failure.error.ends_pass()) {
+                sending.unfinished.forget(&key);
+            }
+            match sent {
+                // Dropbox dropped the session, or lost count. One from before can fail in any way.
+                Err(failure) if failure.status == 404 || (resumed && !failure.error.ends_pass()) => {}
                 other => return other,
             }
         }
         Err(interrupted("the upload was interrupted"))
     }
 
-    fn send_session(&self, commit: &Value, file: &mut File) -> Result<Meta, Failure> {
+    /// `keep` is told how far it is after every chunk.
+    fn send_session(
+        &self,
+        commit: &Value,
+        file: &mut File,
+        left: Option<Left>,
+        keep: impl Fn(&Left),
+        sent: &Meter,
+    ) -> Result<Meta, Failure> {
         file.seek(SeekFrom::Start(0)).map_err(unreadable)?;
         let mut all = ContentHash::default();
         let mut chunk = Vec::new();
@@ -376,24 +396,43 @@ impl DropboxFiles {
             Ok(chunk.clone())
         };
 
-        let first = next(&mut all)?;
-        let started = self.send("upload_session/start", &json!({ "content_hash": content_hash(&first) }), &first)?;
-        let session = started["session_id"].as_str().ok_or_else(|| Failure::unexpected("no upload session"))?;
-        let mut offset = first.len() as u64;
+        let mut at = match left {
+            Some(left) => {
+                // Read again for the hash of all of it.
+                let mut read = 0;
+                while read < left.offset {
+                    match next(&mut all)?.len() as u64 {
+                        0 => return Err(Failure { status: 404, ..Failure::unexpected("an upload session") }),
+                        more => read += more,
+                    }
+                }
+                sent.set(read);
+                Left { offset: read, ..left }
+            }
+            None => {
+                let first = next(&mut all)?;
+                let argument = json!({ "content_hash": content_hash(&first) });
+                let started = self.send("upload_session/start", &argument, &first, 0, sent)?;
+                let session = started["session_id"].as_str().ok_or_else(|| Failure::unexpected("no upload session"))?;
+                Left { session: session.to_owned(), offset: first.len() as u64 }
+            }
+        };
+        keep(&at);
         loop {
             let chunk = next(&mut all)?;
             if chunk.is_empty() {
                 break;
             }
-            self.append(session, offset, &chunk)?;
-            offset += chunk.len() as u64;
+            self.append(&at, &chunk, sent)?;
+            at.offset += chunk.len() as u64;
+            keep(&at);
         }
 
         let hash = all.finish();
         let finish = json!({
-            "cursor": { "session_id": session, "offset": offset }, "commit": commit, "content_hash": content_hash(&[]),
+            "cursor": at.cursor(), "commit": commit, "content_hash": content_hash(&[]),
         });
-        match self.send("upload_session/finish", &finish, &[]) {
+        match self.send("upload_session/finish", &finish, &[], at.offset, sent) {
             // The session is gone: either an earlier try went through after all, or it was dropped.
             Err(failure) if failure.status == 404 => match self.meta(commit["path"].as_str().unwrap_or_default()) {
                 Ok(meta) if meta.content_hash.as_ref() == Some(&hash) => Ok(meta),
@@ -403,24 +442,38 @@ impl DropboxFiles {
         }
     }
 
-    fn append(&self, session: &str, offset: u64, chunk: &[u8]) -> Result<(), Failure> {
+    fn append(&self, at: &Left, chunk: &[u8], sent: &Meter) -> Result<(), Failure> {
         let http = &self.dropbox.http;
         let argument = json!({
-            "cursor": { "session_id": session, "offset": offset }, "content_hash": content_hash(chunk),
+            "cursor": at.cursor(), "content_hash": content_hash(chunk),
         });
         http.retrying(|retry| {
+            let body = retry.body(chunk, at.offset, sent);
             let sent = http.attempt(self.tokens.as_ref(), retry, |client| {
                 let request = self.content_request(client, "upload_session/append_v2", &argument);
-                request.timeout(UPLOAD_TIMEOUT).body(chunk.to_vec())
+                request.timeout(UPLOAD_TIMEOUT).body(body)
             });
             match sent {
                 // An earlier try went through after all.
-                Err(failure) if failure.arrived == Some(offset + chunk.len() as u64) => Ok(()),
+                Err(failure) if failure.arrived == Some(at.offset + chunk.len() as u64) => Ok(()),
                 // Not where this chunk ends: the session is of no more use.
                 Err(failure) if failure.arrived.is_some() => Err(Failure { status: 404, ..failure }),
                 sent => sent.map(|_| ()),
             }
         })
+    }
+}
+
+/// An upload session, and how much of the file it has.
+#[derive(Serialize, Deserialize)]
+struct Left {
+    session: String,
+    offset: u64,
+}
+
+impl Left {
+    fn cursor(&self) -> Value {
+        json!({ "session_id": self.session, "offset": self.offset })
     }
 }
 
@@ -622,6 +675,7 @@ impl SyncProvider for DropboxFiles {
         from: &Path,
         modified: DateTime<Utc>,
         replaces: Option<&RemoteFile>,
+        sending: &Sending,
     ) -> SyncResult<RemoteFile> {
         let target = format!("{}/{path}", self.root(folder)?);
         // Without a known version it only goes up when nothing else is there.
@@ -634,7 +688,7 @@ impl SyncProvider for DropboxFiles {
             // No notification on the user's other devices for every note.
             "mute": true,
         });
-        let meta = self.send_content(&commit, from).map_err(|failure| failure.for_file(NAME))?;
+        let meta = self.send_content(&commit, from, sending).map_err(|failure| failure.for_file(NAME))?;
         self.remember(&meta);
         let stored = meta.path_lower.as_deref().unwrap_or_default();
         let as_asked = fold(stored) == fold(&target);

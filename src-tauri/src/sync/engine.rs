@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -17,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::error::{SyncError, SyncResult};
 use super::provider::{RemoteFile, SyncProvider};
+use super::uploads::{Incoming, Meter, Sending, Unfinished};
 use crate::commands::note::NOTE_EDIT_LOCK;
 use crate::watch::{self, SKIPPED};
 
@@ -25,6 +27,8 @@ const THREADS: usize = 6;
 const LISTED: usize = 200;
 const SAVE_EVERY: usize = 25;
 const SAVE_INTERVAL: Duration = Duration::from_secs(5);
+/// How often progress is told while no file finishes.
+const TICK: Duration = Duration::from_millis(500);
 /// A file changed this shortly before it was read can change again with the same modified time.
 const TRUST_AFTER_MS: i64 = 2_000;
 const TEMP_PREFIX: &str = ".glade-sync-";
@@ -87,6 +91,17 @@ pub struct Pass<'a> {
     pub cancel: &'a AtomicBool,
     /// The system trash, except in tests.
     pub trash: &'a (dyn Fn(&Path) -> Result<(), String> + Sync),
+    pub unfinished: &'a Unfinished,
+}
+
+/// How far a pass is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Moved {
+    pub done: usize,
+    pub total: usize,
+    /// Of what goes up or comes down.
+    pub bytes: u64,
+    pub total_bytes: u64,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -111,7 +126,7 @@ pub fn run(
     pass: &Pass,
     files: &mut Files,
     save: &mut dyn FnMut(&Files) -> SyncResult<()>,
-    on_progress: &mut dyn FnMut(usize, usize),
+    on_progress: &mut dyn FnMut(Moved),
 ) -> SyncResult<Outcome> {
     let mut out = Outcome::default();
     let (here, there, extras) = both_sides(pass, files, &mut out)?;
@@ -145,17 +160,26 @@ pub fn run(
         held: plan.held,
         open: plan.open,
         dirty: plan.dirty,
-        done: 0,
-        total: plan.transfers.len() + deletions,
+        moved: Moved {
+            total: plan.transfers.len() + deletions,
+            total_bytes: plan.transfers.iter().map(Transfer::size).sum(),
+            ..Moved::default()
+        },
+        bytes: Arc::default(),
         saved_at: Instant::now(),
         since_save: 0,
     };
-    if state.total > 0 {
-        (state.on_progress)(0, state.total);
+    if state.moved.total > 0 {
+        state.tell();
     }
 
-    let transferred = pool(&plan.transfers, pass.cancel, |job| transfer(pass, job), |job, result| {
-        state.finish(&job.path, job.hash(), result)
+    let bytes = state.bytes.clone();
+    let transferred = pool(&plan.transfers, pass.cancel, |job| transfer(pass, job, &bytes), |finished| match finished {
+        Some((job, result)) => state.finish(&job.path, job.hash(), result),
+        None => {
+            state.tell();
+            Ok(())
+        }
     });
     // Kept whatever happened: these files did move.
     let saved = state.save_now();
@@ -208,6 +232,7 @@ pub fn preview(root: &Path, folder: &str, provider: &dyn SyncProvider) -> SyncRe
         now: Utc::now(),
         cancel: &AtomicBool::new(false),
         trash: &|_| Err("only looking".into()),
+        unfinished: &Unfinished::default(),
     };
     let (mut files, mut out) = (Files::new(), Outcome::default());
     let (here, there, _) = both_sides(&pass, &files, &mut out)?;
@@ -543,6 +568,13 @@ enum Kind {
 }
 
 impl Transfer {
+    fn size(&self) -> u64 {
+        match &self.kind {
+            Kind::Upload { here, .. } => here.size,
+            Kind::Download { there, .. } => there.size,
+        }
+    }
+
     fn hash(&self) -> &str {
         match &self.kind {
             Kind::Upload { here, .. } => &here.hash,
@@ -713,7 +745,7 @@ fn ignores_case(root: &Path) -> bool {
 struct Progress<'a> {
     files: &'a mut Files,
     save: &'a mut dyn FnMut(&Files) -> SyncResult<()>,
-    on_progress: &'a mut dyn FnMut(usize, usize),
+    on_progress: &'a mut dyn FnMut(Moved),
     out: Outcome,
     /// Contents that didn't make it across. A file with one of them isn't deleted: when that was
     /// a move, it would be the last copy in sight.
@@ -721,8 +753,9 @@ struct Progress<'a> {
     /// Paths that aren't the same on both sides yet.
     open: HashSet<String>,
     dirty: bool,
-    done: usize,
-    total: usize,
+    moved: Moved,
+    /// Counted by the threads that move them.
+    bytes: Arc<AtomicU64>,
     saved_at: Instant,
     since_save: usize,
 }
@@ -739,7 +772,7 @@ enum Step {
 
 impl Progress<'_> {
     fn finish(&mut self, path: &str, hash: &str, result: SyncResult<Step>) -> SyncResult<()> {
-        self.done += 1;
+        self.moved.done += 1;
         let entry = match result {
             Ok(Step::Synced(entry)) => Some(entry),
             Ok(Step::UploadedOther(entry)) => {
@@ -771,7 +804,7 @@ impl Progress<'_> {
         self.out.moved += 1;
         self.dirty = true;
         self.since_save += 1;
-        (self.on_progress)(self.done, self.total);
+        self.tell();
         if self.since_save >= SAVE_EVERY || self.saved_at.elapsed() >= SAVE_INTERVAL {
             self.save_now()?;
         }
@@ -781,7 +814,12 @@ impl Progress<'_> {
     fn leave(&mut self, path: &str, hash: &str) {
         self.held.insert(hash.to_string());
         self.open.insert(path.to_string());
-        (self.on_progress)(self.done, self.total);
+        self.tell();
+    }
+
+    fn tell(&mut self) {
+        self.moved.bytes = self.bytes.load(Ordering::Relaxed).min(self.moved.total_bytes);
+        (self.on_progress)(self.moved);
     }
 
     fn save_now(&mut self) -> SyncResult<()> {
@@ -795,13 +833,14 @@ impl Progress<'_> {
     }
 }
 
-/// Work through `jobs` on a few threads, handing the results to `finished` on this one. Stops at an
-/// error that ends the pass, once the files being worked on are done.
+/// Work through `jobs` on a few threads, handing the results to `finished` on this one, or None now
+/// and then while there aren't any. Stops at an error that ends the pass, once the files being worked
+/// on are done.
 fn pool<T: Sync, R: Send>(
     jobs: &[T],
     cancel: &AtomicBool,
     work: impl Fn(&T) -> SyncResult<R> + Sync,
-    mut finished: impl FnMut(&T, SyncResult<R>) -> SyncResult<()>,
+    mut finished: impl FnMut(Option<(&T, SyncResult<R>)>) -> SyncResult<()>,
 ) -> SyncResult<()> {
     let (next, halt) = (AtomicUsize::new(0), AtomicBool::new(false));
     let mut ended = None;
@@ -824,10 +863,12 @@ fn pool<T: Sync, R: Send>(
             });
         }
         drop(sender);
-        for (job, result) in results {
-            let result = match result {
-                Err(error) if error.ends_pass() => Err(error),
-                result => finished(job, result),
+        loop {
+            let result = match results.recv_timeout(TICK) {
+                Ok((_, Err(error))) if error.ends_pass() => Err(error),
+                Ok(result) => finished(Some(result)),
+                Err(RecvTimeoutError::Timeout) => finished(None),
+                Err(RecvTimeoutError::Disconnected) => break,
             };
             if let Err(error) = result {
                 halt.store(true, Ordering::Relaxed);
@@ -842,20 +883,25 @@ fn pool<T: Sync, R: Send>(
     }
 }
 
-fn transfer(pass: &Pass, job: &Transfer) -> SyncResult<Step> {
-    match &job.kind {
-        Kind::Upload { here, replaces } => upload(pass, &job.path, here, replaces.as_ref()),
-        Kind::Download { there, here, conflict } => download(pass, &job.path, there, here.as_ref(), *conflict),
-    }
+fn transfer(pass: &Pass, job: &Transfer, bytes: &Arc<AtomicU64>) -> SyncResult<Step> {
+    let meter = Meter::new(bytes, job.size());
+    let step = match &job.kind {
+        Kind::Upload { here, replaces } => upload(pass, &job.path, here, replaces.as_ref(), &meter),
+        Kind::Download { there, here, conflict } => download(pass, &job.path, there, here.as_ref(), *conflict, &meter),
+    };
+    // Also when it failed: there is no more to come.
+    meter.finish();
+    step
 }
 
-fn upload(pass: &Pass, path: &str, here: &Entry, replaces: Option<&RemoteFile>) -> SyncResult<Step> {
+fn upload(pass: &Pass, path: &str, here: &Entry, replaces: Option<&RemoteFile>, sent: &Meter) -> SyncResult<Step> {
     let Some(file) = existing_file(pass.root, path).filter(|file| stat(file).is_ok_and(|now| now == here.stat())) else {
         return Ok(Step::Changed);
     };
     // A time in the future would beat every later edit elsewhere.
     let modified = DateTime::from_timestamp_millis(here.mtime_ms).unwrap_or(pass.now).min(pass.now);
-    let uploaded = pass.provider.upload(pass.folder, path, &file, modified, replaces)?;
+    let sending = Sending { hash: &here.hash, sent, unfinished: pass.unfinished };
+    let uploaded = pass.provider.upload(pass.folder, path, &file, modified, replaces, &sending)?;
     if uploaded.path != path {
         // Recorded, it would read as deleted there next time.
         return Err(SyncError::File("The service stored it under another name".into()));
@@ -866,11 +912,18 @@ fn upload(pass: &Pass, path: &str, here: &Entry, replaces: Option<&RemoteFile>) 
     Ok(Step::UploadedOther(Entry { hash: uploaded.hash, recorded_ms: 0, id: uploaded.id, ..here.clone() }))
 }
 
-fn download(pass: &Pass, path: &str, there: &RemoteFile, here: Option<&Entry>, conflict: bool) -> SyncResult<Step> {
+fn download(
+    pass: &Pass,
+    path: &str,
+    there: &RemoteFile,
+    here: Option<&Entry>,
+    conflict: bool,
+    received: &Meter,
+) -> SyncResult<Step> {
     // Missing folders are only made once the content is here, so a failure leaves nothing behind.
     let temp = Temp::new(&nearest_dir(pass.root, path)?);
     let mut file = OpenOptions::new().write(true).create_new(true).open(&temp.0).map_err(local)?;
-    pass.provider.download(there, &mut file)?;
+    pass.provider.download(there, &mut Incoming::new(&mut file, received))?;
     file.flush().map_err(local)?;
     file.set_modified(SystemTime::from(there.modified.min(pass.now))).map_err(local)?;
     file.sync_all().map_err(local)?;
@@ -982,8 +1035,9 @@ fn delete(
     }
     let (kept, there): (Vec<_>, Vec<_>) = there.iter().partition(|(_, file)| held.contains(&file.hash));
     state.open.extend(kept.into_iter().map(|(path, _)| path.clone()));
-    pool(&there, pass.cancel, |(path, file)| trash_there(pass, path, file), |(path, file), result| {
-        state.finish(path, &file.hash, result)
+    pool(&there, pass.cancel, |(path, file)| trash_there(pass, path, file), |finished| match finished {
+        Some(((path, file), result)) => state.finish(path, &file.hash, result),
+        None => Ok(()),
     })
 }
 
@@ -1021,8 +1075,8 @@ fn trash_there(pass: &Pass, path: &str, file: &RemoteFile) -> SyncResult<Step> {
 /// Older files with the same path go once that path is the same on both sides.
 fn trash_extras(pass: &Pass, state: &mut Progress, extras: Extras) -> SyncResult<()> {
     let extras: Vec<_> = extras.into_iter().filter(|(path, _)| !state.open.contains(path)).collect();
-    pool(&extras, pass.cancel, |(_, file)| pass.provider.trash(file), |(path, _), result| {
-        if let Err(error) = result {
+    pool(&extras, pass.cancel, |(_, file)| pass.provider.trash(file), |finished| {
+        if let Some(((path, _), Err(error))) = finished {
             state.out.skipped.insert(path.clone(), format!("Couldn't remove an older duplicate: {error}"));
         }
         Ok(())

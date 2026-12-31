@@ -153,8 +153,8 @@ export interface SyncFolder {
   state: SyncState;
   /** When it last finished (ISO 8601). */
   last_synced: string | null;
-  /** Files moved so far in the running pass, once there are any to move. */
-  progress: { done: number; total: number } | null;
+  /** Files moved so far in the running pass, once there are any to move, and the bytes that went up or came down for them. */
+  progress: { done: number; total: number; bytes: number; total_bytes: number } | null;
   /** What went wrong, for `offline`, `signed_out` and `error`. */
   message: string | null;
   /** For `needs_review`: how many files the sync would delete, on which side, and which (the first of very many). */

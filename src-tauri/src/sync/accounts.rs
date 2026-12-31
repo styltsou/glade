@@ -419,6 +419,7 @@ mod tests {
             _: &Path,
             _: DateTime<Utc>,
             _: Option<&RemoteFile>,
+            _: &crate::sync::uploads::Sending,
         ) -> SyncResult<RemoteFile> {
             unimplemented!()
         }

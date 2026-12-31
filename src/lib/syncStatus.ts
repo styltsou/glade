@@ -11,14 +11,27 @@ const LABELS: Record<SyncState, string> = {
 };
 export const syncStateLabel = (state: SyncState) => LABELS[state];
 
-/** States that stay until the user does something. */
-export const needsUser = (state: SyncState) => state === "signed_out" || state === "needs_review" || state === "error";
-
 export const countFiles = (count: number) => (count === 1 ? "1 file" : `${count} files`);
 
 /** "12 of 40 files", once a pass knows how many it moves. */
 export function syncProgress({ state, progress }: SyncFolder): string | null {
   return state === "syncing" && progress ? `${progress.done} of ${countFiles(progress.total)}` : null;
+}
+
+/** From 0 to 1, by size where anything goes up or down. Null when there is nothing to show. */
+export function syncedPart({ state, progress }: SyncFolder): number | null {
+  if (state !== "syncing" || !progress) return null;
+  const { done, total, bytes, total_bytes } = progress;
+  return total_bytes ? Math.min(bytes / total_bytes, 1) : total ? done / total : null;
+}
+
+/** "99 of 154 MB", both in the unit of the whole. Null when nothing goes up or down. */
+export function syncSize({ progress }: SyncFolder): string | null {
+  if (!progress?.total_bytes) return null;
+  const { bytes, total_bytes } = progress;
+  const [size, unit] = total_bytes >= 1e9 ? [1e9, "GB"] : total_bytes >= 1e6 ? [1e6, "MB"] : [1e3, "KB"];
+  const digits = total_bytes / size < 10 ? 1 : 0;
+  return `${(bytes / size).toFixed(digits)} of ${(total_bytes / size).toFixed(digits)} ${unit}`;
 }
 
 export const lastSynced = ({ last_synced }: SyncFolder, now: number): string | null =>

@@ -5,12 +5,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { openSyncSettings } from "@/components/SettingsDialog";
 import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
-import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
+import { SyncBadge } from "@/components/sync/SyncBadge";
+import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, needsUser, reviewText, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
-import { cn } from "@/lib/utils";
+import { countFiles, lastSynced, reviewText, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -64,13 +64,9 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
               aria-label={summary}
               // Closing the popover gives the focus back, which is no reason to open the tooltip.
               onFocus={(event) => { if (!event.currentTarget.matches(":focus-visible")) event.preventDefault(); }}
-              className="press relative flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.11] aria-expanded:text-foreground"
+              className="press flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.11] aria-expanded:text-foreground"
             >
-              <ProviderIcon provider={folder.provider} className="size-3.5" />
-              <SyncStateIcon state={state} />
-              {needsUser(state) && (
-                <span aria-hidden className={cn("absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-sidebar", state === "error" ? "bg-destructive" : "bg-amber-500")} />
-              )}
+              <SyncBadge provider={folder.provider} state={state} />
             </button>
           </TooltipTrigger>
         </PopoverTrigger>
@@ -91,7 +87,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           leaving.current = false;
         }}
       >
-        <div className="px-2 pt-1.5 pb-2">
+        <div className="relative px-2 pt-1.5 pb-3">
           <div className="flex items-center gap-2 text-sm font-medium">
             <ProviderIcon provider={folder.provider} />
             <span className="truncate">{name}</span>
@@ -103,6 +99,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
             )}
           </div>
           {notes.filter(Boolean).map((note) => <p key={note} className="mt-1 text-xs leading-[1.5] break-words text-muted-foreground">{note}</p>)}
+          <SyncProgress folder={folder} side="top" className="inset-x-2 bottom-0" />
         </div>
         <div className="-mx-1 mb-1 h-px bg-border/70" />
         {state === "signed_out" ? (

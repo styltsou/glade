@@ -14,3 +14,4 @@ pub mod oauth;
 pub mod provider;
 pub mod secrets;
 pub mod state;
+pub mod uploads;

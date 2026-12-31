@@ -5,13 +5,14 @@ use std::io::{self, Read, Write};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use reqwest::blocking::{Client, RequestBuilder, Response};
+use reqwest::blocking::{Body, Client, RequestBuilder, Response};
 use reqwest::header::{ACCEPT_ENCODING, RANGE, RETRY_AFTER};
 use reqwest::redirect;
 use serde::de::DeserializeOwned;
 
 use super::accounts::TokenSource;
 use super::error::{SyncError, SyncResult};
+use super::uploads::Meter;
 
 /// For the start of an answer, and for each read of its body.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -77,6 +78,17 @@ pub struct Retry {
     tries: u32,
     /// A turned-down access token is replaced once.
     renewed: bool,
+}
+
+impl Retry {
+    /// The body of an upload. Counted as it goes out, reqwest loses an answer that comes before all of
+    /// it was sent, such as why it was refused. So that is only for the first try.
+    pub fn body(&self, content: &[u8], from: u64, sent: &Meter) -> Body {
+        if self.tries > 0 || self.renewed || content.is_empty() {
+            return content.to_vec().into();
+        }
+        sent.body(content.to_vec(), from)
+    }
 }
 
 /// What an answer other than success means: its status, `Retry-After` in seconds, and its body.

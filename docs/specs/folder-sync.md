@@ -65,7 +65,8 @@ connected account, but it has to be signed in to again.
   regains focus, every two minutes while open, and on "Sync now". Only folders open in a window sync.
 - **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
   `node_modules`, `target`, symlinks, and empty folders.
-- **Status:** an icon beside the folder's name at the foot of the sidebar.
+- **Status:** the service's icon with a dot (green: synced, pulsing amber: syncing, amber: waiting for the user,
+  grey: offline, red: failed) beside the folder's name at the foot of the sidebar.
 
 ### Conflicts: last write wins
 
@@ -119,6 +120,7 @@ Deletions go to the system trash locally, and to Drive's trash or Dropbox's dele
 | `manager.rs` | When passes run, status, events to windows |
 | `accounts.rs`, `keys.rs`, `oauth.rs`, `secrets.rs` | Connected accounts, the user's own keys, loopback + PKCE sign-in, system keyring |
 | `http.rs` | Shared by the services: retries, waiting, token renewal, resumed downloads |
+| `uploads.rs` | Bytes moved so far, and notes on large uploads that were cut off |
 | `google_drive.rs`, `dropbox.rs` | The services |
 | `commands.rs` | Tauri commands |
 
@@ -145,6 +147,11 @@ Transfers run before deletions. A local file is checked again right before it is
 trashed; if it changed meanwhile it is left for the next pass. Downloads go to a hidden temporary
 file and are renamed into place. The baseline is saved as the pass goes, so an interrupted first
 sync resumes: files already there have the same content and are adopted.
+
+A large upload goes up in chunks, and the service's session for it is noted in Glade's config folder
+(for 6 days; the services drop it after 7). The next pass that uploads the same content to the same
+place goes on with it, also after a restart. If anything is wrong with the session, the file goes up
+from its start. A download goes on after a lost connection, but not after a restart.
 
 Names from a service are untrusted: anything that isn't a plain relative path is skipped and
 reported (`..`, separators, control characters, hidden names, names Windows can't hold when on Windows).

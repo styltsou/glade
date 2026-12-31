@@ -3,6 +3,8 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::super::http::fake::{start, FakeTokens, Fault, Reply, Request, Server, TOKEN};
+use super::super::http::TRIES;
+use super::super::uploads::{sending, Unfinished};
 use super::*;
 
 #[derive(Clone)]
@@ -278,7 +280,20 @@ impl Setup {
     fn upload(&self, path: &str, content: &[u8], replaces: Option<&RemoteFile>) -> SyncResult<RemoteFile> {
         let local = self.dir.path().join(self.there.next().to_string());
         fs::write(&local, content).unwrap();
-        self.files.upload(&self.top, path, &local, "2026-05-06T07:08:09.987Z".parse().unwrap(), replaces)
+        self.send(path, &local, replaces, &Unfinished::default())
+    }
+
+    fn send(
+        &self,
+        path: &str,
+        from: &Path,
+        replaces: Option<&RemoteFile>,
+        unfinished: &Unfinished,
+    ) -> SyncResult<RemoteFile> {
+        let modified = "2026-05-06T07:08:09.987Z".parse().unwrap();
+        let hash = self.files.local_hash(from).unwrap();
+        let size = fs::metadata(from).unwrap().len() as usize;
+        sending(&hash, size, unfinished, |sending| self.files.upload(&self.top, path, from, modified, replaces, sending))
     }
 
     fn read(&self, file: &RemoteFile) -> SyncResult<Vec<u8>> {
@@ -453,6 +468,37 @@ fn large_files_go_up_in_chunks_and_survive_lost_answers() {
     assert_eq!(s.there.server.count("POST /2/files/upload_session/start"), 4);
     assert_eq!(s.paths(), ["big.bin", "second.bin", "third.bin"]);
     assert_eq!(s.read(&s.one("third.bin")).unwrap(), content);
+}
+
+#[test]
+fn a_large_upload_that_was_cut_off_goes_on_after_a_restart() {
+    let s = setup();
+    let content: Vec<u8> = (0..CHUNK as usize * 3 + 7).map(|n| (n % 253) as u8).collect();
+    let from = s.dir.path().join("big");
+    fs::write(&from, &content).unwrap();
+    let note = s.dir.path().join("uploads.json");
+    let open = || Unfinished::open(note.clone(), Utc::now());
+    let count = |route: &str| s.there.server.count(&format!("POST /2/files/upload_session/{route}"));
+    let cut_off = |path: &str| {
+        // Two chunks arrive, but the answer about the second doesn't.
+        s.there.server.fail("POST /2/files/upload_session/append_v2", Fault::LostReply);
+        (1..TRIES).for_each(|_| s.fail("POST /2/files/upload_session/append_v2", 500, "x"));
+        assert!(matches!(s.send(path, &from, None, &open()), Err(SyncError::Network(_))));
+        assert!(note.exists());
+    };
+    cut_off("big.bin");
+    let before = count("append_v2");
+    let made = s.send("big.bin", &from, None, &open()).unwrap();
+    assert_eq!(s.read(&made).unwrap(), content);
+    // The one it didn't know about, and the two left.
+    assert_eq!((count("start"), count("append_v2") - before), (1, 3));
+    assert!(!note.exists());
+
+    // Dropbox forgot it: it goes up from the start.
+    cut_off("second.bin");
+    s.there.sessions.lock().unwrap().clear();
+    let made = s.send("second.bin", &from, None, &open()).unwrap();
+    assert_eq!((s.read(&made).unwrap() == content, count("start"), note.exists()), (true, 3, false));
 }
 
 #[test]

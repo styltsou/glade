@@ -14,10 +14,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::accounts::Accounts;
-use super::engine::{self, Counts, Deletions, Outcome, Pass};
+use super::engine::{self, Counts, Deletions, Moved, Outcome, Pass};
 use super::error::{SyncError, SyncResult};
 use super::provider::{Account, ProviderKind};
 use super::state::{self, Link};
+use super::uploads::Unfinished;
 use crate::config;
 use crate::workspace::{Target, Workspaces};
 
@@ -40,12 +41,6 @@ pub enum SyncState {
     SignedOut,
     NeedsReview,
     Error,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Moved {
-    pub done: usize,
-    pub total: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -112,13 +107,13 @@ impl FolderStatus {
         self.progress = None;
     }
 
-    fn moving(&mut self, done: usize, total: usize) {
+    fn moving(&mut self, moved: Moved) {
         // A question for the user stays up while files move.
         if self.deletions.is_none() {
             self.state = SyncState::Syncing;
             self.message = None;
         }
-        self.progress = Some(Moved { done, total });
+        self.progress = Some(moved);
     }
 
     fn end(&mut self, result: Result<Outcome, Failure>, now: DateTime<Utc>) {
@@ -379,11 +374,12 @@ impl Worker {
                 replaced_dir: &state::replaced_dir(&base, &self.root, now),
                 now,
                 cancel: &self.stop,
+                unfinished: &Unfinished::open(state::uploads_file(&base, &self.root), now),
                 trash: &|path| trash::delete(path).map_err(|error| error.to_string()),
             },
             &mut files,
             &mut |files| self.save(&base, &link, files),
-            &mut |done, total| self.show(app, |status| status.moving(done, total)),
+            &mut |moved| self.show(app, |status| status.moving(moved)),
         )?;
         link.last_synced = Some(Utc::now());
         self.save(&base, &link, &files)?;
@@ -692,6 +688,10 @@ mod tests {
         }
     }
 
+    fn moved(done: usize, total: usize) -> Moved {
+        Moved { done, total, ..Moved::default() }
+    }
+
     fn ended(result: Result<Outcome, SyncError>) -> FolderStatus {
         let mut status = status();
         status.end(result.map_err(Failure::from), Utc::now());
@@ -732,7 +732,7 @@ mod tests {
         assert_eq!((status.state, &status.deletions), (SyncState::NeedsReview, &Some(asked)));
         // Later passes, moving files or failing to, leave it up.
         status.begin(true, false);
-        status.moving(1, 2);
+        status.moving(moved(1, 2));
         assert_eq!(status.state, SyncState::NeedsReview);
         status.end(Err(SyncError::Network("x".into()).into()), Utc::now());
         assert_eq!(status.state, SyncState::NeedsReview);
@@ -749,8 +749,8 @@ mod tests {
         let mut status = status();
         status.begin(false, false);
         assert_eq!(status.state, SyncState::Synced);
-        status.moving(0, 3);
-        assert_eq!((status.state, status.progress), (SyncState::Syncing, Some(Moved { done: 0, total: 3 })));
+        status.moving(moved(0, 3));
+        assert_eq!((status.state, status.progress), (SyncState::Syncing, Some(moved(0, 3))));
     }
 
     #[test]
@@ -759,9 +759,9 @@ mod tests {
         let mut shown = Shown { status: status(), told: None };
         assert!(shown.news(now).is_some());
         assert!(shown.news(now + seconds(9)).is_none(), "nothing changed");
-        shown.status.moving(0, 9);
+        shown.status.moving(moved(0, 9));
         assert!(shown.news(now).is_some(), "it started");
-        shown.status.moving(1, 9);
+        shown.status.moving(moved(1, 9));
         assert!(shown.news(now + Duration::from_millis(100)).is_none());
         assert!(shown.news(now + Duration::from_millis(250)).is_some());
         shown.status.end(Ok(Outcome::default()), Utc::now());

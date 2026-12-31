@@ -29,6 +29,7 @@ use super::oauth::random_token;
 use super::provider::{
     AccessToken, Account, AuthProvider, ProviderKind, RemoteFile, RemoteFolder, SyncProvider, Tokens,
 };
+use super::uploads::{Meter, Sending};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const FOLDER: &str = "application/vnd.google-apps.folder";
@@ -307,6 +308,15 @@ impl Target {
             Self::Version { .. } => json!({ "modifiedTime": modified }),
         }
     }
+
+    /// Tells an upload from any other, but not from an earlier try at the same.
+    fn key(&self, metadata: &Value, hash: &str) -> String {
+        let place = match self {
+            Self::New { parent, name, .. } => json!([parent, name]),
+            Self::Version { id } => json!([id]),
+        };
+        json!([place, metadata["modifiedTime"], hash]).to_string()
+    }
 }
 
 /// How far a chunked upload has come.
@@ -539,15 +549,21 @@ impl GoogleDrive {
         }
     }
 
-    fn send_content(&self, target: &Target, from: &Path, modified: DateTime<Utc>) -> Result<Meta, Failure> {
+    fn send_content(
+        &self,
+        target: &Target,
+        from: &Path,
+        modified: DateTime<Utc>,
+        sending: &Sending,
+    ) -> Result<Meta, Failure> {
         let mime = mime_guess::from_path(from).first_raw().filter(|mime| !mime.starts_with(GOOGLE_TYPES));
         let mime = mime.unwrap_or("application/octet-stream");
         let metadata = target.metadata(mime, modified);
         let size = fs::metadata(from).map_err(unreadable)?.len();
         let sent = if size <= ONE_REQUEST {
-            self.send_whole(target, &metadata, mime, from)
+            self.send_whole(target, &metadata, mime, from, sending.sent)
         } else {
-            self.send_chunks(target, &metadata, mime, from, size)
+            self.send_chunks(target, &metadata, mime, from, size, sending)
         };
         match (sent, target) {
             // An earlier try went through after all.
@@ -564,7 +580,14 @@ impl GoogleDrive {
         client.request(target.method(), url).query(&[("uploadType", kind), ("fields", FIELDS)])
     }
 
-    fn send_whole(&self, target: &Target, metadata: &Value, mime: &str, from: &Path) -> Result<Meta, Failure> {
+    fn send_whole(
+        &self,
+        target: &Target,
+        metadata: &Value,
+        mime: &str,
+        from: &Path,
+        sent: &Meter,
+    ) -> Result<Meta, Failure> {
         let content = fs::read(from).map_err(unreadable)?;
         let boundary = format!("glade-{}", random_token(18)?);
         let mut body = format!(
@@ -575,11 +598,14 @@ impl GoogleDrive {
         body.extend_from_slice(&content);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         drop(content);
-        self.call(|client| {
-            self.upload_request(client, target, "multipart")
-                .header(CONTENT_TYPE, format!("multipart/related; boundary={boundary}"))
-                .timeout(UPLOAD_TIMEOUT)
-                .body(body.clone())
+        self.google.http.retrying(|retry| {
+            let body = retry.body(&body, 0, sent);
+            read_json(self.attempt(retry, |client| {
+                self.upload_request(client, target, "multipart")
+                    .header(CONTENT_TYPE, format!("multipart/related; boundary={boundary}"))
+                    .timeout(UPLOAD_TIMEOUT)
+                    .body(body)
+            })?)
         })
     }
 
@@ -592,8 +618,22 @@ impl GoogleDrive {
         mime: &str,
         from: &Path,
         size: u64,
+        sending: &Sending,
     ) -> Result<Meta, Failure> {
         let mut file = File::open(from).map_err(unreadable)?;
+        let key = target.key(metadata, sending.hash);
+        let left: Option<String> = sending.unfinished.get(&key);
+        if let Some(session) = left.and_then(|address| self.session(&address)) {
+            match self.send_to(&session, &mut file, size, true, sending.sent) {
+                Err(failure) if failure.error.ends_pass() => return Err(failure),
+                // It may have been done long ago, and the file changed or deleted since.
+                Ok(meta) if self.is_there(&meta.id, sending.hash)? => {
+                    sending.unfinished.forget(&key);
+                    return Ok(meta);
+                }
+                _ => sending.unfinished.forget(&key),
+            }
+        }
         for _ in 0..2 {
             let session = self.google.http.retrying(|retry| {
                 let response = self.attempt(retry, |client| {
@@ -605,13 +645,27 @@ impl GoogleDrive {
                 let address = response.headers().get(LOCATION).and_then(|value| value.to_str().ok());
                 address.and_then(|address| self.session(address)).ok_or_else(|| Failure::unexpected("no upload address"))
             })?;
-            match self.send_to(&session, &mut file, size) {
+            sending.unfinished.keep(&key, json!(session.as_str()));
+            let sent = self.send_to(&session, &mut file, size, false, sending.sent);
+            // Kept for the next pass when this one can't go on.
+            if !sent.as_ref().is_err_and(|failure| failure.error.ends_pass()) {
+                sending.unfinished.forget(&key);
+            }
+            match sent {
                 // Google dropped the session.
                 Err(failure) if matches!(failure.status, 404 | 410) => {}
                 other => return other,
             }
         }
         Err(interrupted("the upload was interrupted"))
+    }
+
+    fn is_there(&self, id: &str, hash: &str) -> Result<bool, Failure> {
+        match self.meta(id) {
+            Ok(meta) => Ok(!meta.trashed && meta.content() == Some(hash)),
+            Err(failure) if failure.status == 404 => Ok(false),
+            Err(failure) => Err(failure),
+        }
     }
 
     /// The address chunks go to, with the access token: only ever Google's.
@@ -622,12 +676,18 @@ impl GoogleDrive {
         (google || (self.google.hosts.local && host == "127.0.0.1")).then_some(url)
     }
 
-    fn send_to(&self, session: &Url, file: &mut File, size: u64) -> Result<Meta, Failure> {
+    /// `ask`: some of it may be there already.
+    fn send_to(
+        &self,
+        session: &Url,
+        file: &mut File,
+        size: u64,
+        mut ask: bool,
+        sending: &Meter,
+    ) -> Result<Meta, Failure> {
         let mut retry = Retry::default();
         let mut offset = 0;
         let mut furthest = 0;
-        // After a failure, ask how much arrived.
-        let mut ask = false;
         loop {
             let (range, body) = if ask {
                 (format!("bytes */{size}"), Vec::new())
@@ -637,6 +697,7 @@ impl GoogleDrive {
                 file.read_exact(&mut chunk).map_err(unreadable)?;
                 (format!("bytes {offset}-{}/{size}", offset + chunk.len() as u64 - 1), chunk)
             };
+            let body = retry.body(&body, offset, sending);
             let sent = self
                 .attempt(&mut retry, |client| {
                     client.put(session.clone()).header(CONTENT_RANGE, range).timeout(UPLOAD_TIMEOUT).body(body)
@@ -662,6 +723,7 @@ impl GoogleDrive {
                 Err(failure) => failure,
             };
             self.google.http.wait(&mut retry, failure)?;
+            // How much arrived.
             ask = true;
         }
     }
@@ -811,9 +873,10 @@ impl SyncProvider for GoogleDrive {
         from: &Path,
         modified: DateTime<Utc>,
         replaces: Option<&RemoteFile>,
+        sending: &Sending,
     ) -> SyncResult<RemoteFile> {
         if let Some(old) = replaces {
-            match self.send_content(&Target::Version { id: old.id.clone() }, from, modified) {
+            match self.send_content(&Target::Version { id: old.id.clone() }, from, modified, sending) {
                 // In the trash since the listing. The edit wins over the deletion, so it goes up as new.
                 Ok(meta) if meta.trashed => {}
                 Err(failure) if failure.status == 404 => {}
@@ -827,7 +890,7 @@ impl SyncProvider for GoogleDrive {
         let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
         let parent = self.folder_at(folder, dir)?;
         let id = self.new_id()?;
-        match self.send_content(&Target::New { id, parent, name: name.to_owned() }, from, modified) {
+        match self.send_content(&Target::New { id, parent, name: name.to_owned() }, from, modified, sending) {
             Ok(meta) if !meta.trashed => {
                 self.remember(meta.clone());
                 meta.file(path.to_owned())
@@ -889,6 +952,7 @@ mod tests {
 
     use super::super::http::fake::{read_request, start, FakeTokens, Fault, Reply, Request, Server, TOKEN};
     use super::super::http::{LONGEST_WAIT, OFFLINE_TRIES, TRIES};
+    use super::super::uploads::{sending, Unfinished};
 
     fn key(id: &str, secret: Option<&'static str>) -> OwnKey {
         OwnKey { id: id.into(), secret: Box::new(move || Ok(secret.map(str::to_owned))) }
@@ -1153,7 +1217,23 @@ mod tests {
         }
 
         fn upload(&self, path: &str, content: &str, replaces: Option<&RemoteFile>) -> SyncResult<RemoteFile> {
-            self.files.upload("top", path, &self.local(content.as_bytes()), time(), replaces)
+            self.send(path, &self.local(content.as_bytes()), replaces)
+        }
+
+        fn send(&self, path: &str, from: &Path, replaces: Option<&RemoteFile>) -> SyncResult<RemoteFile> {
+            self.send_or_go_on(path, from, replaces, &Unfinished::default())
+        }
+
+        fn send_or_go_on(
+            &self,
+            path: &str,
+            from: &Path,
+            replaces: Option<&RemoteFile>,
+            unfinished: &Unfinished,
+        ) -> SyncResult<RemoteFile> {
+            let hash = self.files.local_hash(from).unwrap();
+            let size = fs::metadata(from).unwrap().len() as usize;
+            sending(&hash, size, unfinished, |sending| self.files.upload("top", path, from, time(), replaces, sending))
         }
 
         fn paths(&self) -> Vec<String> {
@@ -1366,7 +1446,7 @@ mod tests {
         let from = s.local(&content);
         s.drive.server.fail("PUT", Fault::Reply(refused(503, "backendError")));
         s.drive.server.fail("PUT", Fault::LostReply);
-        let made = s.files.upload("top", "big.bin", &from, time(), None).unwrap();
+        let made = s.send("big.bin", &from, None).unwrap();
         assert_eq!(made.size, content.len() as u64);
         assert!(s.content(&made.id) == content);
         // Refused, asked (answer lost), asked, then the three chunks.
@@ -1375,21 +1455,86 @@ mod tests {
         // The first chunk arrives but its answer doesn't: it isn't sent again.
         s.drive.server.log.lock().unwrap().clear();
         s.drive.server.fail("PUT", Fault::LostReply);
-        let same = s.files.upload("top", "big.bin", &from, time(), Some(&made)).unwrap();
+        let same = s.send("big.bin", &from, Some(&made)).unwrap();
         assert_eq!((same.hash, s.drive.server.count("PUT")), (made.hash.clone(), 4));
 
         // The answer to the last chunk is lost.
         s.drive.server.log.lock().unwrap().clear();
         let small = s.local(&content[..ONE_REQUEST as usize + 1]);
         s.drive.server.fail("PUT", Fault::LostReply);
-        let updated = s.files.upload("top", "other.bin", &small, time(), None).unwrap();
+        let updated = s.send("other.bin", &small, None).unwrap();
         assert_eq!(updated.size, ONE_REQUEST + 1);
         assert_eq!((s.named("other.bin"), s.drive.server.count("PUT")), (1, 2));
 
         // Google forgot the session: it starts over, here as a new version.
         s.drive.server.fail("PUT", Fault::Reply(refused(404, "notFound")));
-        let version = s.files.upload("top", "big.bin", &small, time(), Some(&made)).unwrap();
+        let version = s.send("big.bin", &small, Some(&made)).unwrap();
         assert_eq!((version.id, version.size), (made.id, ONE_REQUEST + 1));
+    }
+
+    #[test]
+    fn a_large_upload_that_was_cut_off_goes_on_after_a_restart() {
+        let s = setup();
+        let content: Vec<u8> = (0..2 * CHUNK as usize + 1234).map(|n| (n % 251) as u8).collect();
+        let from = s.local(&content);
+        let note = s.dir.path().join("uploads.json");
+        let open = || Unfinished::open(note.clone(), Utc::now());
+        let sent = |s: &Setup| s.drive.server.log.lock().unwrap().iter().filter(|line| line.starts_with("PUT")).count();
+        let offline = |s: &Setup| {
+            // The first chunk arrives, and then nothing does.
+            s.drive.server.fail("PUT", Fault::LostReply);
+            (1..TRIES).for_each(|_| s.drive.server.fail("PUT", Fault::Reply(refused(503, "backendError"))));
+        };
+        offline(&s);
+        assert!(matches!(s.send_or_go_on("big.bin", &from, None, &open()), Err(SyncError::Network(_))));
+        assert!(note.exists());
+        let before = sent(&s);
+        let made = s.send_or_go_on("big.bin", &from, None, &open()).unwrap();
+        assert!(s.content(&made.id) == content);
+        // Asked how much there is, then the two chunks left.
+        assert_eq!((sent(&s) - before, s.drive.server.count("POST /upload")), (3, 1));
+        assert!(!note.exists());
+
+        // One that did finish, though Glade never heard, isn't taken for the file once that is gone.
+        offline(&s);
+        assert!(s.send_or_go_on("twice.bin", &from, None, &open()).is_err());
+        let kept = fs::read(&note).unwrap();
+        let first = s.send_or_go_on("twice.bin", &from, None, &open()).unwrap();
+        s.drive.edit(&first.id, |file| file.trashed = true);
+        fs::write(&note, kept).unwrap();
+        let second = s.send_or_go_on("twice.bin", &from, None, &open()).unwrap();
+        assert_ne!(second.id, first.id);
+        assert!(!note.exists());
+
+        // Another content doesn't go on with it, and neither does one Google forgot.
+        offline(&s);
+        assert!(s.send_or_go_on("third.bin", &from, None, &open()).is_err());
+        let other = s.local(&vec![7; content.len()]);
+        let made = s.send_or_go_on("third.bin", &other, None, &open()).unwrap();
+        assert!(s.content(&made.id) == vec![7; content.len()]);
+        s.drive.sessions.lock().unwrap().clear();
+        let made = s.send_or_go_on("third.bin", &from, None, &open()).unwrap();
+        assert!(s.content(&made.id) == content);
+    }
+
+    #[test]
+    fn a_refusal_before_all_of_a_file_was_sent_is_heard() {
+        let address = start(|mut stream: TcpStream| {
+            let mut head = [0; 1024];
+            let _ = stream.read(&mut head);
+            let body = json!({ "error": { "errors": [{ "reason": "storageQuotaExceeded" }] } }).to_string();
+            let head = format!("HTTP/1.1 403 X\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
+            let _ = stream.write_all((head + &body).as_bytes());
+            thread::sleep(Duration::from_millis(300));
+        });
+        let files = GoogleDrive::new(google(&address, &Arc::default()), Arc::new(FakeTokens::default()));
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), vec![0; ONE_REQUEST as usize]).unwrap();
+        let old = RemoteFile { id: "x".into(), path: "a".into(), hash: "".into(), size: 0, modified: time() };
+        let result = sending("", ONE_REQUEST as usize, &Unfinished::default(), |sending| {
+            files.upload("top", "a", file.path(), time(), Some(&old), sending)
+        });
+        assert_eq!(result, Err(SyncError::StorageFull));
     }
 
     #[test]
@@ -1398,7 +1543,7 @@ mod tests {
         let elsewhere = |address: &str| Reply { headers: vec![("Location", address.into())], ..Reply::json(json!({})) };
         s.drive.server.fail("POST /upload", Fault::Reply(elsewhere("https://googleapis.com.evil.test/x")));
         let from = s.local(&vec![0; ONE_REQUEST as usize + 1]);
-        let result = s.files.upload("top", "big.bin", &from, time(), None);
+        let result = s.send("big.bin", &from, None);
         assert!(matches!(result, Err(SyncError::Provider(_))));
         assert_eq!(s.drive.server.count("PUT"), 0);
 

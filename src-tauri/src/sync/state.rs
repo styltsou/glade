@@ -124,9 +124,14 @@ pub fn save(base: &Path, link: &Link, files: &Files) -> SyncResult<()> {
     write().map_err(failed)
 }
 
+/// Where large uploads that were cut off are noted.
+pub fn uploads_file(base: &Path, root: &Path) -> PathBuf {
+    base.join("sync").join("uploads").join(format!("{}.json", key_for(root)))
+}
+
 /// Forget the link. The files stay on both sides, and so do the replaced versions.
 pub fn remove(base: &Path, root: &Path) -> SyncResult<()> {
-    for file in [link_file(base, root), damaged_file(base, root)] {
+    for file in [link_file(base, root), damaged_file(base, root), uploads_file(base, root)] {
         match fs::remove_file(file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
             _ => {}

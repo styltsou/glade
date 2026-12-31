@@ -13,6 +13,7 @@ import { EASE_OUT } from "@/components/board/motion";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
+import { SyncProgress } from "@/components/sync/SyncProgress";
 import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
@@ -282,7 +283,10 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         label={syncStateLabel(state)}
         hint={state === "needs_review" ? reviewText(folder, service) : <>
           {state !== "syncing" && state !== "synced" && folder.message && <div className="break-words">{folder.message}</div>}
-          <div className="tabular-nums">{progress ?? (last ? `Last synced ${last}.` : "Not synced yet.")}</div>
+          <div className="relative tabular-nums">
+            {progress ?? (last ? `Last synced ${last}.` : "Not synced yet.")}
+            <SyncProgress folder={folder} className="top-full left-0 w-full max-w-64" />
+          </div>
         </>}
       >
         {state === "signed_out" ? (

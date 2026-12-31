@@ -52,19 +52,20 @@ it("shows nothing for a folder that doesn't sync", () => {
 
 it("names the service and the state, without a native tooltip", async () => {
   const label = () => trigger()!.getAttribute("aria-label");
-  const dot = () => !!trigger()!.querySelector(".rounded-full");
+  const dot = () => trigger()!.querySelector("[data-sync-state]")!.className.match(/bg-(\w+)/)![1];
   await set({ last_synced: "2026-12-29T11:58:00Z" });
-  expect([label(), state(), dot()]).toEqual(["Google Drive: synced 2 minutes ago", "synced", false]);
+  expect([label(), state(), dot()]).toEqual(["Google Drive: synced 2 minutes ago", "synced", "emerald"]);
   await set({ state: "offline", last_synced: "2026-12-29T10:00:00Z" });
-  expect([label(), state(), dot()]).toEqual(["Google Drive: offline, last synced 2 hours ago", "offline", false]);
+  expect([label(), state(), dot()]).toEqual(["Google Drive: offline, last synced 2 hours ago", "offline", "muted"]);
   await set({ state: "signed_out" });
-  expect([label(), dot()]).toEqual(["Google Drive: signed out", true]);
+  expect([label(), dot()]).toEqual(["Google Drive: signed out", "amber"]);
   await set({ state: "needs_review", deletions: { here: 20, there: 0, files_here: [], files_there: [] } });
-  expect([label(), dot()]).toEqual(["Google Drive: waiting for your answer", true]);
+  expect([label(), dot()]).toEqual(["Google Drive: waiting for your answer", "amber"]);
   await set({ state: "error" });
-  expect([label(), dot()]).toEqual(["Google Drive: couldn't sync", true]);
-  await set({ state: "syncing", progress: { done: 12, total: 40 } });
-  expect([label(), state(), dot()]).toEqual(["Google Drive: syncing 12 of 40 files", "syncing", false]);
+  expect([label(), dot()]).toEqual(["Google Drive: couldn't sync", "destructive"]);
+  await set({ state: "syncing", progress: { done: 12, total: 40, bytes: 0, total_bytes: 0 } });
+  expect([label(), state(), dot()]).toEqual(["Google Drive: syncing 12 of 40 files", "syncing", "amber"]);
+  expect(trigger()!.querySelector("[data-sync-state]")!.className).toContain("animate-pulse");
   expect(host.querySelector("[title]")).toBeNull();
 });
 
@@ -96,8 +97,10 @@ it("opens to the details, and syncs now", async () => {
   expect(popover()!.textContent).toContain("1 file left out.");
   await act(async () => item("Sync now")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_now");
-  await set({ state: "syncing", progress: { done: 1, total: 2 } });
+  await set({ state: "syncing", progress: { done: 1, total: 2, bytes: 99_400_000, total_bytes: 154_500_000 } });
   expect(popover()!.textContent).toContain("1 of 2 files");
+  const bar = popover()!.querySelector('[role="progressbar"]')!;
+  expect([bar.getAttribute("aria-valuenow"), bar.getAttribute("aria-valuetext")]).toEqual(["64", "1 of 2 files, 99 of 155 MB"]);
   expect(item("Sync now")!.disabled).toBe(true);
 });
 
