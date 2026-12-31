@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CloudAlert, LogIn, Pause, Play, RefreshCw, Settings2 } from "lucide-react";
+import { ArrowRightLeft, CloudAlert, LogIn, Pause, Play, RefreshCw, Settings2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openSyncSettings } from "@/components/SettingsDialog";
@@ -10,7 +10,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { RISE } from "@/lib/surfaces";
-import { countFiles, lastSynced, reviewText, syncNote, syncProgress, syncStateLabel, syncSummary } from "@/lib/syncStatus";
+import { countFiles, lastSynced, NOT_SYNCING, reviewText, syncNote, syncProgress, syncsElsewhere, syncStateLabel, syncSummary } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -29,7 +29,10 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
   const now = useMinuteClock();
   const [open, setOpen] = useState(false);
   const leaving = useRef(false);
-  const summary = syncSummary(folder, name, now);
+  const providers = useStore((s) => s.sync?.providers);
+  // Paused or not, it doesn't sync with a service that isn't connected.
+  const next = syncsElsewhere(folder, providers ?? [])?.name;
+  const summary = next ? `${name}: not syncing` : syncSummary(folder, name, now);
 
   // Told from here, so that it is also told when the folder stops syncing under an open menu.
   const tell = useRef(onOpenChange);
@@ -40,10 +43,11 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
     return () => tell.current?.(false);
   }, [open]);
 
-  const { state } = folder;
+  const state = next ? "signed_out" : folder.state;
   const progress = syncProgress(folder);
   const last = lastSynced(folder, now);
-  const notes = state === "syncing" || state === "synced" ? []
+  const notes = next ? [`Glade now uses ${next}. Sync this folder with it, or switch back to ${name}.`, last && `Last synced ${last}.`]
+    : state === "syncing" || state === "synced" ? []
     : state === "needs_review" ? [reviewText(folder, name)]
     : [syncNote(folder), last && `Last synced ${last}.`];
   if (folder.skipped.length) notes.push(`${countFiles(folder.skipped.length)} left out. Sync settings has the list.`);
@@ -99,7 +103,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <div className="mt-1.5 flex items-center gap-2 text-[13px]">
             {/* In line with the service's mark above it. */}
             <span className="flex size-4 shrink-0 items-center justify-center"><SyncDot state={state} /></span>
-            <span role="status" aria-live="polite" className="shrink-0">{syncStateLabel(state)}</span>
+            <span role="status" aria-live="polite" className="shrink-0">{next ? NOT_SYNCING : syncStateLabel(state)}</span>
             {(state === "syncing" || state === "synced") && (
               <span className="ml-auto truncate text-xs text-muted-foreground tabular-nums">{state === "syncing" ? progress : last}</span>
             )}
@@ -108,7 +112,9 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <SyncProgress folder={folder} side="top" className="inset-x-2 bottom-0" />
         </div>
         <DropdownMenuSeparator className="mt-0" />
-        {state === "signed_out" ? (
+        {next ? (
+          <DropdownMenuItem onSelect={toSettings}><ArrowRightLeft /> Sync with {next}</DropdownMenuItem>
+        ) : state === "signed_out" ? (
           <DropdownMenuItem onSelect={() => { toSettings(); void useStore.getState().connectSync(folder.provider); }}><LogIn /> Connect again</DropdownMenuItem>
         ) : state === "needs_review" ? (
           <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Review</DropdownMenuItem>

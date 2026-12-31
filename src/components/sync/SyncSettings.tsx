@@ -17,7 +17,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, NOT_SYNCING, reviewText, syncNote, syncProgress, syncsElsewhere, syncStateLabel } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder, SyncState } from "@/types";
@@ -31,8 +31,8 @@ const LIMITS: Partial<Record<SyncProviderId, string>> = {
 const PLACES: Record<SyncProviderId, string> = { google_drive: "Google Drive / Glade", dropbox: "Dropbox / Apps / Glade" };
 
 /** Where a folder is at the service. At Dropbox the place has the name of the app, which with own keys only the user knows. */
-const placeOf = (id: SyncProviderId, provider: SyncProvider | undefined, folder: string) =>
-  `${id === "dropbox" && provider?.own_key ? "Dropbox / Apps / your app" : PLACES[id]} / ${folder}`;
+const placeOf = ({ id, own_key }: SyncProvider, folder: string) =>
+  `${id === "dropbox" && own_key ? "Dropbox / Apps / your app" : PLACES[id]} / ${folder}`;
 
 /** The keys each service gives to an app, as it calls them. */
 const KEYS: Record<SyncProviderId, { id: string; secret?: string }> = {
@@ -159,30 +159,54 @@ const UNDER_ITEM = "pr-3.5 pb-3 pl-15";
 /** Named only up to a point. */
 const listLabel = (what: string, listed: number, all: number) => (listed < all ? `${what} (the first ${listed})` : what);
 
-/** Settings → Sync: the services Glade is signed in to, the open folder, and the folders kept there. */
+/** The service a folder was left with when Glade switched to another. */
+interface Former { folder: SyncFolder; service: string }
+
+/** Sign in to a service. Glade uses one at a time, so with another connected it says first what that means. */
+async function connect({ id, name }: SyncProvider) {
+  const { sync, connectSync } = useStore.getState();
+  const current = sync?.providers.find((p) => p.account && p.id !== id)?.name;
+  const yes = !current || await confirmDialog({
+    title: `Switch to ${name}?`,
+    message: `Glade syncs with one service at a time. Once you're signed in to ${name}, ${current} is disconnected and the folders synced with it stop syncing on this computer. You can then sync them with ${name} instead, or switch back later. No files are deleted.`,
+    confirmLabel: `Switch to ${name}`,
+  });
+  if (yes) await connectSync(id);
+}
+
+/** Settings → Sync: the service Glade is signed in to, the open folder, and the folders kept there. */
 export function SyncSettings() {
   const providers = useStore((s) => s.sync?.providers);
   const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
   const synced = useSyncFolder();
   if (!providers) return null;
-  const connected = providers.filter((p) => p.account && p.configured);
+  const connected = providers.find((p) => p.account && p.configured);
+  const next = synced && syncsElsewhere(synced, providers);
+  const own = synced && providers.find((p) => p.id === synced.provider);
 
   return (
     <div aria-label="Sync settings" className="flex flex-col gap-8">
-      <Section heading="Accounts" description="Keep a folder the same on all your computers, through your own cloud storage.">
+      <Section heading="Accounts" description="Keep a folder the same on all your computers. Glade uses one service at a time.">
         <div className="assistant-agent-list">
-          {providers.map((provider) => <AccountRow key={provider.id} provider={provider} />)}
+          {providers.map((provider) => <AccountRow key={provider.id} provider={provider} switches={providers.some((p) => p.account && p.id !== provider.id)} />)}
         </div>
       </Section>
-      {root && synced && (
-        <SyncedFolder key={root} name={baseName(root)} folder={synced} provider={providers.find((p) => p.id === synced.provider)} />
+      {root && synced && !next && <SyncedFolder key={root} name={baseName(root)} folder={synced} provider={own ?? undefined} />}
+      {connected && (
+        <KeptFolders
+          key={`${connected.id} ${connected.account!.id}`}
+          provider={connected}
+          root={root}
+          synced={next ? null : synced}
+          former={next && synced ? { folder: synced, service: own?.name ?? "another service" } : undefined}
+        />
       )}
-      <KeptFolders key={connected.map((p) => `${p.id} ${p.account!.id}`).join()} providers={connected} root={root} synced={synced} />
     </div>
   );
 }
 
-function AccountRow({ provider }: { provider: SyncProvider }) {
+/** `switches`: another service is connected, which this one would replace. */
+function AccountRow({ provider, switches }: { provider: SyncProvider; switches: boolean }) {
   const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
   const [editing, setEditing] = useState(false);
@@ -230,7 +254,7 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
         ) : (
           <RowActions away={editing}>
             {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
-            <Button size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
+            <Button variant={switches ? "secondary" : "default"} size="sm" aria-label={switches ? `Switch to ${name}` : undefined} onClick={() => void connect(provider)}>{switches ? "Switch" : "Connect"}</Button>
           </RowActions>
         )
       }
@@ -250,13 +274,13 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   const [key, setKey] = useState(own_key ?? "");
   const [secret, setSecret] = useState("");
   const { busy, error, attempt } = useAttempt();
-  const { setSyncKeys, removeSyncKeys, connectSync } = useStore.getState();
+  const { setSyncKeys, removeSyncKeys } = useStore.getState();
 
   const save = () => attempt(async () => {
     await setSyncKeys(id, key.trim(), secret.trim());
     onDone();
     // An account that was connected before goes on with them.
-    if (!provider.account) void connectSync(id);
+    if (!provider.account) void connect(provider);
   });
   const remove = async () => {
     const yes = await confirmDialog({
@@ -297,6 +321,21 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
 
 const TONES: Partial<Record<SyncState, "ready" | "attention" | "error">> = { synced: "ready", signed_out: "attention", needs_review: "attention", error: "error" };
 
+/** Ends the folder's sync for good, once confirmed. It deletes nothing, so it only turns red under the pointer. */
+function StopAction({ name, service, stop }: { name: string; service: string; stop: ReturnType<typeof useAttempt> }) {
+  const stopSyncing = async () => {
+    const yes = await confirmDialog({
+      title: `Stop syncing “${name}”?`,
+      message: `Changes no longer go to ${service}. The files stay on this computer and there. If you sync the folder again later, the two sides are merged, so files deleted in the meantime come back.`,
+      confirmLabel: "Stop syncing",
+    });
+    if (yes) await stop.attempt(useStore.getState().disableSync);
+  };
+  return (
+    <IconAction label="Stop syncing" className="hover:bg-destructive/15 hover:text-control-danger active:bg-destructive/25" disabled={stop.busy} onClick={() => void stopSyncing()}><CircleStop /></IconAction>
+  );
+}
+
 /** The open folder, once it syncs: a single item, with the actions its state calls for. */
 function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFolder; provider?: SyncProvider }) {
   const now = useMinuteClock();
@@ -307,14 +346,6 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
   const last = lastSynced(folder, now);
   const note = state === "needs_review" ? null : syncNote(folder);
 
-  const stopSyncing = async () => {
-    const yes = await confirmDialog({
-      title: `Stop syncing “${name}”?`,
-      message: `Changes no longer go to ${service}. The files stay on this computer and there. If you sync the folder again later, the two sides are merged, so files deleted in the meantime come back.`,
-      confirmLabel: "Stop syncing",
-    });
-    if (yes) await stop.attempt(useStore.getState().disableSync);
-  };
   const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
   const paused = state === "paused";
 
@@ -342,8 +373,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
                   </IconAction>
                 </>
               )}
-              {/* It deletes nothing, so it only turns red under the pointer. */}
-              <IconAction label="Stop syncing" className="hover:bg-destructive/15 hover:text-control-danger active:bg-destructive/25" disabled={stop.busy} onClick={() => void stopSyncing()}><CircleStop /></IconAction>
+              <StopAction name={name} service={service} stop={stop} />
             </div>
           }
         >
@@ -386,62 +416,56 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
   );
 }
 
-/** What the connected services keep: a folder there for the open one, and the others, to bring here. */
-function KeptFolders({ providers, root, synced }: { providers: SyncProvider[]; root: string | null; synced: SyncFolder | null }) {
-  const [lists, setLists] = useState<Partial<Record<SyncProviderId, { folders?: SyncRemoteFolder[]; error?: string; busy?: boolean }>>>({});
-  const load = useCallback(async (id: SyncProviderId, alive: () => boolean) => {
-    setLists((all) => ({ ...all, [id]: { ...all[id], busy: true } }));
+/** What the connected service keeps: a folder there for the open one, and the others, to bring here. */
+function KeptFolders({ provider, root, synced, former }: { provider: SyncProvider; root: string | null; synced: SyncFolder | null; former?: Former }) {
+  const { id, name } = provider;
+  const [{ folders, error, busy }, setList] = useState<{ folders?: SyncRemoteFolder[]; error?: string; busy?: boolean }>({});
+  const load = useCallback(async (alive: () => boolean) => {
+    setList((list) => ({ ...list, busy: true }));
     const found = await useStore.getState().listSyncFolders(id).then((folders) => ({ folders }), (cause) => ({ error: String(cause) }));
-    if (alive()) setLists((all) => ({ ...all, [id]: found }));
-  }, []);
+    if (alive()) setList(found);
+  }, [id]);
 
   // Again once the open folder gets a folder there, or leaves it.
   const own = synced?.remote_id;
-  const ids = providers.map((p) => p.id).join();
   useEffect(() => {
     let current = true;
-    for (const id of ids.split(",").filter(Boolean)) void load(id as SyncProviderId, () => current);
+    void load(() => current);
     return () => { current = false; };
-  }, [load, own, ids]);
+  }, [load, own]);
 
-  const limits = providers.map((p) => LIMITS[p.id]).filter(Boolean);
+  const others = folders?.filter((folder) => folder.id !== own);
+  const about = former ? `It stopped syncing with ${former.service} when you switched. Its files are still there.` : "Syncs every file except hidden ones.";
   return (
     <>
-      {root && !synced && providers.length > 0 && (
-        <Section heading="Current folder" description={["Syncs every file except hidden ones.", ...limits].join(" ")}>
-          <div className="assistant-agent-list">
-            {providers.map((provider) => (
-              <EnableRow key={`${provider.id} ${root}`} provider={provider} name={baseName(root)} folders={lists[provider.id]?.folders} choose={providers.length > 1} />
-            ))}
-          </div>
+      {root && !synced && (
+        <Section heading="Current folder" description={[about, LIMITS[id]].filter(Boolean).join(" ")}>
+          <div className="assistant-agent-list"><EnableRow key={root} provider={provider} name={baseName(root)} folders={folders} former={former} /></div>
         </Section>
       )}
-      {providers.map(({ id, name }) => {
-        const { folders, error, busy } = lists[id] ?? {};
-        const others = folders?.filter((folder) => folder.id !== own);
-        if (!others?.length && !error && !(others && !root)) return null;
-        return (
-          <Section key={id} heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
-            {error ? (
-              <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
-                <ActionButton busy={busy} onClick={() => void load(id, () => true)}>Try again</ActionButton>
-              </Row>
-            ) : others!.length ? (
-              <div className="assistant-agent-list">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
-            ) : (
-              <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
-            )}
-          </Section>
-        );
-      })}
+      {(!!others?.length || error || (others && !root)) && (
+        <Section heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
+          {error ? (
+            <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
+              <ActionButton busy={busy} onClick={() => void load(() => true)}>Try again</ActionButton>
+            </Row>
+          ) : others!.length ? (
+            <div className="assistant-agent-list">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
+          ) : (
+            <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
+          )}
+        </Section>
+      )}
     </>
   );
 }
 
 const NEW = "new";
 
-/** `choose`: there is one of these for each connected service. */
-function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider; name: string; folders?: SyncRemoteFolder[]; choose: boolean }) {
+/** `former`: it syncs with a service that is no longer connected, and moves over. */
+function EnableRow({ provider, name, folders, former }: { provider: SyncProvider; name: string; folders?: SyncRemoteFolder[]; former?: Former }) {
+  const now = useMinuteClock();
+  const stop = useAttempt();
   const [picked, setPicked] = useState<string | null>(null);
   const { busy, error, attempt } = useAttempt();
   // One of the same name is most likely this folder, from another computer.
@@ -458,15 +482,19 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
     await enable();
   });
 
+  const last = former && lastSynced(former.folder, now);
   return (
     <Item
-      icon={choose ? <ServiceIcon provider={provider.id} /> : FOLDER_ICON}
-      name={choose ? provider.name : name}
-      detail={placeOf(provider.id, provider, existing?.name ?? name)}
+      icon={FOLDER_ICON}
+      name={name}
+      state={former && NOT_SYNCING}
+      tone="attention"
+      detail={!former ? placeOf(provider, existing?.name ?? name) : last ? `Last synced ${last}` : "Not synced yet"}
       actions={
         // Not before the folders are known: it could make a second one for a folder already there.
         <RowActions away={!!merge}>
-          <ActionButton busy={busy && !merge} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>
+          <ActionButton busy={busy && !merge} disabled={!folders} onClick={() => void start()}>{former ? `Sync with ${provider.name}` : "Sync this folder"}</ActionButton>
+          {former && <StopAction name={name} service={former.service} stop={stop} />}
         </RowActions>
       }
     >
@@ -489,7 +517,7 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
         </Panel>
       )}
       </AnimatePresence>
-      <ErrorLine>{error}</ErrorLine>
+      <ErrorLine>{error || stop.error}</ErrorLine>
       {!!folders?.length && (
         <div className="pr-3.5 pb-1.5 pl-15">
           <Row

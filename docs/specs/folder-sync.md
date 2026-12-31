@@ -60,7 +60,7 @@ connected account, but it has to be signed in to again.
 - **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then "Sync this folder". On another
   computer: Connect, then pick the folder from the list and where to put it.
 - **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
-- **One service per folder.** Both can be connected, for different folders.
+- **One service at a time:** see [Switching services](#switching-services).
 - **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window
   regains focus, every two minutes while open, and on "Sync now". Only folders open in a window sync.
 - **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
@@ -96,6 +96,21 @@ A file deleted on one side and edited on the other is kept: the edit wins.
 - "Later" is the file's modified time. An old copy of a folder made with new times (some copy tools,
   `git clone`) looks later than it is; the list of differing files is there to catch that. The created date
   isn't used: it says when this copy was made, not which one is newer.
+
+### Switching services
+
+Glade is connected to one service at a time. Connecting another says so first, and replaces the old account
+only once the new sign-in worked; one that fails or is given up on changes nothing. Then:
+
+- **The old account** is signed out on this computer. The keys of both services stay, so switching back is one sign-in.
+- **A pass that still runs** with the old service ends at its next request, and a question about deletions goes away undecided.
+- **Folders don't move by themselves.** Each keeps its link and baseline and shows as not syncing, paused ones too.
+  Switching back resumes them as after being closed for long.
+- **Moving a folder** is "Sync with Dropbox" in Settings, for one folder at a time. It replaces the link and drops the
+  baseline, so it is a first setup: both sides are merged and nothing is deleted. The files at the old service stay
+  there and get no more changes. Notes on unfinished uploads are dropped, and a pause ends.
+- **Other computers** stay with the old service until they are switched as well. Until then the two don't see each
+  other's changes.
 
 ### Deletions
 
@@ -188,7 +203,7 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | Command | |
 | --- | --- |
 | `sync_overview() → SyncOverview` | Reads only what is saved here: no network |
-| `sync_connect({ provider })` | Opens the browser; resolves once signed in, rejects otherwise |
+| `sync_connect({ provider })` | Opens the browser; resolves once signed in, rejects otherwise. Replaces the service connected before |
 | `sync_pause({ paused })` | Stops syncing the folder for now, or goes on |
 | `sync_cancel_connect()` | Ends a waiting sign-in |
 | `sync_disconnect({ provider })` | Folders stay linked, as `signed_out` |
@@ -196,7 +211,7 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | `sync_remove_keys({ provider })` | Back to the build's, if it has any |
 | `sync_remote_folders({ provider }) → SyncRemoteFolder[]` | |
 | `sync_preview({ provider, remoteId }) → SyncPreview` | What `sync_enable` with that folder would do first. Changes nothing |
-| `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one |
+| `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one. Moves a folder linked to another service over |
 | `sync_disable()` | Files stay on both sides |
 | `sync_now()` | |
 | `sync_review({ apply })` | Answers `needs_review`: delete them, or keep and bring back |

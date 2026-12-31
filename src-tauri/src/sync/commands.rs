@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Window};
 use tauri_plugin_opener::OpenerExt;
 
 use super::accounts::SIGN_IN_TIMEOUT;
-use super::engine::{self, check_name, is_windows_name, Files, Preview};
+use super::engine::{self, check_name, is_windows_name, Preview};
 use super::error::{SyncError, SyncResult};
 use super::manager::{base_dir, follow_windows, FolderStatus, SyncManager};
 use super::provider::{Account, ProviderKind, RemoteFolder, SyncProvider};
@@ -170,7 +170,8 @@ pub async fn sync_preview(window: Window, provider: ProviderKind, remote_id: Str
     .await
 }
 
-/// Null `remote_id` makes a new folder there, named as the local one.
+/// Null `remote_id` makes a new folder there, named as the local one. A folder that synced with another
+/// service moves over: its files there stay.
 #[tauri::command]
 pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Option<String>) -> Result<(), AppError> {
     blocking(move || {
@@ -180,7 +181,8 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
         let _one = manager.set_up_one();
         let base = base_dir()?;
         check_root(&base, app.path().home_dir().ok().as_deref(), &root)?;
-        if state::is_linked(&base, &root) {
+        let moves = state::peek(&base, &root).is_some_and(|link| link.provider != provider);
+        if state::is_linked(&base, &root) && !moves {
             return Err(SyncError::Local("This folder already syncs".into()));
         }
         if let Some(id) = &remote_id {
@@ -191,7 +193,13 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
             Some(id) => find_folder(service.as_ref(), &id)?,
             None => service.create_folder(&root.file_name().unwrap_or_default().to_string_lossy())?,
         };
-        link(&base, &root, provider, account, remote)?;
+        let link = new_link(&root, provider, account, remote);
+        if moves {
+            manager.unlink(app, &root, |base| state::start(base, &link))?;
+        } else {
+            let _saving = state::lock();
+            state::start(&base, &link)?;
+        }
         follow_windows(app);
         Ok(())
     })
@@ -250,7 +258,10 @@ pub async fn sync_download(
 
         let (root, made) = free_folder(&base, &parent, &plain_name(&name))?;
         let linked = check_root(&base, app.path().home_dir().ok().as_deref(), &root)
-            .and_then(|()| link(&base, &root, provider, account, remote));
+            .and_then(|()| {
+                let _saving = state::lock();
+                state::start(&base, &new_link(&root, provider, account, remote))
+            });
         if let Err(error) = linked {
             if made {
                 let _ = fs::remove_dir(&root);
@@ -272,9 +283,8 @@ fn find_folder(service: &dyn SyncProvider, id: &str) -> SyncResult<RemoteFolder>
     service.list_folders()?.into_iter().find(|folder| folder.id == id).ok_or(SyncError::RemoteFolderMissing)
 }
 
-fn link(base: &Path, root: &Path, provider: ProviderKind, account: Account, remote: RemoteFolder) -> SyncResult<()> {
-    let _saving = state::lock();
-    let link = Link {
+fn new_link(root: &Path, provider: ProviderKind, account: Account, remote: RemoteFolder) -> Link {
+    Link {
         root: root.to_path_buf(),
         provider,
         account_id: account.id,
@@ -283,8 +293,7 @@ fn link(base: &Path, root: &Path, provider: ProviderKind, account: Account, remo
         remote_name: remote.name,
         last_synced: None,
         paused: false,
-    };
-    state::save(base, &link, &Files::new())
+    }
 }
 
 /// Refuse folders that would sync far more than notes, Glade's own files, or the same file twice.
@@ -393,7 +402,7 @@ mod tests {
 
         let account = Account { id: "1".into(), name: "Me".into(), email: String::new() };
         let remote = RemoteFolder { id: "f".into(), name: "Notes".into() };
-        link(base.path(), &notes, ProviderKind::GoogleDrive, account, remote).unwrap();
+        state::start(base.path(), &new_link(&notes, ProviderKind::GoogleDrive, account, remote)).unwrap();
         assert!(check(&notes.join("sub")).is_err());
         assert!(check(&notes).is_ok(), "the folder itself is told apart by its link");
         let error = check_not_linked(base.path(), ProviderKind::GoogleDrive, "f").unwrap_err();

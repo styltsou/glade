@@ -127,6 +127,14 @@ pub fn save(base: &Path, link: &Link, files: &Files) -> SyncResult<()> {
     write().map_err(failed)
 }
 
+/// Link a folder afresh, in place of what it synced with before if anything. Without a baseline the
+/// first pass can only merge.
+pub fn start(base: &Path, link: &Link) -> SyncResult<()> {
+    // They belong to the service it leaves.
+    forget_file(uploads_file(base, &link.root))?;
+    save(base, link, &Files::new())
+}
+
 /// Where large uploads that were cut off are noted.
 pub fn uploads_file(base: &Path, root: &Path) -> PathBuf {
     base.join("sync").join("uploads").join(format!("{}.json", key_for(root)))
@@ -134,13 +142,14 @@ pub fn uploads_file(base: &Path, root: &Path) -> PathBuf {
 
 /// Forget the link. The files stay on both sides, and so do the replaced versions.
 pub fn remove(base: &Path, root: &Path) -> SyncResult<()> {
-    for file in [link_file(base, root), damaged_file(base, root), uploads_file(base, root)] {
-        match fs::remove_file(file) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
-            _ => {}
-        }
+    [link_file(base, root), damaged_file(base, root), uploads_file(base, root)].into_iter().try_for_each(forget_file)
+}
+
+fn forget_file(file: PathBuf) -> SyncResult<()> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(failed(error)),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// A synced folder was found again somewhere else. One that syncs there already keeps its own link.
@@ -243,6 +252,19 @@ mod tests {
         remove(base.path(), root.path()).unwrap();
         assert!(!is_linked(base.path(), root.path()));
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn another_service_starts_without_the_baseline_of_the_first() {
+        let (base, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        save(base.path(), &link(root.path()), &files()).unwrap();
+        let uploads = uploads_file(base.path(), root.path());
+        fs::create_dir_all(uploads.parent().unwrap()).unwrap();
+        fs::write(&uploads, "{}").unwrap();
+        let other = Link { provider: ProviderKind::Dropbox, last_synced: None, ..link(root.path()) };
+        start(base.path(), &other).unwrap();
+        assert_eq!(load(base.path(), root.path()).unwrap(), Some((other, Files::new())));
+        assert!(!uploads.exists());
     }
 
     #[test]

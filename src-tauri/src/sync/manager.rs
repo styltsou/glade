@@ -531,7 +531,8 @@ impl SyncManager {
         }
     }
 
-    /// Stop syncing a folder; `change` drops or moves its saved link, and no pass can save it again.
+    /// Stop syncing a folder as it was linked; `change` drops, moves or replaces its saved link, and no
+    /// pass still running can save the old one again.
     pub fn unlink(&self, app: &AppHandle, root: &Path, change: impl FnOnce(&Path) -> SyncResult<()>) -> SyncResult<()> {
         let base = base_dir()?;
         let worker = self.worker(root);

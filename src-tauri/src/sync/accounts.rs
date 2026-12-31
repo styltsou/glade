@@ -1,5 +1,5 @@
 //! Connected accounts: sign in, sign out, and a provider with a working access token.
-//! One account per service.
+//! One account at a time: connecting another service replaces the one before.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -193,7 +193,7 @@ impl Accounts {
         if let Some(account) = saved.get(kind.id()) {
             let connection = self.connection(kind, account.clone(), None);
             let old = lock(&self.connected).insert(kind, connection);
-            end(&old);
+            old.iter().for_each(end);
         }
         Ok(())
     }
@@ -202,8 +202,8 @@ impl Accounts {
         lock(&self.connected).get(&kind).map(|connection| connection.account.clone())
     }
 
-    /// Sign in through the browser, replacing the account connected before. Blocks until it is
-    /// done, cancelled or out of time.
+    /// Sign in through the browser. Only once that worked, it replaces the account connected before,
+    /// also one of another service. Blocks until it is done, cancelled or out of time.
     pub fn connect(
         &self,
         kind: ProviderKind,
@@ -234,25 +234,28 @@ impl Accounts {
     fn keep(&self, kind: ProviderKind, account: &Account, refresh: &str, access: AccessToken) -> SyncResult<()> {
         let mut saved = lock(&self.saved);
         let key = secret_key(kind, account);
-        let replaced = saved.get(kind.id()).filter(|old| old.id != account.id).map(|old| secret_key(kind, old));
+        let was_listed = saved.get(kind.id()).is_some_and(|old| old.id == account.id);
+        let replaced = ProviderKind::ALL.into_iter().filter_map(|other| Some(secret_key(other, saved.get(other.id())?)));
+        let replaced: Vec<String> = replaced.filter(|old| *old != key).collect();
 
         // The token first: an account in the list without one would look connected but fail.
         self.secrets.set(&key, refresh)?;
         let mut list = saved.clone();
+        list.retain(|id, _| ProviderKind::ALL.iter().all(|other| other.id() != id));
         list.insert(kind.id().to_owned(), account.clone());
         if let Err(error) = save(&self.file, &list, ACCOUNT) {
             // The same account's older sign-in is still listed and needs the entry.
-            if replaced.is_some() || !saved.contains_key(kind.id()) {
+            if !was_listed {
                 let _ = self.secrets.delete(&key);
             }
             return Err(error);
         }
         *saved = list;
         let connection = self.connection(kind, account.clone(), Some(access));
-        let old = lock(&self.connected).insert(kind, connection);
-        end(&old);
-        if let Some(replaced) = replaced {
-            let _ = self.secrets.delete(&replaced);
+        let old = std::mem::replace(&mut *lock(&self.connected), HashMap::from([(kind, connection)]));
+        old.values().for_each(end);
+        for key in replaced {
+            let _ = self.secrets.delete(&key);
         }
         Ok(())
     }
@@ -268,7 +271,7 @@ impl Accounts {
         save(&self.file, &list, ACCOUNT)?;
         *saved = list;
         let old = lock(&self.connected).remove(&kind);
-        end(&old);
+        old.iter().for_each(end);
         self.secrets.delete(&secret_key(kind, &account))
     }
 
@@ -281,8 +284,8 @@ impl Accounts {
     }
 }
 
-fn end(connection: &Option<Connection>) {
-    if let Some((session, _)) = connection.as_ref().and_then(|connection| connection.live.as_ref()) {
+fn end(connection: &Connection) {
+    if let Some((session, _)) = &connection.live {
         session.ended.store(true, Ordering::SeqCst);
     }
 }
@@ -551,6 +554,37 @@ mod tests {
         // The same account again keeps its entry.
         connect(&accounts).unwrap();
         assert_eq!(secrets.get("google_drive:bob").unwrap().as_deref(), Some("refresh-bob"));
+    }
+
+    #[test]
+    fn another_service_replaces_the_first_only_once_signed_in() {
+        const OTHER: ProviderKind = ProviderKind::Dropbox;
+        let (dir, auth, secrets) = (tempfile::tempdir().unwrap(), Arc::new(FakeAuth::default()), Arc::new(MemoryStore::default()));
+        let open = || {
+            let auth = auth.clone();
+            Accounts::with(dir.path(), secrets.clone(), Box::new(move |_, _| Some(service(&auth)))).unwrap()
+        };
+        let accounts = open();
+        connect(&accounts).unwrap();
+        let old = accounts.provider(KIND).unwrap();
+
+        // Given up on, or refused: the first goes on.
+        let cancelled = accounts.connect(OTHER, &|_| Ok(()), &AtomicBool::new(true), Duration::from_secs(20));
+        assert_eq!(cancelled, Err(SyncError::Cancelled));
+        assert!(accounts.connect(OTHER, &|_| Err(SyncError::SignedOut), &AtomicBool::new(false), Duration::from_secs(20)).is_err());
+        assert!(accounts.account(KIND).is_some() && token(&old).is_ok());
+
+        // The same id at both services is still two accounts.
+        accounts.connect(OTHER, &browser, &AtomicBool::new(false), Duration::from_secs(20)).unwrap();
+        for accounts in [accounts, open()] {
+            assert!(accounts.account(KIND).is_none() && accounts.account(OTHER).is_some());
+            assert_eq!(accounts.provider(KIND).err(), Some(SyncError::SignedOut));
+            assert!(token(&accounts.provider(OTHER).unwrap()).is_ok());
+            assert!(accounts.is_configured(KIND), "its keys stay, to switch back");
+        }
+        assert_eq!(token(&old), Err(SyncError::SignedOut), "a pass still running stops");
+        assert_eq!(secrets.get("google_drive:ann").unwrap(), None);
+        assert!(secrets.get("dropbox:ann").unwrap().is_some());
     }
 
     #[test]

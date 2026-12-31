@@ -1,5 +1,5 @@
 import { timeAgo } from "@/lib/relativeTime";
-import type { SyncFolder, SyncPreview, SyncState } from "@/types";
+import type { SyncFolder, SyncPreview, SyncProvider, SyncState } from "@/types";
 
 const LABELS: Record<SyncState, string> = {
   syncing: "Syncing…",
@@ -11,6 +11,11 @@ const LABELS: Record<SyncState, string> = {
   error: "Couldn't sync",
 };
 export const syncStateLabel = (state: SyncState) => LABELS[state];
+
+/** The service connected in place of the folder's own, if so: it no longer syncs until it moves there, or Glade switches back. */
+export const syncsElsewhere = (folder: SyncFolder, providers: SyncProvider[]): SyncProvider | undefined =>
+  providers.find((p) => p.id === folder.provider)?.account ? undefined : providers.find((p) => p.account && p.configured);
+export const NOT_SYNCING = "Not syncing";
 
 /** What there is to say about the state besides its name. */
 export const syncNote = ({ state, message }: SyncFolder): string | null =>

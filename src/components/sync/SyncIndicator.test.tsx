@@ -136,3 +136,18 @@ it("offers what each state needs, in Settings", async () => {
   await act(async () => item("Connect again")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_connect", { provider: "google_drive" });
 });
+
+it("says when Glade switched to another service, whatever state it was left in", async () => {
+  await act(async () => useStore.setState({ sync: { folder: null, providers: [
+    { id: "google_drive", name: "Google Drive", configured: true, connecting: false, account: null },
+    { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "" } },
+  ] } }));
+  await set({ state: "paused" });
+  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Google Drive: not syncing", "signed_out"]);
+  await open();
+  expect(menu()!.textContent).toContain("Glade now uses Dropbox.");
+  expect(item("Resume syncing")).toBeUndefined();
+  await act(async () => item("Sync with Dropbox")!.click());
+  expect(useStore.getState().settingsOpen).toBe(true);
+  expect(invoke).not.toHaveBeenCalledWith("sync_connect", expect.anything());
+});

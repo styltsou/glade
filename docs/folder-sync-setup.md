@@ -18,7 +18,7 @@ skip the first section.
 
 **Ask first**, all at once:
 
-1. Google Drive, Dropbox, or both? If unsure: Drive only sees files Glade put there, while Dropbox also
+1. Google Drive or Dropbox? Glade uses one at a time, and can switch later. If unsure: Drive only sees files Glade put there, while Dropbox also
    picks up files added from a phone or the website.
 2. Which Google or Dropbox account should own the app?
 3. Do they already sync with Glade on another computer? Then **don't register anything**: the same keys
@@ -228,6 +228,8 @@ This has only been run against stand-ins for the services. With a few throwaway 
 - [ ] **Pause syncing** during a large upload, restart Glade, then **Resume**: it stays paused until then, and goes on
       from where it was.
 - [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
+- [ ] Connect the other service: it asks first, cancelling the sign-in keeps the old one, and the open folder then
+      offers to sync with the new one. Switching back goes on where it was.
 - [ ] **Disconnect**: files stay on both sides, and the account's entry is gone from the system keyring.
 
 How it works, and what it does about conflicts and deletions: [specs/folder-sync.md](./specs/folder-sync.md).

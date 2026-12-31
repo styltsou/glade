@@ -325,43 +325,79 @@ describe("the open folder", () => {
   });
 });
 
-describe("two services", () => {
-  const dropbox: SyncOverview["providers"][number] = { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "ada@example.org" } };
+describe("one service at a time", () => {
+  const dropbox: SyncOverview["providers"][number] = { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: null };
+  const other = { id: "2", name: "Ada", email: "ada@example.org" };
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  /** The folder is still set up with Google Drive, but Glade is connected to Dropbox. */
+  const switched = (folder: Partial<SyncFolder> = {}) => {
+    setUp({}, { state: "signed_out", message: "Connect Google Drive as ada@example.com to go on syncing.", ...folder });
+    overview.providers.push({ ...dropbox, account: other });
+  };
 
-  it("offers the open folder to either, each with its own folders", async () => {
+  it("says what a switch does before the browser opens", async () => {
     setUp({ account });
     overview.providers.push({ ...dropbox });
-    const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (command: string, args?: { provider: string }) => {
-      if (command === "sync_remote_folders") return args!.provider === "dropbox" ? [{ id: "id:1", name: "Notes" }] : [{ id: "r1", name: "Recipes" }];
-      return answer(command);
-    });
     await show();
-    expect([...panel().querySelectorAll("h3, h2")].filter((h) => h.textContent === "Current folder")).toHaveLength(1);
-    expect(panel().textContent).toContain("Google Drive / Glade / Notes");
-    expect(panel().textContent).toContain("Dropbox / Apps / Glade / Notes");
-    expect(button("Download Recipes")).toBeDefined();
-    await click("Sync this folder with Dropbox");
-    expect(calls("sync_preview")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
-    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
-    // With the user's own app, only they know what its folder is called.
-    overview = { ...overview, providers: [overview.providers[0], { ...dropbox, own_key: "abc" }] };
-    await act(async () => useStore.getState().loadSync());
-    expect(panel().textContent).toContain("Dropbox / Apps / your app / Notes");
+    expect(button("Connect")).toBeUndefined();
+    await click("Switch to Dropbox", panel());
+    expect(dialog()?.textContent).toContain("Google Drive is disconnected");
+    expect(dialog()?.textContent).toContain("No files are deleted.");
+    await confirm("Cancel");
+    expect(calls("sync_connect")).toHaveLength(0);
+    await click("Switch to Dropbox", panel());
+    await confirm("Switch to Dropbox");
+    expect(calls("sync_connect")).toEqual([{ provider: "dropbox" }]);
+    expect(calls("sync_disconnect")).toHaveLength(0);
   });
 
-  it("still offers one while the other can't be reached", async () => {
+  it("asks too when the keys were only just added, and keeps them either way", async () => {
     setUp({ account });
-    overview.providers.push({ ...dropbox });
-    const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (command: string, args?: { provider: string }) => {
-      if (command === "sync_remote_folders" && args!.provider === "google_drive") throw "Couldn't reach the service (timeout)";
-      return answer(command);
-    });
+    overview.providers.push({ ...dropbox, configured: false });
     await show();
-    expect(button("Sync this folder with Google Drive")?.disabled).toBe(true);
-    await click("Sync this folder with Dropbox");
+    await click("Add keys for Dropbox");
+    await type("App key", "abc");
+    await submit();
+    expect(calls("sync_set_keys")).toHaveLength(1);
+    expect(dialog()?.textContent).toContain("Switch to Dropbox?");
+    await confirm("Cancel");
+    expect(calls("sync_connect")).toHaveLength(0);
+  });
+
+  it("moves the open folder over, or stops it", async () => {
+    switched();
+    remotes = [{ id: "id:1", name: "Notes" }];
+    preview.only_there = 4;
+    await show();
+    expect(calls("sync_remote_folders")).toEqual([{ provider: "dropbox" }]);
+    expect(panel().textContent).toContain("Not syncing");
+    expect(panel().textContent).toContain("It stopped syncing with Google Drive when you switched.");
+    expect(button("Connect again")).toBeUndefined();
+    await click("Sync with Dropbox");
+    expect(calls("sync_preview")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
+    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
+    await click("Stop syncing", panel());
+    expect(dialog()?.textContent).toContain("Changes no longer go to Google Drive.");
+    await confirm("Stop syncing");
+    expect(calls("sync_disable")).toHaveLength(1);
+  });
+
+  it("offers a paused folder the same, as resuming it would do nothing", async () => {
+    switched({ state: "paused", message: null });
+    await show();
+    expect(button("Resume syncing")).toBeUndefined();
+    await click("Sync with Dropbox");
     expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: null }]);
+  });
+
+  it("only knows the name of its own app's folder at Dropbox", async () => {
+    setUp({});
+    overview.providers.push({ ...dropbox, account: other });
+    await show();
+    expect(panel().textContent).toContain("Dropbox / Apps / Glade / Notes");
+    overview = { ...overview, providers: [overview.providers[0], { ...overview.providers[1], own_key: "abc" }] };
+    await act(async () => useStore.getState().loadSync());
+    expect(panel().textContent).toContain("Dropbox / Apps / your app / Notes");
   });
 });
 
