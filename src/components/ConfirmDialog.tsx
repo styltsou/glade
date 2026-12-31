@@ -17,7 +17,7 @@ export interface ConfirmOptions {
   confirmLabel: string;
   /** The one that answers no (Escape too). */
   cancelLabel?: string;
-  /** Yes deletes something. Stopping or signing out of something is not that. */
+  /** Yes deletes something, or cuts it off, like disconnecting an account. */
   destructive?: boolean;
 }
 

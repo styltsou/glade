@@ -38,6 +38,19 @@ it("opens on Appearance, and on AI when asked for the agents", async () => {
   expect(document.body.textContent).toContain("Agents here");
 });
 
+// Set any later, the dialog opens on another section first and leaves the focus there.
+it("sets the section at once, also outside of a click", async () => {
+  await act(async () => openSettings());
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    openAISettings();
+    expect(document.querySelector('[role="tab"][data-state="active"]')?.textContent).toBe("AI");
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = true;
+  }
+});
+
 it("draws its sections' icons in the chosen style", async () => {
   await act(async () => useStore.setState({ iconStyle: "rich" }));
   await act(async () => openSettings());

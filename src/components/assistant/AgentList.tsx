@@ -140,7 +140,7 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
                 onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); } }}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="assistant-agent-name">{agent.name}</div>
+                  <div className="assistant-agent-name">{agent.name}{agent.runtime && agent.version && <span className="assistant-agent-version">{agent.version}</span>}</div>
                   {line && <div className="assistant-agent-detail">{line}</div>}
                   {installing && progress?.stage === "downloading" && progress.total ? (
                     <div className="assistant-agent-progress" aria-hidden><span style={{ width: `${Math.min(100, (progress.received / progress.total) * 100)}%` }} /></div>

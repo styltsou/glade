@@ -17,7 +17,7 @@ it("offers Antigravity terminal sign-in when keyring status is unknown", async (
   const root = createRoot(host);
   try {
     await act(async () => root.render(<TooltipProvider><AgentList selected="antigravity" /></TooltipProvider>));
-    expect(host.textContent).toContain("Sign-in status unknown");
+    expect(host.textContent).toContain("own sign-in");
     const signIn = [...host.querySelectorAll("button")].find((button) => button.textContent === "Sign in");
     expect(signIn).toBeDefined();
     await act(async () => signIn!.click());

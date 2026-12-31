@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Cloud, FileText, Monitor, Moon, Palette, Sparkles, Sun, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,8 @@ const SIDEBAR_SIDES: { id: "chat-right" | "chat-left"; label: string }[] = [
 export function SettingsDialog() {
   const [picked, setSection] = useState<SectionId>("appearance");
   useEffect(() => {
-    const show = (event: Event) => setSection((event as CustomEvent<SectionId>).detail);
+    // Before the dialog opens, or its focus goes to the section shown last, and that one comes back with the window's focus.
+    const show = (event: Event) => flushSync(() => setSection((event as CustomEvent<SectionId>).detail));
     window.addEventListener(SHOW_SECTION, show);
     return () => window.removeEventListener(SHOW_SECTION, show);
   }, []);

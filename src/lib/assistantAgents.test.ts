@@ -8,7 +8,7 @@ const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
 
 describe("describeAgent", () => {
   it("marks a signed-in agent with a runtime as ready, and in use when selected", () => {
-    expect(describeAgent(agent({}))).toMatchObject({ state: "Ready", ready: true, detail: "v0.169.0 · Signed in with ChatGPT" });
+    expect(describeAgent(agent({}))).toMatchObject({ state: "Ready", ready: true, detail: "Signed in with ChatGPT" });
     expect(describeAgent(agent({}), true).state).toBe("In use");
   });
 
@@ -36,7 +36,8 @@ describe("describeAgent", () => {
   });
 
   it("says when Glade installed the agent", () => {
-    expect(describeAgent(agent({ source: "glade", account: null })).detail).toBe("v0.169.0 · Installed by Glade");
+    expect(describeAgent(agent({ source: "glade", account: null })).detail).toBe("Installed by Glade");
+    expect(describeAgent(agent({ source: "glade" })).detail).toBe("Signed in with ChatGPT, installed by Glade");
   });
 
   it("leaves uninstalled agents quiet", () => {

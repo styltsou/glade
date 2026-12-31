@@ -14,6 +14,9 @@ const buttonVariants = cva(
           "bg-destructive text-destructive-foreground shadow-[var(--control-shadow)] hover:bg-destructive/90 focus-visible:ring-destructive/25",
         outline:
           "border border-border/80 bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+        // For a row's own button. The one that confirms it in a dialog is `destructive`.
+        "destructive-outline":
+          "border border-border/80 bg-background text-destructive shadow-xs hover:border-destructive/40 hover:bg-destructive/10 focus-visible:ring-destructive/25 dark:border-input dark:bg-input/30 dark:hover:border-destructive/40 dark:hover:bg-destructive/15",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:

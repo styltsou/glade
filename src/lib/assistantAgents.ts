@@ -55,7 +55,8 @@ export type Tone = "ready" | "attention" | "quiet";
 
 /** The state a row shows on the right, the line under the agent's name, and what it offers next. */
 export function describeAgent(agent: AgentInfo, selected = false): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
-  const facts = [agent.version && `v${agent.version}`, agent.source === "glade" && "Installed by Glade", agent.account && `Signed in with ${agent.account}`].filter(Boolean).join(" · ");
+  const own = agent.source === "glade";
+  const facts = agent.account ? `Signed in with ${agent.account}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "";
   if (!agent.runtime) {
     if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
     if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
@@ -64,7 +65,7 @@ export function describeAgent(agent: AgentInfo, selected = false): { state: stri
       : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
   }
   if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: facts, ready: false, action: "sign-in" };
-  if (agent.id === "antigravity" && agent.auth === "unknown") return { state: selected ? "In use" : "Available", tone: "ready", detail: "Sign-in status unknown · Uses Antigravity settings and plugins", ready: true, action: null };
+  if (agent.id === "antigravity" && agent.auth === "unknown") return { state: selected ? "In use" : "Available", tone: "ready", detail: "Uses Antigravity's own sign-in, settings and plugins", ready: true, action: null };
   return { state: selected ? "In use" : "Ready", tone: "ready", detail: facts, ready: true, action: null };
 }
 

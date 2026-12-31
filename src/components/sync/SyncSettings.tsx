@@ -172,30 +172,37 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
       title: `Disconnect ${name}?`,
       message: `Your folders stop syncing. Their files stay on this computer and in ${name}.`,
       confirmLabel: "Disconnect",
+      destructive: true,
     });
     if (yes) await attempt(() => useStore.getState().disconnectSync(id));
   };
 
-  const hint = connecting ? "Finish signing in in your browser."
-    : !configured ? `Needs keys from ${name}. Getting them is free and done once.`
-    : account ? [account.name, account.email].filter(Boolean).join(" · ")
-    : "Not connected.";
+  const detail = connecting ? "Finish signing in in your browser"
+    : !configured ? `Needs keys from ${name}, free to get`
+    : account ? account.email || account.name
+    : "Not connected";
   return (
     <div className="assistant-agent-item">
       <div className="assistant-agent-row">
-        <ProviderIcon provider={id} className="size-5" />
+        <span className="assistant-agent-icon"><ProviderIcon provider={id} className="size-[18px]" /></span>
         <div className="min-w-0 flex-1">
           <div className="assistant-agent-name">{name}</div>
-          <div className="assistant-agent-detail">{hint}</div>
+          <div className="assistant-agent-detail">{detail}</div>
         </div>
         {connecting ? (
-          <Button variant="outline" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
+          <div className="flex items-center gap-2">
+            <LoaderCircle aria-hidden className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
+            <Button variant="ghost" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
+          </div>
         ) : !configured ? (
           <RowActions away={editing}>
             <Button ref={edit} variant="outline" size="sm" aria-label={`Add keys for ${name}`} onClick={() => setEditing(true)}>Add keys</Button>
           </RowActions>
         ) : account ? (
-          <ActionButton busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
+          <div className="flex items-center gap-3">
+            <span className="assistant-agent-state" data-tone="ready">Connected</span>
+            <ActionButton variant="destructive-outline" busy={busy} onClick={() => void disconnect()}>Disconnect</ActionButton>
+          </div>
         ) : (
           <RowActions away={editing}>
             {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
@@ -203,9 +210,9 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
           </RowActions>
         )}
       </div>
-      <ErrorLine className="pr-3 pl-11">{connecting ? "" : error || signInError}</ErrorLine>
+      <ErrorLine className="pt-0 pr-3.5 pb-3 pl-15">{connecting ? "" : error || signInError}</ErrorLine>
       <AnimatePresence initial={false}>
-        {editing && !connecting && <Panel key="keys" className="mr-3 ml-11"><KeysForm provider={provider} onDone={done} /></Panel>}
+        {editing && !connecting && <Panel key="keys" className="mx-3.5"><KeysForm provider={provider} onDone={done} /></Panel>}
       </AnimatePresence>
     </div>
   );
@@ -328,7 +335,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
             </div>
           )}
           <div className={PANEL_ACTIONS}>
-            <Button variant="outline" size="sm" disabled={review.busy} className="text-destructive hover:text-destructive" onClick={() => answer(true)}>Delete them</Button>
+            <Button variant="destructive-outline" size="sm" disabled={review.busy} onClick={() => answer(true)}>Delete them</Button>
             <ActionButton variant="default" busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
           </div>
         </Panel>

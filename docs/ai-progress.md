@@ -189,6 +189,11 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ## Change log
 
+### 2026-12-31 — Clearer agent rows
+
+- **Changed:** an agent's version sits beside its name, and the line under it says one thing, such as "Signed in with ChatGPT", instead of facts joined with dots. The accounts in Settings → Sync share these rows.
+- **Checked:** the full frontend suite (1,516 tests) and TypeScript. Looked at with sample agents in dark and light, not with real ones in the desktop app.
+
 ### 2026-12-30 — Agent installs outlive Settings
 
 - **Fixed:** closing Settings during an install lost its progress. Reopening offered Install again, which failed with "This agent is already being installed".

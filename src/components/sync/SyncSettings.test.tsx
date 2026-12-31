@@ -93,7 +93,7 @@ describe("accounts", () => {
     });
     await show();
     expect(document.activeElement?.textContent).toBe("Sync");
-    expect(panel().textContent).toContain("Needs keys from Google Drive.");
+    expect(panel().textContent).toContain("Needs keys from Google Drive, free to get");
     expect(button("Connect")).toBeUndefined();
     await click("Add keys for Google Drive");
     expect(button("Save and connect")!.disabled).toBe(true);
@@ -160,7 +160,7 @@ describe("accounts", () => {
     expect(panel().textContent).not.toContain("This folder");
     await click("Connect");
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
-    expect(panel().textContent).toContain("Finish signing in in your browser.");
+    expect(panel().textContent).toContain("Finish signing in in your browser");
     await click("Cancel");
     expect(button("Connect")).toBeDefined();
     expect(panel().querySelector('[role="alert"]')).toBeNull();
@@ -174,8 +174,11 @@ describe("accounts", () => {
     setUp({ account });
     await show();
     expect(panel().textContent).toContain("ada@example.com");
+    expect(panel().textContent).toContain("Connected");
+    expect(panel().textContent).not.toContain("·");
     await click("Disconnect", panel());
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("stay on this computer and in Google Drive");
+    expect(document.querySelector('[role="alertdialog"] [data-variant="destructive"]')?.textContent).toBe("Disconnect");
     await confirm("Cancel");
     expect(calls("sync_disconnect")).toHaveLength(0);
     await click("Disconnect", panel());
