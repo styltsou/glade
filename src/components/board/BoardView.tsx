@@ -302,6 +302,7 @@ export function BoardView({ body, notePath, onChange, focused, blocked = false }
         title: `Delete “${name}”?`,
         message: `Its ${cards.length === 1 ? "card" : `${cards.length} cards`} will be deleted with it.`,
         confirmLabel: "Delete column",
+        destructive: true,
       });
       // Not the column that was asked about, if the board changed meanwhile.
       if (!yes || latest.current !== before) return;

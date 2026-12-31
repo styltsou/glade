@@ -40,6 +40,15 @@ describe("confirmDialog", () => {
 		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 	});
 
+	it("is red only for what deletes something", async () => {
+		await ask("Update links");
+		expect(button("Update").className).not.toContain("bg-destructive");
+		await act(async () => button("Leave as is").click());
+		await act(async () => void confirmDialog({ title: "Delete it?", message: "", confirmLabel: "Delete", destructive: true }));
+		expect(button("Delete").className).toContain("bg-destructive");
+		await act(async () => button("Cancel").click());
+	});
+
 	it("answers no from the other button", async () => {
 		const { answer } = await ask("Update links");
 		await act(async () => button("Leave as is").click());

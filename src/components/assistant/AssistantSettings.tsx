@@ -66,6 +66,7 @@ export function AssistantSettings() {
       title: "Delete all chats?",
       message: "Every saved assistant chat, in every folder, is deleted from this device. This cannot be undone. Your notes are not affected.",
       confirmLabel: "Delete all chats",
+      destructive: true,
     });
     if (!yes) return;
     try { await useAssistant.getState().clearChats(); setCleared(true); }
@@ -128,7 +129,7 @@ export function AssistantSettings() {
 
     <Section heading="Chat history">
       <Row label="Saved chats" hint={cleared ? "All chats were deleted." : "Kept on this device, per folder. Open them from the history button in the assistant."}>
-        <Button variant="outline" size="sm" onClick={() => void clearChats()}>Clear all…</Button>
+        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => void clearChats()}>Clear all…</Button>
       </Row>
     </Section>
 

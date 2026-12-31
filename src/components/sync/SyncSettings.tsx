@@ -57,6 +57,10 @@ function useAttempt() {
   return { busy, error, attempt };
 }
 
+/** Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right. */
+const PANEL = "mt-1 mb-3 ml-8 rounded-lg bg-foreground/[0.04] p-4";
+const PANEL_ACTIONS = "mt-4 flex items-center justify-end gap-2";
+
 /** Under a row, in line with its text. */
 const ErrorLine = ({ children }: { children: string }) =>
   children ? <p role="alert" className="pb-2 pl-8 text-[12px] leading-[1.5] break-words text-destructive">{children}</p> : null;
@@ -174,6 +178,7 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
       title: `Remove the keys for ${name}?`,
       message: `Glade forgets them on this computer. They stay valid at ${name}, and you need the same ones to reach your synced folders again.`,
       confirmLabel: "Remove keys",
+      destructive: true,
     });
     if (yes) await attempt(async () => { await removeSyncKeys(id); onDone(); });
   };
@@ -181,7 +186,7 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   return (
     <form
       aria-label={`Keys for ${name}`}
-      className="mt-1 mb-3 ml-8 rounded-lg bg-foreground/[0.04] p-4"
+      className={PANEL}
       onSubmit={(event) => { event.preventDefault(); void save(); }}
     >
       <p className="text-[12px] leading-[1.5] text-muted-foreground">
@@ -197,7 +202,7 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
         </>
       )}
       {error && <p role="alert" className="mt-2 text-[12px] leading-[1.5] text-destructive">{error}</p>}
-      <div className="mt-4 flex items-center justify-end gap-2">
+      <div className={PANEL_ACTIONS}>
         {own_key && <Button type="button" variant="ghost" size="sm" disabled={busy} className="mr-auto -ml-3 text-destructive hover:text-destructive" onClick={() => void remove()}>Remove keys</Button>}
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
         <ActionButton type="submit" variant="default" busy={busy} disabled={!key.trim() || (!!fields.secret && !secret.trim())}>{provider.account ? "Save" : "Save and connect"}</ActionButton>
@@ -249,11 +254,8 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
         )}
       </Row>
       {state === "needs_review" && (
-        <div className="pb-2 pl-8">
-          <div className="flex gap-2">
-            <ActionButton busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
-            <Button variant="outline" size="sm" disabled={review.busy} className="text-destructive hover:text-destructive" onClick={() => answer(true)}>Delete them</Button>
-          </div>
+        <div className={PANEL}>
+          <p className="text-[12px] leading-[1.5]">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
           {folder.deletions && (
             <div className="mt-1.5">
               <FileList
@@ -265,7 +267,10 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
               />
             </div>
           )}
-          <p className="mt-2 text-[12px] leading-[1.5] text-muted-foreground">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
+          <div className={PANEL_ACTIONS}>
+            <Button variant="outline" size="sm" disabled={review.busy} className="text-destructive hover:text-destructive" onClick={() => answer(true)}>Delete them</Button>
+            <ActionButton variant="default" busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
+          </div>
         </div>
       )}
       <ErrorLine>{review.error}</ErrorLine>
@@ -359,19 +364,19 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
         {!merge && <ActionButton busy={busy} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>}
       </Row>
       {merge && existing && (
-        <div role="group" aria-label="Merge the folders" className="pb-2 pl-8">
+        <div role="group" aria-label="Merge the folders" className={PANEL}>
           <p className="text-[12px] leading-[1.5]">“{name}” and “{existing.name}” in {provider.name} both have files. Merging them deletes nothing:</p>
-          <ul className="mt-1 mb-2 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
+          <ul className="mt-1 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
             {mergeLines(merge, provider.name).map((line) => <li key={line}>{line}</li>)}
           </ul>
           {merge.differing.length > 0 && (
-            <div className="mb-2">
+            <div className="mt-1.5">
               <FileList label={listLabel("Show the files that differ", merge.differing.length, merge.newer_here + merge.newer_there)} files={merge.differing.map((path) => ({ path }))} />
             </div>
           )}
-          <div className="flex gap-2">
-            <ActionButton busy={busy} onClick={() => void attempt(enable)}>Merge and sync</ActionButton>
+          <div className={PANEL_ACTIONS}>
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMerge(null)}>Cancel</Button>
+            <ActionButton variant="default" busy={busy} onClick={() => void attempt(enable)}>Merge and sync</ActionButton>
           </div>
         </div>
       )}

@@ -17,6 +17,8 @@ export interface ConfirmOptions {
   confirmLabel: string;
   /** The one that answers no (Escape too). */
   cancelLabel?: string;
+  /** Yes deletes something. Stopping or signing out of something is not that. */
+  destructive?: boolean;
 }
 
 interface Request extends ConfirmOptions {
@@ -66,6 +68,7 @@ export function ConfirmDialog() {
           <AlertDialogFooter>
             <AlertDialogCancel>{current.cancelLabel ?? "Cancel"}</AlertDialogCancel>
             <AlertDialogAction
+              variant={current.destructive ? "destructive" : "default"}
               onClick={(event) => {
                 // Answered here, so closing doesn't also count as a no.
                 event.preventDefault();
