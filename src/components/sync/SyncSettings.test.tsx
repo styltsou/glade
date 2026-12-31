@@ -273,10 +273,10 @@ describe("the open folder", () => {
     setUp({ account }, { skipped: [{ path: "a:b.md", reason: "The name can't be used here." }] });
     await show();
     expect(panel().textContent).toContain("Last synced just now");
-    expect(button("Sync now")).toBeUndefined();
+    expect(button("Try again")).toBeUndefined();
     await act(async () => useStore.getState().setSyncFolder({ ...overview.folder!, state: "error", message: "Google Drive is out of space." }));
     expect(panel().textContent).toContain("Google Drive is out of space.");
-    await click("Sync now");
+    await click("Try again");
     expect(calls("sync_now")).toHaveLength(1);
     await click("1 file left out");
     expect(panel().textContent).toContain("The name can't be used here.");
@@ -286,7 +286,7 @@ describe("the open folder", () => {
   it("can be set up again when it can't go on as it was", async () => {
     setUp({ account }, { state: "error", stuck: true, message: "The synced folder is no longer in your cloud storage" });
     await show();
-    expect(button("Sync now")).toBeUndefined();
+    expect(button("Try again")).toBeUndefined();
     await click("Set up again", panel());
     expect(calls("sync_disable")).toHaveLength(0);
     await confirm("Set up again");

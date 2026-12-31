@@ -116,9 +116,12 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
           <DropdownMenuItem onSelect={toSettings}><CloudAlert /> Review</DropdownMenuItem>
         ) : (
           <>
-            <DropdownMenuItem disabled={paused || state === "syncing"} onSelect={stay(useStore.getState().syncNow)}>
-              <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> Sync now
-            </DropdownMenuItem>
+            {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
+            {(state === "offline" || state === "error") && (
+              <DropdownMenuItem onSelect={stay(useStore.getState().syncNow)}>
+                <ActionIcon action="sync-now" line={RefreshCw} className="size-4" /> Try again
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={stay(() => useStore.getState().pauseSync(!paused))}>
               <ActionIcon action={paused ? "sync-resume" : "sync-pause"} line={paused ? Play : Pause} className="size-4" /> {paused ? "Resume" : "Pause"} syncing
             </DropdownMenuItem>

@@ -24,7 +24,6 @@ const trigger = () => host.querySelector<HTMLButtonElement>("button");
 const state = () => trigger()?.querySelector("[data-sync-state]")?.getAttribute("data-sync-state");
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const item = (name: string) => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent!.trim() === name);
-const disabled = (name: string) => item(name)!.getAttribute("aria-disabled") === "true";
 const open = () => act(async () => void trigger()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
 
 beforeEach(async () => {
@@ -91,19 +90,21 @@ it("goes at once when the folder stops syncing, also from under its open menu", 
   expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
 });
 
-it("opens to the details, and syncs now", async () => {
+it("opens to the details, and syncs by hand only after a failure", async () => {
   await set({ last_synced: "2026-12-29T11:58:00Z", skipped: [{ path: "a:b", reason: "x" }] });
   await open();
   expect(menu()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
   expect(menu()!.textContent).toContain("2 minutes ago");
   expect(menu()!.textContent).toContain("1 file left out.");
-  await act(async () => item("Sync now")!.click());
+  expect(item("Try again")).toBeUndefined();
+  await set({ state: "offline", message: "Couldn't reach the service (timeout)" });
+  await act(async () => item("Try again")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_now");
   await set({ state: "syncing", progress: { done: 1, total: 2, bytes: 99_400_000, total_bytes: 154_500_000 } });
   expect(menu()!.textContent).toContain("1 of 2 files");
   const bar = menu()!.querySelector('[role="progressbar"]')!;
   expect([bar.getAttribute("aria-valuenow"), bar.getAttribute("aria-valuetext")]).toEqual(["64", "1 of 2 files, 99 of 155 MB"]);
-  expect(disabled("Sync now")).toBe(true);
+  expect(item("Try again")).toBeUndefined();
 });
 
 it("pauses and resumes, and shows it at once", async () => {
@@ -116,7 +117,7 @@ it("pauses and resumes, and shows it at once", async () => {
   expect(menu()!.querySelector('[role="status"]')!.textContent).toBe("Paused");
   expect(menu()!.querySelector("[data-sync-state]")!.getAttribute("data-sync-state")).toBe("paused");
   expect(menu()!.textContent).toContain("Changes wait until you resume.Last synced 2 minutes ago.");
-  expect(disabled("Sync now")).toBe(true);
+  expect(item("Try again")).toBeUndefined();
   await act(async () => item("Resume syncing")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: false });
 });
@@ -125,7 +126,7 @@ it("offers what each state needs, in Settings", async () => {
   await set({ state: "needs_review", deletions: { here: 0, there: 12, files_here: [], files_there: [] } });
   await open();
   expect(menu()!.textContent).toContain("This sync would delete 12 files in Google Drive.");
-  expect(item("Sync now")).toBeUndefined();
+  expect(item("Try again")).toBeUndefined();
   await act(async () => item("Review")!.click());
   expect(useStore.getState().settingsOpen).toBe(true);
   expect(onOpenChange).toHaveBeenLastCalledWith(false);
@@ -168,7 +169,7 @@ describe("after switching to another service", () => {
     expect([label(), state()]).toEqual(["Dropbox: syncing", "syncing"]);
     await open();
     expect(menu()!.textContent).not.toContain("Google Drive");
-    expect([...menu()!.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent!.trim())).toEqual(["Sync now", "Pause syncing", "Sync settings"]);
+    expect([...menu()!.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent!.trim())).toEqual(["Pause syncing", "Sync settings"]);
   });
 
   it("leaves a paused folder until it is resumed", async () => {
@@ -198,7 +199,7 @@ describe("after switching to another service", () => {
     expect([label(), enabled()]).toEqual(["Dropbox: couldn't sync", []]);
     await open();
     expect(menu()!.textContent).toContain("Couldn't reach the service (timeout)");
-    await act(async () => item("Sync now")!.click());
+    await act(async () => item("Try again")!.click());
     expect(enabled()).toEqual([]);
     there = () => [];
     await act(async () => vi.advanceTimersByTime(120_000));

@@ -352,7 +352,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
                 <>
                   {/* It syncs by itself, so only a sync that failed has something to do by hand. */}
                   {(state === "offline" || state === "error") && !folder.stuck && (
-                    <IconAction label="Sync now" onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
+                    <IconAction label="Try again" onClick={() => void useStore.getState().syncNow()}><RefreshCw /></IconAction>
                   )}
                   <IconAction label={paused ? "Resume syncing" : "Pause syncing"} onClick={() => void useStore.getState().pauseSync(!paused)}>
                     {paused ? <Play /> : <Pause />}

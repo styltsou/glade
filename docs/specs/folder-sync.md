@@ -62,7 +62,8 @@ connected account, but it has to be signed in to again.
 - **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
 - **One service at a time:** see [Switching services](#switching-services).
 - **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window
-  regains focus, every two minutes while open, and on "Sync now". Only folders open in a window sync.
+  regains focus, every two minutes while open, on "Try again" after a failure, and on "Sync now"
+  in the command palette. Only folders open in a window sync.
 - **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
   `node_modules`, `target`, symlinks, and empty folders.
 - **Status:** the service's icon with a dot (green: synced, pulsing amber: syncing, amber: waiting for the user,
