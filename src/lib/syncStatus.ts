@@ -12,9 +12,19 @@ const LABELS: Record<SyncState, string> = {
 };
 export const syncStateLabel = (state: SyncState) => LABELS[state];
 
-/** The service connected in place of the folder's own, if so: it no longer syncs until it moves there, or Glade switches back. */
+/** The service connected in place of the folder's own, if so: it moves there (`useSyncMove`). */
 export const syncsElsewhere = (folder: SyncFolder, providers: SyncProvider[]): SyncProvider | undefined =>
   providers.find((p) => p.id === folder.provider)?.account ? undefined : providers.find((p) => p.account && p.configured);
+
+/** A folder still set up with the service used before, as it is to show: already with the new one, where it is being set up. */
+export function onItsWay(folder: SyncFolder, providers: SyncProvider[], move: { merge?: unknown; error?: string } | null): SyncFolder {
+  const next = syncsElsewhere(folder, providers);
+  if (!next) return folder;
+  if (folder.state === "paused") return { ...folder, provider: next.id };
+  const state = move?.merge ? "needs_review" : move?.error ? "error" : "syncing";
+  const message = move?.merge ? `${next.name} already has a folder of this name, with other files. Nothing is changed until you choose.` : move?.error ?? null;
+  return { ...folder, provider: next.id, state, message, stuck: false, last_synced: null, progress: null, deletions: null, skipped: [] };
+}
 
 /** What there is to say about the state besides its name. */
 export const syncNote = ({ state, message }: SyncFolder): string | null =>

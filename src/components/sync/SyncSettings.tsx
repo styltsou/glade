@@ -17,7 +17,7 @@ import { SyncProgress } from "@/components/sync/SyncProgress";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
-import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncsElsewhere, syncStateLabel } from "@/lib/syncStatus";
+import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder, SyncState } from "@/types";
@@ -159,27 +159,16 @@ const UNDER_ITEM = "pr-3.5 pb-3 pl-15";
 /** Named only up to a point. */
 const listLabel = (what: string, listed: number, all: number) => (listed < all ? `${what} (the first ${listed})` : what);
 
-/** The service a folder was left with when Glade switched to another. */
-interface Former { folder: SyncFolder; service: string }
-
-/** Sign in to a service. Glade uses one at a time, so with another connected it says first what that means, and takes the open folder along. */
+/** Sign in to a service. Glade uses one at a time, so with another connected it says first what that means. */
 async function connect({ id, name }: SyncProvider) {
-  const { sync, target, connectSync, moveSync } = useStore.getState();
+  const { sync, connectSync } = useStore.getState();
   const current = sync?.providers.find((p) => p.account && p.id !== id)?.name;
-  if (!current) return connectSync(id);
-  // A paused one would start again.
-  const along = target?.kind === "folder" && sync?.folder && sync.folder.state !== "paused";
-  const yes = await confirmDialog({
+  const yes = !current || await confirmDialog({
     title: `Switch to ${name}?`,
-    message: `Glade syncs with one service at a time, so ${current} is disconnected once you're signed in. `
-      + (along ? `“${baseName(target.path)}” then syncs with ${name} instead. Other synced folders wait until you open them and choose to sync them. ` : `Folders that sync with ${current} wait until you open them and choose to sync them with ${name}. `)
-      + "No files are deleted.",
+    message: `Glade syncs with one service at a time. Once you're signed in, ${current} is disconnected and your synced folders move to ${name}, each when you open it. No files are deleted.`,
     confirmLabel: `Switch to ${name}`,
   });
-  if (!yes) return;
-  await connectSync(id);
-  // Only the one the question was about. After a sign-in that failed there is nothing to move.
-  if (along && useStore.getState().target?.path === target.path) await moveSync();
+  if (yes) await connectSync(id);
 }
 
 /** Settings → Sync: the service Glade is signed in to, the open folder, and the folders kept there. */
@@ -189,8 +178,8 @@ export function SyncSettings() {
   const synced = useSyncFolder();
   if (!providers) return null;
   const connected = providers.find((p) => p.account && p.configured);
-  const next = synced && syncsElsewhere(synced, providers);
-  const own = synced && providers.find((p) => p.id === synced.provider);
+  // Only once the user has decided on the merge that setting it up needs.
+  const settled = synced?.state === "needs_review" && !synced.deletions ? null : synced;
 
   return (
     <div aria-label="Sync settings" className="flex flex-col gap-8">
@@ -199,16 +188,10 @@ export function SyncSettings() {
           {providers.map((provider) => <AccountRow key={provider.id} provider={provider} switches={providers.some((p) => p.account && p.id !== provider.id)} />)}
         </div>
       </Section>
-      {root && synced && !next && <SyncedFolder key={root} name={baseName(root)} folder={synced} provider={own ?? undefined} />}
-      {connected && (
-        <KeptFolders
-          key={`${connected.id} ${connected.account!.id}`}
-          provider={connected}
-          root={root}
-          synced={next ? null : synced}
-          former={next && synced ? { folder: synced, service: own?.name ?? "another service" } : undefined}
-        />
+      {root && settled && (
+        <SyncedFolder key={root} name={baseName(root)} folder={settled} provider={providers.find((p) => p.id === settled.provider)} />
       )}
+      {connected && <KeptFolders key={`${connected.id} ${connected.account!.id}`} provider={connected} root={root} synced={settled} />}
     </div>
   );
 }
@@ -229,7 +212,7 @@ function AccountRow({ provider, switches }: { provider: SyncProvider; switches: 
   const disconnect = async () => {
     const yes = await confirmDialog({
       title: `Disconnect ${name}?`,
-      message: `Your folders stop syncing. Their files stay on this computer and in ${name}.`,
+      message: `Your folders stop syncing until you connect a service again. Their files stay on this computer and in ${name}.`,
       confirmLabel: "Disconnect",
       destructive: true,
     });
@@ -419,7 +402,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
 }
 
 /** What the connected service keeps: a folder there for the open one, and the others, to bring here. */
-function KeptFolders({ provider, root, synced, former }: { provider: SyncProvider; root: string | null; synced: SyncFolder | null; former?: Former }) {
+function KeptFolders({ provider, root, synced }: { provider: SyncProvider; root: string | null; synced: SyncFolder | null }) {
   const { id, name } = provider;
   const [{ folders, error, busy }, setList] = useState<{ folders?: SyncRemoteFolder[]; error?: string; busy?: boolean }>({});
   const load = useCallback(async (alive: () => boolean) => {
@@ -437,12 +420,11 @@ function KeptFolders({ provider, root, synced, former }: { provider: SyncProvide
   }, [load, own]);
 
   const others = folders?.filter((folder) => folder.id !== own);
-  const about = former ? `It synced with ${former.service} before you switched. Sync it with ${name} to go on.` : "Syncs every file except hidden ones.";
   return (
     <>
       {root && !synced && (
-        <Section heading="Current folder" description={[about, LIMITS[id]].filter(Boolean).join(" ")}>
-          <div className="assistant-agent-list"><EnableRow key={root} provider={provider} root={root} folders={folders} former={former} /></div>
+        <Section heading="Current folder" description={["Syncs every file except hidden ones.", LIMITS[id]].filter(Boolean).join(" ")}>
+          <div className="assistant-agent-list"><EnableRow key={root} provider={provider} root={root} folders={folders} /></div>
         </Section>
       )}
       {(!!others?.length || error || (others && !root)) && (
@@ -464,28 +446,22 @@ function KeptFolders({ provider, root, synced, former }: { provider: SyncProvide
 
 const NEW = "new";
 
-/** `former`: it syncs with a service that is no longer connected, and moves over. */
-function EnableRow({ provider, root, folders, former }: { provider: SyncProvider; root: string; folders?: SyncRemoteFolder[]; former?: Former }) {
+function EnableRow({ provider, root, folders }: { provider: SyncProvider; root: string; folders?: SyncRemoteFolder[] }) {
   const name = baseName(root);
-  const now = useMinuteClock();
   const [picked, setPicked] = useState<string | null>(null);
-  const { busy: trying, error, attempt } = useAttempt();
-  const moving = useStore((s) => s.syncMoving);
-  const busy = trying || moving;
+  const { busy, error, attempt } = useAttempt();
   // One of the same name is most likely this folder, from another computer.
   const choice = picked ?? folders?.find((folder) => folder.name === name)?.id ?? NEW;
   const existing = folders?.find((folder) => folder.id === choice);
   // Asked once both sides turn out to have files that aren't all the same.
   const [merge, setMerge] = useState<SyncPreview | null>(null);
-  const pending = useStore((s) => s.syncMerge);
+  // Found while it moved here from another service.
+  const found = useStore((s) => (s.syncMove?.root === root ? s.syncMove.merge : undefined));
   useEffect(() => {
-    if (!pending) return;
-    if (pending.root === root) {
-      setPicked(pending.remoteId);
-      setMerge(pending.preview);
-    }
-    useStore.setState({ syncMerge: null });
-  }, [pending, root]);
+    if (!found) return;
+    setPicked(found.remoteId);
+    setMerge(found.preview);
+  }, [found]);
   const enable = () => useStore.getState().enableSync(provider.id, existing?.id ?? null);
   const start = () => attempt(async () => {
     if (existing) {
@@ -495,16 +471,15 @@ function EnableRow({ provider, root, folders, former }: { provider: SyncProvider
     await enable();
   });
 
-  const last = former && lastSynced(former.folder, now);
   return (
     <Item
       icon={FOLDER_ICON}
       name={name}
-      detail={last ? `Last synced with ${former.service} ${last}` : placeOf(provider, existing?.name ?? name)}
+      detail={placeOf(provider, existing?.name ?? name)}
       actions={
         // Not before the folders are known: it could make a second one for a folder already there.
         <RowActions away={!!merge}>
-          <ActionButton busy={busy && !merge} disabled={!folders} onClick={() => void start()}>{former ? `Sync with ${provider.name}` : "Sync this folder"}</ActionButton>
+          <ActionButton busy={busy && !merge} disabled={!folders} onClick={() => void start()}>Sync this folder</ActionButton>
         </RowActions>
       }
     >

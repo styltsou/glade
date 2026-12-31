@@ -335,11 +335,6 @@ describe("one service at a time", () => {
   const dropbox: SyncOverview["providers"][number] = { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: null };
   const other = { id: "2", name: "Ada", email: "ada@example.org" };
   const dialog = () => document.querySelector('[role="alertdialog"]');
-  /** The folder is still set up with Google Drive, but Glade is connected to Dropbox. */
-  const switched = (folder: Partial<SyncFolder> = {}) => {
-    setUp({}, { state: "signed_out", message: "Connect Google Drive as ada@example.com to go on syncing.", ...folder });
-    overview.providers.push({ ...dropbox, account: other });
-  };
 
   it("says what a switch does before the browser opens", async () => {
     setUp({ account });
@@ -347,7 +342,7 @@ describe("one service at a time", () => {
     await show();
     expect(button("Connect")).toBeUndefined();
     await click("Switch to Dropbox", panel());
-    expect(dialog()?.textContent).toContain("Google Drive is disconnected");
+    expect(dialog()?.textContent).toContain("Google Drive is disconnected and your synced folders move to Dropbox");
     expect(dialog()?.textContent).toContain("No files are deleted.");
     await confirm("Cancel");
     expect(calls("sync_connect")).toHaveLength(0);
@@ -355,63 +350,6 @@ describe("one service at a time", () => {
     await confirm("Switch to Dropbox");
     expect(calls("sync_connect")).toEqual([{ provider: "dropbox" }]);
     expect(calls("sync_disconnect")).toHaveLength(0);
-  });
-
-  /** Signing in to Dropbox works, and leaves the folder as it was. */
-  const signsIn = () => {
-    const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (command: string, args?: unknown) => {
-      if (command === "sync_connect") {
-        overview = { providers: [{ ...overview.providers[0], account: null }, { ...dropbox, account: other }], folder: overview.folder };
-      }
-      return answer(command, args);
-    });
-  };
-
-  it("takes the open folder along", async () => {
-    setUp({ account }, {});
-    overview.providers.push({ ...dropbox });
-    signsIn();
-    await show();
-    await click("Switch to Dropbox", panel());
-    expect(dialog()?.textContent).toContain("“Notes” then syncs with Dropbox instead.");
-    await confirm("Switch to Dropbox");
-    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: null }]);
-    expect(useStore.getState()).toMatchObject({ syncMoving: false, syncMerge: null });
-  });
-
-  it("asks before it mixes the open folder with a different one there", async () => {
-    setUp({ account }, {});
-    overview.providers.push({ ...dropbox });
-    signsIn();
-    remotes = [{ id: "id:1", name: "Notes" }];
-    preview = { ...preview, only_here: 2, only_there: 3 };
-    await show();
-    await click("Switch to Dropbox", panel());
-    await confirm("Switch to Dropbox");
-    expect(calls("sync_enable")).toHaveLength(0);
-    expect(panel().querySelector('[aria-label="Merge the folders"]')?.textContent).toContain("3 files only in Dropbox");
-    await click("Merge and sync");
-    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
-  });
-
-  it("leaves the folder alone when the sign-in fails, or it is paused", async () => {
-    setUp({ account }, {});
-    overview.providers.push({ ...dropbox });
-    const answer = invoke.getMockImplementation()!;
-    invoke.mockImplementation(async (command: string) => { if (command === "sync_connect") throw "Sign-in was cancelled"; return answer(command); });
-    await show();
-    await click("Switch to Dropbox", panel());
-    await confirm("Switch to Dropbox");
-    expect(panel().textContent).toContain("Synced folder");
-    invoke.mockImplementation(answer);
-    signsIn();
-    await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
-    await click("Switch to Dropbox", panel());
-    expect(dialog()?.textContent).not.toContain("“Notes”");
-    await confirm("Switch to Dropbox");
-    expect(calls("sync_connect")).toHaveLength(2);
-    expect(calls("sync_enable")).toHaveLength(0);
   });
 
   it("asks too when the keys were only just added, and keeps them either way", async () => {
@@ -427,26 +365,31 @@ describe("one service at a time", () => {
     expect(calls("sync_connect")).toHaveLength(0);
   });
 
-  it("offers one thing to do with the open folder: set it up there", async () => {
-    switched();
-    remotes = [{ id: "id:1", name: "Notes" }];
-    preview.only_there = 4;
+  it("shows a folder on its way to the new service as syncing with it", async () => {
+    setUp({}, { state: "signed_out", message: "Connect Google Drive to go on syncing." });
+    overview.providers.push({ ...dropbox, account: other });
     await show();
-    expect(calls("sync_remote_folders")).toEqual([{ provider: "dropbox" }]);
-    expect(panel().textContent).toContain("It synced with Google Drive before you switched. Sync it with Dropbox to go on.");
-    expect(panel().textContent).toContain("Last synced with Google Drive just now");
-    expect(button("Connect again")).toBeUndefined();
-    await click("Sync with Dropbox");
-    expect(calls("sync_preview")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
-    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
+    expect(panel().textContent).toContain("Synced folder");
+    expect(panel().textContent).toContain("Syncing…");
+    expect(panel().textContent).not.toContain("Connect Google Drive");
+    expect(button("Sync this folder")).toBeUndefined();
+    expect(button("Pause syncing")).toBeDefined();
   });
 
-  it("offers a paused folder the same, as resuming it would do nothing", async () => {
-    switched({ state: "paused", message: null });
+  it("asks before the folder is mixed with a different one there", async () => {
+    setUp({}, { state: "signed_out" });
+    overview.providers.push({ ...dropbox, account: other });
+    remotes = [{ id: "id:1", name: "Notes" }];
+    preview = { ...preview, only_here: 2, only_there: 3 };
     await show();
-    expect(button("Resume syncing")).toBeUndefined();
-    await click("Sync with Dropbox");
-    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: null }]);
+    await act(async () => useStore.getState().moveSync());
+    expect(calls("sync_enable")).toHaveLength(0);
+    // Syncing shows for a moment first.
+    await act(async () => { await new Promise((done) => setTimeout(done, 650)); });
+    expect(panel().querySelector('[aria-label="Merge the folders"]')?.textContent).toContain("3 files only in Dropbox");
+    await click("Merge and sync");
+    expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
+    expect(useStore.getState().syncMove).toBeNull();
   });
 
   it("only knows the name of its own app's folder at Dropbox", async () => {

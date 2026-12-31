@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { onItsWay } from "@/lib/syncStatus";
 import { useStore } from "@/store";
 import type { SyncFolder } from "@/types";
 
@@ -10,7 +11,14 @@ const MIN_SYNCING_MS = 600;
  * for a moment rather than flashing by.
  */
 export function useSyncFolder(): SyncFolder | null {
-  const folder = useStore((s) => (s.target?.kind === "folder" ? s.sync?.folder ?? null : null));
+  const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
+  const saved = useStore((s) => s.sync?.folder);
+  const providers = useStore((s) => s.sync?.providers);
+  const move = useStore((s) => s.syncMove);
+  const folder = useMemo(
+    () => (root && saved ? onItsWay(saved, providers ?? [], move?.root === root ? move : null) : null),
+    [root, saved, providers, move],
+  );
   const syncing = folder?.state === "syncing";
   // Another folder's sync has nothing to do with this one's, and a pause was asked for.
   const over = folder === null || folder.state === "paused";

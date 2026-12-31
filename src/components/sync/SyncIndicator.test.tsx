@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SyncFolder, SyncOverview } from "@/types";
 
@@ -8,6 +8,7 @@ const invoke = vi.hoisted(() => vi.fn(async (_command: string, _args?: unknown):
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {}, isTauri: () => false }));
 
 import { useStore } from "@/store";
+import { useSyncMove } from "@/hooks/useSyncMove";
 import { SyncIndicator } from "./SyncIndicator";
 
 const initial = useStore.getState();
@@ -137,39 +138,70 @@ it("offers what each state needs, in Settings", async () => {
   expect(invoke).toHaveBeenCalledWith("sync_connect", { provider: "google_drive" });
 });
 
-it("goes on at the service Glade uses now, whether it was left behind or paused", async () => {
+describe("after switching to another service", () => {
   const providers: SyncOverview["providers"] = [
     { id: "google_drive", name: "Google Drive", configured: true, connecting: false, account: null },
     { id: "dropbox", name: "Dropbox", configured: true, connecting: false, account: { id: "2", name: "Ada", email: "" } },
   ];
-  let there: unknown[] = [];
-  invoke.mockImplementation(async (command) => command === "sync_overview" ? { providers, folder: useStore.getState().sync!.folder }
-    : command === "sync_remote_folders" ? there
-    : command === "sync_preview" ? { same: 0, only_here: 1, only_there: 1, newer_here: 0, newer_there: 0, differing: [] } : null);
-  await act(async () => useStore.setState({ sync: { folder: null, providers } }));
-  await set({ state: "signed_out", message: "Connect Google Drive to go on syncing." });
-  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Dropbox: this folder isn't syncing yet", "signed_out"]);
-  await open();
-  expect(menu()!.textContent).toContain("This folder last synced with Google Drive.");
-  expect(item("Connect again")).toBeUndefined();
-  await act(async () => item("Pause syncing")!.click());
-  expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: true });
+  const enabled = () => invoke.mock.calls.filter(([command]) => command === "sync_enable").map(([, args]) => args);
+  const label = () => trigger()!.getAttribute("aria-label");
+  let there: () => unknown;
+  /** As the app does, with the indicator in it. */
+  const App = () => { useSyncMove(); return <TooltipProvider><SyncIndicator onOpenChange={onOpenChange} /></TooltipProvider>; };
 
-  await set({ state: "paused" });
-  expect([trigger()!.getAttribute("aria-label"), state()]).toEqual(["Dropbox: paused", "paused"]);
-  await act(async () => item("Resume syncing")!.click());
-  expect(invoke).toHaveBeenCalledWith("sync_enable", { provider: "dropbox", remoteId: null });
-  expect(invoke).not.toHaveBeenCalledWith("sync_pause", { paused: false });
-  expect(useStore.getState().settingsOpen).toBe(false);
+  beforeEach(async () => {
+    there = () => [];
+    invoke.mockImplementation(async (command) => {
+      if (command === "sync_overview") return { providers, folder: useStore.getState().sync!.folder };
+      if (command === "sync_remote_folders") return there();
+      if (command === "sync_preview") return { same: 0, only_here: 1, only_there: 1, newer_here: 0, newer_there: 0, differing: [] };
+      return null;
+    });
+    await act(async () => useStore.setState({ sync: { folder: null, providers } }));
+    await act(async () => root.render(<App />));
+  });
+  afterEach(() => { invoke.mockImplementation(async () => null); });
 
-  // Mixing two folders is for the user to decide.
-  invoke.mockClear();
-  there = [{ id: "id:1", name: "notes" }];
-  await set({ state: "signed_out" });
-  await act(async () => item("Sync with Dropbox")!.click());
-  expect(useStore.getState().syncMerge).toMatchObject({ root: "/notes", remoteId: "id:1" });
-  expect(invoke).not.toHaveBeenCalledWith("sync_enable", expect.anything());
-  await act(async () => useStore.getState().setSettingsOpen(true));
-  expect(onOpenChange).toHaveBeenLastCalledWith(false);
-  invoke.mockImplementation(async () => null);
+  it("moves the folder by itself, and just shows it syncing", async () => {
+    await set({ state: "signed_out", message: "Connect Google Drive to go on syncing." });
+    expect(enabled()).toEqual([{ provider: "dropbox", remoteId: null }]);
+    expect([label(), state()]).toEqual(["Dropbox: syncing", "syncing"]);
+    await open();
+    expect(menu()!.textContent).not.toContain("Google Drive");
+    expect([...menu()!.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent!.trim())).toEqual(["Sync now", "Pause syncing", "Sync settings"]);
+  });
+
+  it("leaves a paused folder until it is resumed", async () => {
+    await set({ state: "paused" });
+    expect([label(), enabled()]).toEqual(["Dropbox: paused", []]);
+    await set({ state: "syncing" });
+    expect(enabled()).toEqual([{ provider: "dropbox", remoteId: null }]);
+  });
+
+  it("asks when a different folder of its name is there", async () => {
+    there = () => [{ id: "id:1", name: "notes" }];
+    await set({ state: "signed_out" });
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect([label(), enabled()]).toEqual(["Dropbox: waiting for your answer", []]);
+    await open();
+    expect(menu()!.textContent).toContain("Dropbox already has a folder of this name, with other files.");
+    await act(async () => vi.advanceTimersByTime(300_000));
+    expect(invoke.mock.calls.filter(([command]) => command === "sync_preview")).toHaveLength(1);
+    await act(async () => item("Review")!.click());
+    expect(useStore.getState().settingsOpen).toBe(true);
+  });
+
+  it("says what went wrong and tries again", async () => {
+    there = () => { throw "Couldn't reach the service (timeout)"; };
+    await set({ state: "signed_out" });
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect([label(), enabled()]).toEqual(["Dropbox: couldn't sync", []]);
+    await open();
+    expect(menu()!.textContent).toContain("Couldn't reach the service (timeout)");
+    await act(async () => item("Sync now")!.click());
+    expect(enabled()).toEqual([]);
+    there = () => [];
+    await act(async () => vi.advanceTimersByTime(120_000));
+    expect(enabled()).toEqual([{ provider: "dropbox", remoteId: null }]);
+  });
 });

@@ -230,7 +230,7 @@ This has only been run against stand-ins for the services. With a few throwaway 
       from where it was.
 - [ ] Turn off the network: the sidebar says offline, and it recovers when it is back.
 - [ ] Connect the other service: it asks first, cancelling the sign-in keeps the old one, and the open folder then
-      syncs with the new one. Another synced folder offers to, once opened.
+      syncs with the new one. Another synced folder does once opened.
 - [ ] **Disconnect**: files stay on both sides, and the account's entry is gone from the system keyring.
 
 How it works, and what it does about conflicts and deletions: [specs/folder-sync.md](./specs/folder-sync.md).

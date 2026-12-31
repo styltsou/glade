@@ -12,10 +12,8 @@ export interface SyncSlice {
   sync: SyncOverview | null;
   /** Why the last sign-in failed. Kept here: it can end long after the window that started it closed. */
   syncSignInError: { provider: SyncProviderId; message: string } | null;
-  /** The open folder is on its way to the service Glade switched to. */
-  syncMoving: boolean;
-  /** What `moveSync` left for the user to decide in Settings: both sides have files, and they differ. */
-  syncMerge: { root: string; remoteId: string; preview: SyncPreview } | null;
+  /** How `moveSync` ended where it didn't get through: with a question, as both sides have files and they differ, or an error. */
+  syncMove: { root: string; merge?: { remoteId: string; preview: SyncPreview }; error?: string } | null;
   loadSync: () => Promise<void>;
   setSyncFolder: (folder: SyncFolder | null) => void;
 
@@ -23,7 +21,7 @@ export interface SyncSlice {
   connectSync: (provider: SyncProviderId) => Promise<void>;
   cancelSyncConnect: () => Promise<void>;
   syncNow: () => Promise<void>;
-  /** Stop syncing the open folder until it is resumed, also across restarts. It goes on where it left off, at the service Glade uses by then. */
+  /** Stop syncing the open folder until it is resumed, also across restarts. It goes on where it left off. */
   pauseSync: (paused: boolean) => Promise<void>;
   // The ones below reject with a message to show where they were asked for.
   disconnectSync: (provider: SyncProviderId) => Promise<void>;
@@ -37,7 +35,7 @@ export interface SyncSlice {
   enableSync: (provider: SyncProviderId, remoteId: string | null) => Promise<void>;
   /**
    * Sync the open folder with the connected service instead of the one it was set up with: with the folder of
-   * its name there, or a new one. Does nothing where it needn't move. A failure shows in a toast.
+   * its name there, or a new one. Does nothing where it needn't move. `useSyncMove` calls it.
    */
   moveSync: () => Promise<void>;
   /** Forget how the open folder syncs, to set it up another way. Files stay on both sides. */
@@ -54,6 +52,7 @@ const CANCELLED = "Sign-in was cancelled";
 export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set, get) => {
   let loads = 0;
   let events = 0;
+  const moving = new Set<string>();
 
   const run = async (command: string, args?: Record<string, unknown>) => {
     try {
@@ -66,8 +65,7 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
   return {
     sync: null,
     syncSignInError: null,
-    syncMoving: false,
-    syncMerge: null,
+    syncMove: null,
 
     loadSync: async () => {
       const load = ++loads;
@@ -99,6 +97,8 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     },
     cancelSyncConnect: () => invoke<void>("sync_cancel_connect").catch(() => {}),
     syncNow: async () => {
+      const { sync, moveSync } = get();
+      if (sync?.folder && syncsElsewhere(sync.folder, sync.providers)) return moveSync();
       try {
         await invoke("sync_now");
       } catch (cause) {
@@ -106,8 +106,6 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
       }
     },
     pauseSync: async (paused) => {
-      const { sync, moveSync } = get();
-      if (!paused && sync?.folder && syncsElsewhere(sync.folder, sync.providers)) return moveSync();
       try {
         await invoke("sync_pause", { paused });
       } catch (cause) {
@@ -120,28 +118,32 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     removeSyncKeys: (provider) => run("sync_remove_keys", { provider }),
     listSyncFolders: async (provider) => (await invoke<SyncRemoteFolder[] | null>("sync_remote_folders", { provider })) ?? [],
     previewSync: (provider, remoteId) => invoke<SyncPreview>("sync_preview", { provider, remoteId }),
-    enableSync: (provider, remoteId) => run("sync_enable", { provider, remoteId }),
+    enableSync: async (provider, remoteId) => {
+      await run("sync_enable", { provider, remoteId });
+      set({ syncMove: null });
+    },
     moveSync: async () => {
-      const { target, syncMoving } = get();
-      if (target?.kind !== "folder" || syncMoving) return;
-      set({ syncMoving: true, syncMerge: null });
-      let service = "the new service";
+      const { target } = get();
+      if (target?.kind !== "folder" || moving.has(target.path)) return;
+      const root = target.path;
+      // The commands act on the folder that is open.
+      const wanted = () => get().target === target && get().sync?.folder?.state !== "paused";
+      moving.add(root);
+      set({ syncMove: null });
       try {
         // Asked for afresh: right after a sign-in the one here can still be the old one.
         const { folder, providers } = await invoke<SyncOverview>("sync_overview");
         const next = folder && syncsElsewhere(folder, providers);
-        if (!next) return;
-        service = next.name;
-        const there = (await get().listSyncFolders(next.id)).find(({ name }) => name === baseName(target.path));
+        if (!next || !wanted()) return;
+        const there = (await get().listSyncFolders(next.id)).find(({ name }) => name === baseName(root));
         const preview = there && await get().previewSync(next.id, there.id);
-        // The commands act on the folder that is open.
-        if (get().target !== target) return;
-        if (there && preview && mergesFolders(preview)) set({ syncMerge: { root: target.path, remoteId: there.id, preview } });
+        if (!wanted()) return;
+        if (there && preview && mergesFolders(preview)) set({ syncMove: { root, merge: { remoteId: there.id, preview } } });
         else await get().enableSync(next.id, there?.id ?? null);
       } catch (cause) {
-        toast.error(`Couldn't sync this folder with ${service}`, { description: String(cause) });
+        set({ syncMove: { root, error: String(cause) } });
       } finally {
-        set({ syncMoving: false });
+        moving.delete(root);
       }
     },
     disableSync: () => run("sync_disable"),

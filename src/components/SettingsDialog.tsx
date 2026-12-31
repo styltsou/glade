@@ -66,9 +66,6 @@ export function SettingsDialog() {
     window.addEventListener(SHOW_SECTION, show);
     return () => window.removeEventListener(SHOW_SECTION, show);
   }, []);
-  // Something about the open folder's sync has to be decided, which is done in its section.
-  const merges = useStore((s) => s.syncMerge !== null);
-  useEffect(() => { if (merges) queueMicrotask(openSyncSettings); }, [merges]);
   const canSync = useStore((s) => s.sync !== null);
   const open = useStore((s) => s.settingsOpen);
   const setOpen = useStore((s) => s.setSettingsOpen);

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useAssistant } from "@/store/assistant";
 import { AI_ENABLED } from "@/lib/features";
 import { Sidebar } from "@/components/Sidebar";
+import { useSyncMove } from "@/hooks/useSyncMove";
 import { useSidebarPreview } from "@/hooks/useSidebarPreview";
 import { useSidebarRoom } from "@/hooks/useSidebarRoom";
 import { TitleBar } from "@/components/TitleBar";
@@ -122,6 +123,7 @@ function App() {
   const sidebarVisible = useSidebarVisible();
   const sidebarCollapsed = useStore((state) => state.sidebarCollapsed);
   useSidebarRoom();
+  useSyncMove();
   const sidebarPreview = useSidebarPreview(sidebarCollapsed && !showWelcome && target?.kind === "folder");
   const firstGroup = useStore((state) => state.tabsState.groups[0]);
 

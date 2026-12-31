@@ -106,10 +106,12 @@ only once the new sign-in worked; one that fails or is given up on changes nothi
 
 - **The old account** is signed out on this computer. The keys of both services stay, so switching back is one sign-in.
 - **A pass that still runs** with the old service ends at its next request, and a question about deletions goes away undecided.
-- **The open folder goes along** (`moveSync`): it syncs with the folder of its name at the new service, or a new one.
-  If both have files that differ, Settings shows what merging does and waits. One the user paused stays paused, and moves when it is resumed.
-- **Other folders** keep their link and baseline. Opened, they show as not syncing yet, with "Sync with Dropbox" in the
-  sidebar's sync menu and in Settings. Switching back instead resumes them as after being closed for long.
+- **Folders move by themselves, each when it is open** (`useSyncMove`, `moveSync`): to the folder of its name at the new
+  service, or a new one. It shows as syncing with the new service from the start (`onItsWay`). It only asks when both
+  sides have files that differ: Settings then shows what merging does. After an error it tries again every two
+  minutes and when the window regains focus.
+- **A paused folder** stays paused, and moves when it is resumed.
+- **Folders not opened since** keep their link and baseline, so switching back resumes them as after being closed for long.
 - **Moving a folder** replaces the link and drops the
   baseline, so it is a first setup: both sides are merged and nothing is deleted. The files at the old service stay
   there and get no more changes. Notes on unfinished uploads are dropped, and a pause ends.
