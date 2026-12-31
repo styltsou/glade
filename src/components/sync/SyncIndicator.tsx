@@ -3,6 +3,7 @@ import { CloudAlert, LogIn, RefreshCw, Settings2, type LucideIcon } from "lucide
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openSyncSettings } from "@/components/SettingsDialog";
+import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
@@ -109,16 +110,16 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
         ) : state === "needs_review" ? (
           <Item icon={CloudAlert} onClick={toSettings}>Review…</Item>
         ) : (
-          <Item icon={RefreshCw} disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Item>
+          <Item icon={RefreshCw} action="sync-now" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Item>
         )}
-        <Item icon={Settings2} onClick={toSettings}>Sync settings</Item>
+        <Item icon={Settings2} action="sync-settings" onClick={toSettings}>Sync settings</Item>
       </PopoverContent>
     </Popover>
   );
 }
 
 /** Looks like a row of the menu beside it. */
-function Item({ icon: Icon, ...props }: { icon: LucideIcon } & React.ComponentProps<"button">) {
+function Item({ icon: Icon, action, ...props }: { icon: LucideIcon; action?: Action } & React.ComponentProps<"button">) {
   const { children, ...button } = props;
   return (
     <button
@@ -126,7 +127,8 @@ function Item({ icon: Icon, ...props }: { icon: LucideIcon } & React.ComponentPr
       className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:pointer-events-none disabled:opacity-50"
       {...button}
     >
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      {action ? <ActionIcon action={action} line={Icon} className="size-4 shrink-0 text-muted-foreground" />
+        : <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
       {children}
     </button>
   );

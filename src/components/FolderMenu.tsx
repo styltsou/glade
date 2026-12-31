@@ -79,7 +79,7 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         </DropdownMenuItem>
         {canSync && (
           <DropdownMenuItem onSelect={openSyncSettings}>
-            <CloudUpload className="size-4" /> Sync this folder…
+            <ActionIcon action="sync-folder" line={CloudUpload} className="size-4" /> Sync this folder…
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

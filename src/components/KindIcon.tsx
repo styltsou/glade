@@ -124,6 +124,10 @@ const PAINTS = {
 
 export const paint = (name: keyof typeof PAINTS | "light") => `url(#kind-${name})`;
 
+export const CLOUD = "M18 20.5H7A6 6 0 0 1 5.9 8.6a7 7 0 0 1 13.2 2A5 5 0 0 1 18 20.5Z";
+/** Onto the corner that the `kind-cloud` mask keeps free. */
+export const CLOUD_IN_CORNER = "translate(9.7 10.5) scale(0.62)";
+
 /**
  * What the rich icons are painted with, once for the whole window: a long list
  * would otherwise carry the same gradients in every row.
@@ -148,6 +152,10 @@ export function KindIconPaints() {
         <mask id="kind-corner" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">
           <rect x="-2" y="-2" width="28" height="28" fill="#fff" />
           <circle cx="18.2" cy="18.2" r="7.2" fill="#000" />
+        </mask>
+        <mask id="kind-cloud" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">
+          <rect x="-2" y="-2" width="28" height="28" fill="#fff" />
+          <path d={CLOUD} transform={CLOUD_IN_CORNER} fill="#000" stroke="#000" strokeWidth="4.8" strokeLinejoin="round" />
         </mask>
       </defs>
     </svg>

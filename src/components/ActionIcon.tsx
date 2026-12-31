@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { paint, SMALL } from "@/components/KindIcon";
+import { CLOUD, CLOUD_IN_CORNER, paint, SMALL } from "@/components/KindIcon";
 import { useStore } from "@/store";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +50,11 @@ const CLOCK = <>
   <circle fill={paint("paper")} cx="12" cy="12" r="8.4" />
   <path fill="none" stroke="#3a3f47" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12 6.8V12l3.6 2.2" />
   <circle fill="#d9483a" cx="12" cy="12" r="1.3" />
+</>;
+
+const CLOUD_ART = <>
+  <path fill={paint("blue")} d={CLOUD} />
+  <path fill={paint("light")} d={CLOUD} />
 </>;
 
 const star = (color: "gold" | "front") => <>
@@ -191,9 +196,10 @@ const ART = {
     <circle fill={paint("slate")} cx="12" cy="12" r="3.7" />
   </>,
   "sync-now": button("M7 10.6A5.3 5.3 0 0 1 16.6 9.6M17 13.4a5.3 5.3 0 0 1-9.6 1M17 6.6v3.2h-3.2M7 17.4v-3.2h3.2"),
-  "sync-settings": <>
-    <path fill={paint("blue")} d="M18 20.5H7A6 6 0 0 1 5.9 8.6a7 7 0 0 1 13.2 2A5 5 0 0 1 18 20.5Z" />
-    <path fill={paint("light")} d="M18 20.5H7A6 6 0 0 1 5.9 8.6a7 7 0 0 1 13.2 2A5 5 0 0 1 18 20.5Z" />
+  "sync-settings": CLOUD_ART,
+  "sync-folder": <>
+    <g mask="url(#kind-cloud)">{SMALL.folder}</g>
+    <g transform={CLOUD_IN_CORNER}>{CLOUD_ART}</g>
   </>,
   "change-theme": <>
     <path className="page" fill={paint("tray")} d="M12 1.4C6 1.4 1.2 6.1 1.2 12S6 22.6 12 22.6c1.9 0 3-1.2 3-2.7 0-.8-.3-1.4-.8-2-.4-.5-.7-1-.7-1.6 0-1.3 1-2.2 2.3-2.2h2.4c2.6 0 4.6-2 4.6-4.6 0-4.7-4.8-8.1-10.8-8.1Z" />

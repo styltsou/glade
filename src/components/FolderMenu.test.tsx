@@ -64,9 +64,10 @@ it("draws its icons in the chosen style", async () => {
   useStore.setState({ iconStyle: "rich" });
   await render(<FolderMenu />, folder);
   await items();
+  await act(async () => useStore.setState({ sync: { providers: [], folder: null } }));
   const icons = () => [...document.querySelectorAll('[role="menuitem"] svg')];
   expect(icons().map((el) => el.getAttribute("data-action"))).toEqual([
-    "folder-overview", "open-graph", "pin-folder", "reveal-folder", "open-folder", "close-folder",
+    "folder-overview", "open-graph", "pin-folder", "reveal-folder", "sync-folder", "open-folder", "close-folder",
   ]);
   await act(async () => useStore.setState({ iconStyle: "minimal" }));
   expect(icons().every((el) => el.classList.contains("lucide"))).toBe(true);
