@@ -73,7 +73,8 @@ A file changed on both sides since the last sync takes the version with the late
 (a clock in the future counts as now; an exact tie goes to the greater hash, so every computer picks
 the same one). Same content is never a conflict. What was replaced is recoverable:
 
-- a local version is first copied to `<Glade config>/sync/replaced/<folder key>/<timestamp>/…`, kept 30 days;
+- a local version is first copied to `<Glade config>/sync/replaced/<folder key>/<timestamp>/…`, kept 30 days.
+  The same when only the other side changed but its version is older, as when a backup was put back there;
 - a version there stays in the service's version history.
 
 A file deleted on one side and edited on the other is kept: the edit wins.
@@ -82,13 +83,15 @@ A file deleted on one side and edited on the other is kept: the edit wins.
 
 - **First setup:** without a baseline nothing is ever deleted, both sides are merged. When both have
   files that aren't all the same, Glade first shows how many go each way and which ones differ, and waits
-  for "Merge and sync" (`sync_preview`).
+  for "Merge and sync" (`sync_preview`). An empty folder there is only filled. An older one there gets what
+  is newer here, and files deleted here since come back.
 - **Closed or offline for long:** the baseline stays, so the next pass knows what each side did since.
   Files deleted elsewhere go to the trash here, unless they were edited here meanwhile.
 - **Stopped, then set up again:** stopping drops the baseline, so it is a first setup again. Files
   deleted on one side in the meantime come back. Signing out alone keeps the baseline.
 - "Later" is the file's modified time. An old copy of a folder made with new times (some copy tools,
-  `git clone`) looks later than it is; the list of differing files is there to catch that.
+  `git clone`) looks later than it is; the list of differing files is there to catch that. The created date
+  isn't used: it says when this copy was made, not which one is newer.
 
 ### Deletions
 
@@ -98,7 +101,8 @@ Deletions go to the system trash locally, and to Drive's trash or Dropbox's dele
 - Before a local file goes to the trash, the service is asked about that file itself. Missing from a listing
   alone is not deleted.
 - The synced folder is gone from the service: the pass stops with an error. Local files are not touched.
-- One pass would delete more than 10 files on a side, or all of 3 or more: it lists them and asks.
+- One pass would delete more than 10 files on a side, all of 3 or more, or any because the other side
+  has no files left: it lists them and asks.
   Nothing is deleted until then; other files keep syncing. "Delete them" applies it, up to the number shown; "Keep them" brings the files back
   from the other side. Files that only moved don't count.
 

@@ -81,7 +81,7 @@ pub struct Pass<'a> {
     pub folder: &'a str,
     pub provider: &'a dyn SyncProvider,
     pub deletions: Deletions,
-    /// Where local versions that lost a conflict are kept. Made when needed.
+    /// Where local versions that lost a conflict, or gave way to an older one, are kept. Made when needed.
     pub replaced_dir: &'a Path,
     pub now: DateTime<Utc>,
     pub cancel: &'a AtomicBool,
@@ -628,13 +628,15 @@ fn plan(pass: &Pass, files: &mut Files, here: &Side<Entry>, there: &Side<RemoteF
 
 impl Plan {
     /// Whether the user should agree first. A file whose content is still on the side that no longer
-    /// has it was only renamed or moved, so renaming a folder doesn't ask.
+    /// has it was only renamed or moved, so renaming a folder doesn't ask. A side with no files left
+    /// at all always does: it may have been emptied by mistake, or its disk isn't mounted.
     fn loses_many(&self, here: &Side<Entry>, there: &Side<RemoteFile>) -> bool {
         let kept_here: HashSet<&str> = here.files.values().map(|file| file.hash.as_str()).collect();
         let kept_there: HashSet<&str> = there.files.values().map(|file| file.hash.as_str()).collect();
         let lost_there = self.delete_here.iter().filter(|(_, file)| !kept_there.contains(file.hash.as_str())).count();
         let lost_here = self.delete_there.iter().filter(|(_, file)| !kept_here.contains(file.hash.as_str())).count();
-        too_many(lost_there, self.synced) || too_many(lost_here, self.synced)
+        let emptied = (lost_there > 0 && there.files.is_empty()) || (lost_here > 0 && here.files.is_empty());
+        emptied || too_many(lost_there, self.synced) || too_many(lost_here, self.synced)
     }
 
     /// Turn every deletion into bringing the file back from the side that has it.
@@ -888,7 +890,9 @@ fn download(pass: &Pass, path: &str, there: &RemoteFile, here: Option<&Entry>, c
             if !is_still(pass.provider, &target, seen) {
                 return Ok(Step::Changed);
             }
-            if conflict {
+            // An older version is most likely a backup put back somewhere. The service has the one here
+            // among its versions, but only one file at a time can be brought back from there.
+            if conflict || there.modified.timestamp_millis() < seen.mtime_ms {
                 keep_replaced(pass, path, &target, seen)?;
             }
             let permissions = fs::symlink_metadata(&target).map_err(local)?.permissions();

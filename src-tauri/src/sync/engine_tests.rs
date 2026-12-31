@@ -540,6 +540,53 @@ fn a_fresh_link_merges_what_both_sides_hold() {
 }
 
 #[test]
+fn a_first_sync_with_an_empty_folder_there_only_uploads() {
+    for count in [1, 2, 3, 40] {
+        let (service, mut a) = (Service::default(), Computer::new());
+        let files = numbered(count);
+        files.iter().for_each(|(path, text)| a.write(path, text, minute(0)));
+        a.sync_clean(&service);
+        assert_eq!(a.content(), content(&borrowed(&files)));
+        assert_eq!(service.content(), content(&borrowed(&files)));
+        assert!(a.trashed().is_empty() && a.replaced().is_empty());
+    }
+}
+
+/// The folder there is from a while ago, as when sync was off since, or another computer set it up.
+#[test]
+fn a_first_sync_with_an_older_folder_there_keeps_what_is_newer_here() {
+    let (service, mut a) = (Service::default(), Computer::new());
+    let names = numbered(30);
+    for (path, _) in &names {
+        a.write(path, "today", minute(100));
+        service.add(path, "last month", minute(1));
+    }
+    a.write("made since.md", "new", minute(90));
+    service.add("deleted here since.md", "old", minute(1));
+    a.sync_clean(&service);
+
+    let mut expected: Vec<_> = names.iter().map(|(path, _)| (path.as_str(), "today")).collect();
+    expected.extend([("made since.md", "new"), ("deleted here since.md", "old")]);
+    assert_eq!(a.content(), content(&expected));
+    assert_eq!(service.content(), content(&expected));
+    assert!(a.trashed().is_empty() && a.replaced().is_empty());
+    assert!(service.history().contains("last month"));
+}
+
+/// The other way round: the old folder is here, and must not undo the work there.
+#[test]
+fn a_first_sync_from_an_older_folder_here_does_not_undo_the_newer_there() {
+    let (service, mut a, mut b) = synced(&[("a.md", "today"), ("b.md", "today")]);
+    b.files.clear();
+    b.write("a.md", "last month", minute(-50));
+    b.write("b.md", "last month", minute(-50));
+    b.sync_clean(&service);
+    a.sync_clean(&service);
+    assert_same(&service, &a, &b, &[("a.md", "today"), ("b.md", "today")]);
+    assert_eq!(b.replaced(), content(&[("a.md", "last month"), ("b.md", "last month")]));
+}
+
+#[test]
 fn a_preview_says_what_a_first_pass_would_do_and_changes_nothing() {
     let (service, a) = (Service::default(), Computer::new());
     a.write("same.md", "same", minute(5));
@@ -747,6 +794,45 @@ fn three_files_are_not_all_deleted_without_asking() {
     ["a.md", "b.md", "c.md"].iter().for_each(|path| a.delete(path));
     assert_eq!(a.sync(&service).needs_review, Some(Counts { here: 0, there: 3 }));
     assert_eq!(service.live(), 3);
+}
+
+#[test]
+fn an_emptied_side_asks_however_few_files_there_were() {
+    for count in [1, 2] {
+        let files = numbered(count);
+        // Emptied there: nothing goes here until the user agrees, and "Keep them" fills it again.
+        let (service, mut a, mut b) = synced(&borrowed(&files));
+        service.files.lock().unwrap().iter_mut().for_each(|file| file.trashed = true);
+        assert_eq!(a.sync(&service).needs_review, Some(Counts { here: count, there: 0 }));
+        assert_eq!(a.content(), content(&borrowed(&files)));
+        a.try_sync(&service, Deletions::Restore).unwrap();
+        b.sync_clean(&service);
+        assert_same(&service, &a, &b, &borrowed(&files));
+
+        // Emptied here.
+        files.iter().for_each(|(path, _)| a.delete(path));
+        assert_eq!(a.sync(&service).needs_review, Some(Counts { here: 0, there: count }));
+        assert_eq!(service.live(), count);
+    }
+    // One file in place of another empties nothing.
+    let (service, mut a, mut b) = synced(&[("a.md", "a")]);
+    a.delete("a.md");
+    a.write("b.md", "b", minute(1));
+    a.sync_clean(&service);
+    b.sync_clean(&service);
+    assert_same(&service, &a, &b, &[("b.md", "b")]);
+}
+
+/// As when an old backup was put back on another computer, or an old version at the service.
+#[test]
+fn an_older_version_that_arrives_leaves_a_copy_of_the_newer() {
+    let (service, mut a, mut b) = synced(&[("sub/a.md", "today"), ("b.md", "today")]);
+    b.write("sub/a.md", "last month", minute(-50));
+    b.write("b.md", "tomorrow", minute(50));
+    b.sync_clean(&service);
+    a.sync_clean(&service);
+    assert_same(&service, &a, &b, &[("sub/a.md", "last month"), ("b.md", "tomorrow")]);
+    assert_eq!(a.replaced(), content(&[("sub/a.md", "today")]));
 }
 
 #[test]
