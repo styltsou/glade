@@ -1,30 +1,32 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronRight, CircleStop, LoaderCircle, MoreHorizontal, Pause } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { InlineSeparator } from "@/components/ui/separator";
+import { ActionIcon } from "@/components/ActionIcon";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncProgress } from "@/components/sync/SyncProgress";
-import { SyncStateIcon } from "@/components/sync/SyncStateIcon";
 import { useSyncFolder } from "@/hooks/useSyncFolder";
 import { baseName } from "@/lib/paths";
 import { useMinuteClock } from "@/lib/relativeTime";
 import { countFiles, lastSynced, mergeLines, mergesFolders, reviewText, syncNote, syncProgress, syncStateLabel } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
-import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder } from "@/types";
+import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteFolder, SyncState } from "@/types";
 
 /** What a service leaves out, where it is less than all of what is in the folder there. */
 const LIMITS: Partial<Record<SyncProviderId, string>> = {
-  google_drive: "Files added to Google Drive by hand aren't picked up, only the ones Glade put there.",
+  google_drive: "Files added to Google Drive by hand aren't picked up.",
 };
 
 /** Glade's own place at each service. */
@@ -66,10 +68,10 @@ function useAttempt() {
 const EASE_PANEL = [0.25, 0.46, 0.45, 0.94] as const;
 
 /**
- * Something to fill in or decide, under the row it belongs to. What it is for is the primary action, at the right.
+ * Something to fill in or decide, under the item it belongs to. What it is for is the primary action, at the right.
  * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
  */
-function Panel({ children, className, ...props }: { children: React.ReactNode; className?: string; role?: string; "aria-label"?: string }) {
+function Panel({ children, ...props }: { children: React.ReactNode; role?: string; "aria-label"?: string }) {
   const present = useIsPresent();
   const reduceMotion = useReducedMotion();
   const away = reduceMotion ? { opacity: 0 } : { height: 0, marginTop: 0, marginBottom: 0, opacity: 0 };
@@ -84,7 +86,7 @@ function Panel({ children, className, ...props }: { children: React.ReactNode; c
       // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
       onUpdate={() => {}}
       // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
-      className={cn("ml-8 overflow-clip rounded-lg bg-foreground/[0.04]", className)}
+      className="mx-3.5 overflow-clip rounded-lg bg-foreground/[0.04]"
     >
       <div className="p-4">{children}</div>
     </motion.div>
@@ -96,9 +98,8 @@ const PANEL_ACTIONS = "mt-4 flex items-center justify-end gap-2";
 const RowActions = ({ away, children }: { away: boolean; children: React.ReactNode }) =>
   <div className={cn("flex gap-2 duration-100", away ? "invisible opacity-0 transition-[opacity,visibility]" : "transition-opacity")}>{children}</div>;
 
-/** Under a row, in line with its text. */
-const ErrorLine = ({ children, className }: { children: string; className?: string }) =>
-  children ? <p role="alert" className={cn("pb-2 pl-8 text-[12px] leading-[1.5] break-words text-destructive", className)}>{children}</p> : null;
+const ErrorLine = ({ children }: { children: string }) =>
+  children ? <p role="alert" className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words text-destructive")}>{children}</p> : null;
 
 /** Keeps its width while it works: the spinner stands where the label was. */
 function ActionButton({ busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { busy?: boolean }) {
@@ -128,6 +129,28 @@ function FileList({ label, files }: { label: string; files: { path: string; note
   );
 }
 
+/** One account or folder, as the agents look in Settings → AI: a mark, a name with its state in a pill, a quiet line, its actions. */
+function Item({ icon, name, state, tone, detail, actions, children }: {
+  icon: React.ReactNode; name: string; state?: string | null; tone?: "ready" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
+}) {
+  return (
+    <div className="assistant-agent-item">
+      <div className="assistant-agent-row">
+        <span className="assistant-agent-icon">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <div className="assistant-agent-name"><span className="truncate">{name}</span>{state && <span role="status" className="assistant-agent-state" data-tone={tone}>{state}</span>}</div>
+          {detail && <div className="assistant-agent-detail">{detail}</div>}
+        </div>
+        {actions}
+      </div>
+      {children}
+    </div>
+  );
+}
+const FOLDER_ICON = <KindIcon kind="folder" className="size-[18px] text-muted-foreground" />;
+/** Below an item's row, in line with its text. */
+const UNDER_ITEM = "pr-3.5 pb-3 pl-15";
+
 /** Named only up to a point. */
 const listLabel = (what: string, listed: number, all: number) => (listed < all ? `${what} (the first ${listed})` : what);
 
@@ -154,7 +177,6 @@ export function SyncSettings() {
   );
 }
 
-/** Looks like an agent in Settings → AI. */
 function AccountRow({ provider }: { provider: SyncProvider }) {
   const { id, name, account, connecting, configured, own_key } = provider;
   const { busy, error, attempt } = useAttempt();
@@ -182,14 +204,14 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
     : account ? account.email || account.name
     : "Not connected";
   return (
-    <div className="assistant-agent-item">
-      <div className="assistant-agent-row">
-        <span className="assistant-agent-icon"><ProviderIcon provider={id} className="size-[18px]" /></span>
-        <div className="min-w-0 flex-1">
-          <div className="assistant-agent-name">{name}{account && configured && !connecting && <span className="assistant-agent-state" data-tone="ready">Connected</span>}</div>
-          <div className="assistant-agent-detail">{detail}</div>
-        </div>
-        {connecting ? (
+    <Item
+      icon={<ProviderIcon provider={id} className="size-[18px]" />}
+      name={name}
+      state={account && configured && !connecting ? "Connected" : null}
+      tone="ready"
+      detail={detail}
+      actions={
+        connecting ? (
           <div className="flex items-center gap-2">
             <LoaderCircle aria-hidden className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
             <Button variant="ghost" size="sm" onClick={() => void useStore.getState().cancelSyncConnect()}>Cancel</Button>
@@ -205,13 +227,14 @@ function AccountRow({ provider }: { provider: SyncProvider }) {
             {own_key && <Button ref={edit} variant="ghost" size="sm" aria-label={`Change keys for ${name}`} onClick={() => setEditing(true)}>Change keys</Button>}
             <Button size="sm" onClick={() => void useStore.getState().connectSync(id)}>Connect</Button>
           </RowActions>
-        )}
-      </div>
-      <ErrorLine className="pt-0 pr-3.5 pb-3 pl-15">{connecting ? "" : error || signInError}</ErrorLine>
+        )
+      }
+    >
+      <ErrorLine>{connecting ? "" : error || signInError}</ErrorLine>
       <AnimatePresence initial={false}>
-        {editing && !connecting && <Panel key="keys" className="mx-3.5"><KeysForm provider={provider} onDone={done} /></Panel>}
+        {editing && !connecting && <Panel key="keys"><KeysForm provider={provider} onDone={done} /></Panel>}
       </AnimatePresence>
-    </div>
+    </Item>
   );
 }
 
@@ -267,6 +290,9 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   );
 }
 
+const TONES: Partial<Record<SyncState, "ready" | "attention" | "error">> = { synced: "ready", signed_out: "attention", needs_review: "attention", error: "error" };
+
+/** The open folder, once it syncs: a single item, with the one action its state calls for and the others in a menu. */
 function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFolder; provider?: SyncProvider }) {
   const now = useMinuteClock();
   const stop = useAttempt();
@@ -274,8 +300,7 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
   const service = provider?.name ?? "your cloud storage";
   const { state, skipped } = folder;
   const last = lastSynced(folder, now);
-  const progress = syncProgress(folder);
-  const note = syncNote(folder);
+  const note = state === "needs_review" ? null : syncNote(folder);
 
   const stopSyncing = async () => {
     const yes = await confirmDialog({
@@ -286,64 +311,80 @@ function SyncedFolder({ name, folder, provider }: { name: string; folder: SyncFo
     if (yes) await stop.attempt(useStore.getState().disableSync);
   };
   const answer = (apply: boolean) => void review.attempt(() => useStore.getState().reviewSync(apply));
+  const pause = (paused: boolean) => void useStore.getState().pauseSync(paused);
 
   return (
-    <Section
-      heading="This folder"
-      description={<>If a file changes on two computers, the later change is kept.{LIMITS[folder.provider] && <><br />{LIMITS[folder.provider]}</>}</>}
-    >
-      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={name} hint={placeOf(folder.provider, provider, folder.remote_name)}>
-        <ActionButton busy={stop.busy} onClick={() => void stopSyncing()}>Stop syncing</ActionButton>
-      </Row>
-      <ErrorLine>{stop.error}</ErrorLine>
-      <Row
-        icon={<SyncStateIcon state={state} className="mx-0.5 text-muted-foreground" />}
-        label={syncStateLabel(state)}
-        hint={state === "needs_review" ? reviewText(folder, service) : <>
-          {note && <div className="break-words">{note}</div>}
-          <div className="relative tabular-nums">
-            {progress ?? (last ? `Last synced ${last}.` : "Not synced yet.")}
-            <SyncProgress folder={folder} className="top-full left-0 w-full max-w-64" />
-          </div>
-        </>}
-      >
-        {state === "signed_out" ? (
-          <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
-        ) : state === "needs_review" ? null : (
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => void useStore.getState().pauseSync(state !== "paused")}>{state === "paused" ? "Resume" : "Pause"}</Button>
-            <Button variant="outline" size="sm" disabled={state === "syncing" || state === "paused"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
-          </div>
-        )}
-      </Row>
-      <AnimatePresence initial={false}>
-      {state === "needs_review" && (
-        <Panel key="review">
-          <p className="text-[12px] leading-[1.5]">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
-          {folder.deletions && (
-            <div className="mt-1.5">
-              <FileList
-                label={listLabel("Show the files", folder.deletions.files_here.length + folder.deletions.files_there.length, folder.deletions.here + folder.deletions.there)}
-                files={[
-                  ...folder.deletions.files_here.map((path) => ({ path, note: "On this computer" })),
-                  ...folder.deletions.files_there.map((path) => ({ path, note: `In ${service}` })),
-                ]}
-              />
+    <Section heading="This folder" description={["The latest change to a file wins.", LIMITS[folder.provider]].filter(Boolean).join(" ")}>
+      <div className="assistant-agent-list">
+        <Item
+          icon={FOLDER_ICON}
+          name={name}
+          state={syncStateLabel(state)}
+          tone={TONES[state]}
+          detail={
+            <span className="flex">
+              <span className="truncate">{placeOf(folder.provider, provider, folder.remote_name)}</span>
+              <span className="shrink-0 whitespace-pre tabular-nums"><InlineSeparator />{syncProgress(folder) ?? (last ? `Last synced ${last}` : "Not synced yet")}</span>
+            </span>
+          }
+          actions={
+            <div className="flex shrink-0 items-center gap-1.5">
+              {state === "signed_out" ? (
+                <Button variant="outline" size="sm" disabled={provider?.connecting} onClick={() => void useStore.getState().connectSync(folder.provider)}>Connect again</Button>
+              ) : state === "paused" ? (
+                <Button variant="outline" size="sm" onClick={() => pause(false)}>Resume</Button>
+              ) : state !== "needs_review" && (
+                <Button variant="outline" size="sm" disabled={state === "syncing"} onClick={() => void useStore.getState().syncNow()}>Sync now</Button>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="More sync actions" disabled={stop.busy} className="text-muted-foreground hover:text-foreground data-[state=open]:text-foreground"><MoreHorizontal /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {(state === "syncing" || state === "synced" || state === "offline" || state === "error") && (
+                    <DropdownMenuItem onSelect={() => pause(true)}><ActionIcon action="sync-pause" line={Pause} className="size-4" /> Pause syncing</DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onSelect={() => void stopSyncing()}><ActionIcon action="sync-stop" line={CircleStop} className="size-4" /> Stop syncing</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          }
+        >
+          {/* Laid over the room under the text, so nothing moves when a sync starts. */}
+          <div className="relative mr-3.5 ml-15"><SyncProgress folder={folder} side="bottom" className="inset-x-0 bottom-px" /></div>
+          {note && <p className={cn(UNDER_ITEM, "text-[12px] leading-[1.5] break-words text-muted-foreground")}>{note}</p>}
+          <ErrorLine>{stop.error}</ErrorLine>
+          <AnimatePresence initial={false}>
+          {state === "needs_review" && (
+            <Panel key="review">
+              <p className="text-[12px] leading-[1.5]">{reviewText(folder, service)}</p>
+              <p className="mt-1 text-[12px] leading-[1.5] text-muted-foreground">Keeping them brings them back on the side where they are missing. Deleted files go to the trash.</p>
+              {folder.deletions && (
+                <div className="mt-1.5">
+                  <FileList
+                    label={listLabel("Show the files", folder.deletions.files_here.length + folder.deletions.files_there.length, folder.deletions.here + folder.deletions.there)}
+                    files={[
+                      ...folder.deletions.files_here.map((path) => ({ path, note: "On this computer" })),
+                      ...folder.deletions.files_there.map((path) => ({ path, note: `In ${service}` })),
+                    ]}
+                  />
+                </div>
+              )}
+              <div className={PANEL_ACTIONS}>
+                <Button variant="destructive-outline" size="sm" disabled={review.busy} onClick={() => answer(true)}>Delete them</Button>
+                <ActionButton variant="default" busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
+              </div>
+            </Panel>
+          )}
+          </AnimatePresence>
+          <ErrorLine>{review.error}</ErrorLine>
+          {skipped.length > 0 && (
+            <div className={UNDER_ITEM}>
+              <FileList label={`${countFiles(skipped.length)} left out`} files={skipped.map(({ path, reason }) => ({ path, note: reason }))} />
             </div>
           )}
-          <div className={PANEL_ACTIONS}>
-            <Button variant="destructive-outline" size="sm" disabled={review.busy} onClick={() => answer(true)}>Delete them</Button>
-            <ActionButton variant="default" busy={review.busy} onClick={() => answer(false)}>Keep them</ActionButton>
-          </div>
-        </Panel>
-      )}
-      </AnimatePresence>
-      <ErrorLine>{review.error}</ErrorLine>
-      {skipped.length > 0 && (
-        <div className="pl-8">
-          <FileList label={`${countFiles(skipped.length)} left out`} files={skipped.map(({ path, reason }) => ({ path, note: reason }))} />
-        </div>
-      )}
+        </Item>
+      </div>
     </Section>
   );
 }
@@ -370,10 +411,12 @@ function KeptFolders({ providers, root, synced }: { providers: SyncProvider[]; r
   return (
     <>
       {root && !synced && providers.length > 0 && (
-        <Section heading="This folder" description={<>Every file in it is synced except hidden ones.{limits.map((limit) => <Fragment key={limit}><br />{limit}</Fragment>)}</>}>
-          {providers.map((provider) => (
-            <EnableRow key={`${provider.id} ${root}`} provider={provider} name={baseName(root)} folders={lists[provider.id]?.folders} choose={providers.length > 1} />
-          ))}
+        <Section heading="This folder" description={["Syncs every file except hidden ones.", ...limits].join(" ")}>
+          <div className="assistant-agent-list">
+            {providers.map((provider) => (
+              <EnableRow key={`${provider.id} ${root}`} provider={provider} name={baseName(root)} folders={lists[provider.id]?.folders} choose={providers.length > 1} />
+            ))}
+          </div>
         </Section>
       )}
       {providers.map(({ id, name }) => {
@@ -387,7 +430,7 @@ function KeptFolders({ providers, root, synced }: { providers: SyncProvider[]; r
                 <ActionButton busy={busy} onClick={() => void load(id, () => true)}>Try again</ActionButton>
               </Row>
             ) : others!.length ? (
-              others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)
+              <div className="assistant-agent-list">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
             ) : (
               <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
             )}
@@ -419,17 +462,17 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
   });
 
   return (
-    <>
-      <Row
-        icon={choose ? <ProviderIcon provider={provider.id} className="size-5" /> : <KindIcon kind="folder" className="size-5 text-muted-foreground" />}
-        label={choose ? provider.name : name}
-        hint={placeOf(provider.id, provider, existing?.name ?? name)}
-      >
-        {/* Not before the folders are known: it could make a second one for a folder already there. */}
+    <Item
+      icon={choose ? <ProviderIcon provider={provider.id} className="size-[18px]" /> : FOLDER_ICON}
+      name={choose ? provider.name : name}
+      detail={placeOf(provider.id, provider, existing?.name ?? name)}
+      actions={
+        // Not before the folders are known: it could make a second one for a folder already there.
         <RowActions away={!!merge}>
           <ActionButton busy={busy && !merge} disabled={!folders} aria-label={choose ? `Sync this folder with ${provider.name}` : undefined} onClick={() => void start()}>Sync this folder</ActionButton>
         </RowActions>
-      </Row>
+      }
+    >
       <AnimatePresence initial={false}>
       {merge && existing && (
         <Panel key="merge" role="group" aria-label="Merge the folders">
@@ -451,7 +494,7 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
       </AnimatePresence>
       <ErrorLine>{error}</ErrorLine>
       {!!folders?.length && (
-        <div className="pl-8">
+        <div className="pr-3.5 pb-1.5 pl-15">
           <Row
             label={`Folder in ${provider.name}`}
             hint={existing ? "If both have files, Glade shows what merging does before it starts." : "It is filled with the files from this computer."}
@@ -469,7 +512,7 @@ function EnableRow({ provider, name, folders, choose }: { provider: SyncProvider
           </Row>
         </div>
       )}
-    </>
+    </Item>
   );
 }
 
@@ -484,11 +527,12 @@ function RemoteRow({ provider, folder }: { provider: SyncProviderId; folder: Syn
     await store.openPath(path);
   });
   return (
-    <>
-      <Row icon={<KindIcon kind="folder" className="size-5 text-muted-foreground" />} label={<span className="break-words">{folder.name}</span>}>
-        <ActionButton busy={busy} aria-label={`Download ${folder.name}`} onClick={() => void download()}>Download</ActionButton>
-      </Row>
+    <Item
+      icon={FOLDER_ICON}
+      name={folder.name}
+      actions={<ActionButton busy={busy} aria-label={`Download ${folder.name}`} onClick={() => void download()}>Download</ActionButton>}
+    >
       <ErrorLine>{error}</ErrorLine>
-    </>
+    </Item>
   );
 }

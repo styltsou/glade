@@ -47,6 +47,12 @@ const type = (label: string, text: string) => act(async () => {
   field(label).dispatchEvent(new Event("input", { bubbles: true }));
 });
 const submit = () => act(async () => panel().querySelector("form")!.requestSubmit());
+const menuItem = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === name);
+/** One of the actions behind the folder's "…" button. */
+const choose = async (name: string) => {
+  await act(async () => void button("More sync actions")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => menuItem(name)!.click());
+};
 const confirm = (name: string) => click(name, document.querySelector('[role="alertdialog"]')!);
 
 beforeEach(async () => {
@@ -272,12 +278,12 @@ describe("the open folder", () => {
   it("syncs now, lists what was left out, and stops once confirmed", async () => {
     setUp({ account }, { skipped: [{ path: "a:b.md", reason: "The name can't be used here." }] });
     await show();
-    expect(panel().textContent).toContain("Last synced just now.");
+    expect(panel().textContent).toContain("Last synced just now");
     await click("Sync now");
     expect(calls("sync_now")).toHaveLength(1);
     await click("1 file left out");
     expect(panel().textContent).toContain("The name can't be used here.");
-    await click("Stop syncing", panel());
+    await choose("Stop syncing");
     expect(calls("sync_disable")).toHaveLength(0);
     await confirm("Stop syncing");
     expect(calls("sync_disable")).toHaveLength(1);
@@ -287,11 +293,11 @@ describe("the open folder", () => {
     setUp({ account });
     overview.folder = synced;
     await show();
-    await click("Pause");
+    await choose("Pause syncing");
     expect(calls("sync_pause")).toEqual([{ paused: true }]);
     await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
     expect(panel().textContent).toContain("Changes wait until you resume.");
-    expect(button("Sync now")!.disabled).toBe(true);
+    expect(button("Sync now")).toBeUndefined();
     await click("Resume");
     expect(calls("sync_pause")).toHaveLength(2);
   });
@@ -315,9 +321,11 @@ describe("the open folder", () => {
     setUp({}, { state: "signed_out", message: "The sign-in has expired." });
     await show();
     expect(panel().textContent).toContain("The sign-in has expired.");
-    expect(button("Stop syncing")).toBeDefined();
     await click("Connect again");
     expect(calls("sync_connect")).toEqual([{ provider: "google_drive" }]);
+    await choose("Stop syncing");
+    await confirm("Stop syncing");
+    expect(calls("sync_disable")).toHaveLength(1);
   });
 });
 

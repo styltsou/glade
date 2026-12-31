@@ -124,6 +124,7 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-agent-state { flex: none; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; background: hsl(var(--foreground) / 0.07); color: hsl(var(--muted-foreground)); }
 .assistant-agent-state[data-tone="ready"] { background: hsl(142 55% 45% / 0.16); color: hsl(142 70% 25%); }
 .assistant-agent-state[data-tone="attention"] { background: hsl(38 90% 50% / 0.18); color: hsl(30 85% 28%); }
+.assistant-agent-state[data-tone="error"] { background: hsl(var(--destructive) / 0.14); color: var(--control-danger); }
 [data-mode="dark"] .assistant-agent-state[data-tone="ready"] { color: hsl(142 50% 66%); }
 [data-mode="dark"] .assistant-agent-state[data-tone="attention"] { color: hsl(40 85% 66%); }
 .assistant-agent-row[data-selectable] { width: 100%; text-align: left; cursor: pointer; transition: background-color 120ms; }
