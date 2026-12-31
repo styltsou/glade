@@ -1,0 +1,64 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index f257cd8..520aa1c 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -318,7 +318,8 @@ var EditorInstanceManager = class _EditorInstanceManager {
+     this.options = options;
+     this.subscriptions = /* @__PURE__ */ new Set();
+     this.setEditor(this.getInitialEditor());
+-    this.scheduleDestroy();
++    // Glade: a slow first render, or one React splits up, takes longer than a tick.
++    this.scheduleDestroy(1e4);
+     this.getEditor = this.getEditor.bind(this);
+     this.getServerSnapshot = this.getServerSnapshot.bind(this);
+     this.subscribe = this.subscribe.bind(this);
+@@ -519,7 +520,7 @@ var EditorInstanceManager = class _EditorInstanceManager {
+    * This will only destroy the editor if it was not mounted on the next tick.
+    * This is to avoid destroying the editor instance when it's actually still mounted.
+    */
+-  scheduleDestroy() {
++  scheduleDestroy(delay = 1) {
+     const currentInstanceId = this.instanceId;
+     const currentEditor = this.editor;
+     this.scheduledDestructionTimeout = setTimeout(() => {
+@@ -535,7 +536,7 @@ var EditorInstanceManager = class _EditorInstanceManager {
+           this.setEditor(null);
+         }
+       }
+-    }, 1);
++    }, delay);
+   }
+ };
+ function useEditor(options = {}, deps = []) {
+diff --git a/dist/index.js b/dist/index.js
+index b972d34..7f8f6df 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -256,7 +256,8 @@ var EditorInstanceManager = class _EditorInstanceManager {
+     this.options = options;
+     this.subscriptions = /* @__PURE__ */ new Set();
+     this.setEditor(this.getInitialEditor());
+-    this.scheduleDestroy();
++    // Glade: a slow first render, or one React splits up, takes longer than a tick.
++    this.scheduleDestroy(1e4);
+     this.getEditor = this.getEditor.bind(this);
+     this.getServerSnapshot = this.getServerSnapshot.bind(this);
+     this.subscribe = this.subscribe.bind(this);
+@@ -457,7 +458,7 @@ var EditorInstanceManager = class _EditorInstanceManager {
+    * This will only destroy the editor if it was not mounted on the next tick.
+    * This is to avoid destroying the editor instance when it's actually still mounted.
+    */
+-  scheduleDestroy() {
++  scheduleDestroy(delay = 1) {
+     const currentInstanceId = this.instanceId;
+     const currentEditor = this.editor;
+     this.scheduledDestructionTimeout = setTimeout(() => {
+@@ -473,7 +474,7 @@ var EditorInstanceManager = class _EditorInstanceManager {
+           this.setEditor(null);
+         }
+       }
+-    }, 1);
++    }, delay);
+   }
+ };
+ function useEditor(options = {}, deps = []) {

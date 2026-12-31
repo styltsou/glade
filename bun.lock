@@ -92,6 +92,7 @@
   },
   "patchedDependencies": {
     "@tiptap/extension-drag-handle@3.22.3": "patches/@tiptap%2Fextension-drag-handle@3.22.3.patch",
+    "@tiptap/react@3.22.3": "patches/@tiptap%2Freact@3.22.3.patch",
   },
   "overrides": {
     "@tiptap/core": "3.22.3",
