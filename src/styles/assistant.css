@@ -123,10 +123,16 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 /* A pill beside the name; only the one in use or connected, and one that needs something, have a color. */
 .assistant-agent-state { flex: none; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; background: hsl(var(--foreground) / 0.07); color: hsl(var(--muted-foreground)); }
 .assistant-agent-state[data-tone="ready"] { background: hsl(142 55% 45% / 0.16); color: hsl(142 70% 25%); }
-.assistant-agent-state[data-tone="attention"] { background: hsl(38 90% 50% / 0.18); color: hsl(30 85% 28%); }
+.assistant-agent-state[data-tone="attention"] { background: hsl(38 90% 50% / 0.18); color: var(--notice); }
+/* Going on right now: the fill pulses like the dot on the sync icon, and the text stays readable. */
+.assistant-agent-state[data-tone="busy"] { position: relative; isolation: isolate; background: hsl(38 90% 50% / 0.08); color: var(--notice); }
+.assistant-agent-state[data-tone="busy"]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: hsl(38 90% 50% / 0.24); }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-agent-state[data-tone="busy"]::before { animation: sync-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+}
+@keyframes sync-pulse { 50% { opacity: 0; } }
 .assistant-agent-state[data-tone="error"] { background: hsl(var(--destructive) / 0.14); color: var(--control-danger); }
 [data-mode="dark"] .assistant-agent-state[data-tone="ready"] { color: hsl(142 50% 66%); }
-[data-mode="dark"] .assistant-agent-state[data-tone="attention"] { color: hsl(40 85% 66%); }
 .assistant-agent-row[data-selectable] { width: 100%; text-align: left; cursor: pointer; transition: background-color 120ms; }
 .assistant-agent-row[data-selectable]:hover { background: hsl(var(--foreground) / 0.03); }
 .assistant-agent-row[aria-checked="true"] { background: hsl(var(--foreground) / 0.05); }

@@ -3,7 +3,7 @@ import { syncedPart, syncProgress, syncSize } from "@/lib/syncStatus";
 import { cn } from "@/lib/utils";
 import type { SyncFolder } from "@/types";
 
-/** How far a sync is, with the megabytes in a tooltip. Most syncs take a blink, so it is laid over free space and moves nothing. */
+/** How far a sync is, with the megabytes in a tooltip. Laid over free space, unless its class says otherwise. */
 export function SyncProgress({ folder, side, className }: { folder: SyncFolder; side?: "top" | "bottom"; className?: string }) {
   const part = syncedPart(folder);
   if (part === null) return null;

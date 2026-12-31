@@ -198,6 +198,12 @@ const ART = {
   "sync-now": button("M7 10.6A5.3 5.3 0 0 1 16.6 9.6M17 13.4a5.3 5.3 0 0 1-9.6 1M17 6.6v3.2h-3.2M7 17.4v-3.2h3.2"),
   "sync-pause": button("M9.4 8v8M14.6 8v8"),
   "sync-resume": button("M9.6 7.6v8.8l7-4.4Z"),
+  "sync-connect": button("M13.4 7.2h2a1.6 1.6 0 0 1 1.6 1.6v6.4a1.6 1.6 0 0 1-1.6 1.6h-2M6.8 12h6.4M10.6 9.4l2.6 2.6-2.6 2.6"),
+  "sync-review": <>
+    <path fill={paint("gold")} d="M9.9 2.9a2.4 2.4 0 0 1 4.2 0l8.5 15.4a2.4 2.4 0 0 1-2.1 3.6h-17a2.4 2.4 0 0 1-2.1-3.6Z" />
+    <path fill={paint("light")} d="M9.9 2.9a2.4 2.4 0 0 1 4.2 0l8.5 15.4a2.4 2.4 0 0 1-2.1 3.6h-17a2.4 2.4 0 0 1-2.1-3.6Z" />
+    <path fill="none" stroke="#5b3a06" strokeWidth="2.6" strokeLinecap="round" d="M12 8.4v5.4M12 18v.01" />
+  </>,
   "sync-settings": CLOUD_ART,
   "sync-folder": <>
     <g mask="url(#kind-cloud)">{SMALL.folder}</g>

@@ -129,7 +129,7 @@ function FileList({ label, files }: { label: string; files: { path: string; note
 
 /** One account or folder, as the agents look in Settings → AI: a mark, a name with its state in a pill, a quiet line, its actions. */
 function Item({ icon, name, state, tone, detail, actions, children }: {
-  icon: React.ReactNode; name: string; state?: string | null; tone?: "ready" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
+  icon: React.ReactNode; name: string; state?: string | null; tone?: "ready" | "busy" | "attention" | "error"; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <div className="assistant-agent-item">

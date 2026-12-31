@@ -12,7 +12,7 @@ const LOOKS: Record<Look, string> = {
   offline: "bg-muted-foreground",
   error: "bg-destructive",
 };
-const lookOf = (state: SyncState): Look => (state === "signed_out" || state === "needs_review" ? "waiting" : state);
+const lookOf = (state: SyncState): Look => (state === "needs_review" ? "waiting" : state === "signed_out" ? "offline" : state);
 
 /**
  * How the sync stands, in a colour. All its looks lie on top of each other and only fade, so one goes over into

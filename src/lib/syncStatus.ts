@@ -13,7 +13,7 @@ const LABELS: Record<SyncState, string> = {
 export const syncStateLabel = (state: SyncState) => LABELS[state];
 /** The color of its pill (assistant.css). Without one it is gray. */
 export const syncStateTone = (state: SyncState) =>
-  state === "synced" ? "ready" : state === "error" ? "error" : state === "signed_out" || state === "needs_review" ? "attention" : undefined;
+  state === "synced" ? "ready" : state === "syncing" ? "busy" : state === "error" ? "error" : state === "needs_review" ? "attention" : undefined;
 
 /** The service connected in place of the folder's own, if so: it moves there (`useSyncMove`). */
 export const syncsElsewhere = (folder: SyncFolder, providers: SyncProvider[]): SyncProvider | undefined =>
@@ -32,9 +32,9 @@ export function onItsWay(folder: SyncFolder, providers: SyncProvider[], move: { 
 /** What syncing by hand is called, where there is a reason to: it syncs by itself. Offline nothing went wrong, changes only wait. */
 export const syncByHand = (state: SyncState) => (state === "error" ? "Try again" : state === "offline" ? "Sync now" : null);
 
-/** What there is to say about the state besides its name. */
+/** What there is to say about the state, where its name doesn't say it all. */
 export const syncNote = ({ state, message }: SyncFolder): string | null =>
-  state === "syncing" || state === "synced" ? null : state === "paused" ? "Changes wait until you resume." : message;
+  state === "error" || state === "signed_out" || state === "needs_review" ? message : null;
 
 export const countFiles = (count: number) => (count === 1 ? "1 file" : `${count} files`);
 
@@ -94,6 +94,10 @@ export function mergeLines({ only_here, only_there, newer_here, newer_there }: S
     differ && `${countFiles(differ)} different on each side: the later change is kept (${kept}). The other version can be recovered for 30 days.`,
   ].filter((line) => typeof line === "string");
 }
+
+/** Why a sync stopped to ask, in a few words. */
+export const reviewReason = ({ deletions }: SyncFolder, provider: string): string =>
+  deletions ? `${countFiles(deletions.here + deletions.there)} would be deleted` : `${provider} already has this folder`;
 
 /** What a sync that stopped to ask would delete. */
 export function reviewText({ deletions }: SyncFolder, provider: string): string {

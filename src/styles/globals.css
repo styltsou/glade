@@ -33,6 +33,7 @@
   --color-control-hover: var(--control-hover);
   --color-control-active: var(--control-active);
   --color-control-danger: var(--control-danger);
+  --color-notice: var(--notice);
   --color-field: var(--field);
   --color-tile: var(--tile);
   --color-column: var(--column);

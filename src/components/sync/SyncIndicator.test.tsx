@@ -59,7 +59,7 @@ it("names the service and the state, without a native tooltip", async () => {
   await set({ state: "offline", last_synced: "2026-12-29T10:00:00Z" });
   expect([label(), state(), dot()]).toEqual(["Google Drive: offline, last synced 2 hours ago", "offline", "muted"]);
   await set({ state: "signed_out" });
-  expect([label(), dot()]).toEqual(["Google Drive: signed out", "amber"]);
+  expect([label(), dot()]).toEqual(["Google Drive: signed out", "muted"]);
   await set({ state: "needs_review", deletions: { here: 20, there: 0, files_here: [], files_there: [] } });
   expect([label(), dot()]).toEqual(["Google Drive: needs review", "amber"]);
   await set({ state: "error" });
@@ -112,7 +112,19 @@ it("goes at once when the folder stops syncing, also from under its open menu", 
   expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
 });
 
+it("says in a few words why it stopped to ask, and about signing in only what isn't plain", async () => {
+  const texts = () => [...menu()!.querySelectorAll("p")].map((p) => p.textContent);
+  await set({ state: "needs_review", deletions: { here: 14, there: 1, files_here: [], files_there: [] }, last_synced: "2026-12-29T11:58:00Z" });
+  await open();
+  expect(texts()).toEqual(["15 files would be deleted", "Last synced 2 minutes ago"]);
+  await set({ state: "signed_out", message: "Connect Google Drive as me@example.com to go on syncing." });
+  expect(texts()).toEqual([]);
+  await set({ state: "signed_out", stuck: true, message: "This folder syncs with another account." });
+  expect(texts()).toEqual(["This folder syncs with another account."]);
+});
+
 it("opens to the details, and syncs by hand only after a failure", async () => {
+  const texts = () => [...menu()!.querySelectorAll("p")].map((p) => p.textContent);
   await set({ last_synced: "2026-12-29T11:58:00Z", skipped: [{ path: "a:b", reason: "x" }] });
   await open();
   expect(menu()!.querySelector('[aria-live="polite"]')?.textContent).toBe("Synced");
@@ -120,12 +132,13 @@ it("opens to the details, and syncs by hand only after a failure", async () => {
   expect(menu()!.textContent).toContain("1 file left out.");
   expect(item("Try again")).toBeUndefined();
   await set({ state: "offline", last_synced: "2026-12-29T11:58:00Z", message: "Couldn't reach the service (timeout)" });
-  expect([...menu()!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Last synced 2 minutes ago", "Couldn't reach the service (timeout)"]);
+  expect(texts()).toEqual(["Last synced 2 minutes ago"]);
   // Nothing went wrong: changes only wait.
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Sync now")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_now");
-  await set({ state: "error", message: "Your cloud storage is full" });
+  await set({ state: "error", last_synced: "2026-12-29T11:58:00Z", message: "Your cloud storage is full" });
+  expect(texts()).toEqual(["Your cloud storage is full", "Last synced 2 minutes ago"]);
   expect(item("Sync now")).toBeUndefined();
   expect(item("Try again")).toBeDefined();
   await set({ state: "syncing", progress: { done: 1, total: 2, bytes: 99_400_000, total_bytes: 154_500_000 } });
@@ -143,7 +156,7 @@ it("pauses and resumes, and shows it at once", async () => {
   await set({ state: "paused", last_synced: "2026-12-29T11:58:00Z" });
   expect(trigger()!.getAttribute("aria-label")).toBe("Google Drive: paused");
   expect(menu()!.querySelector('[role="status"]')!.textContent).toBe("Paused");
-  expect(menu()!.textContent).toContain("Last synced 2 minutes agoChanges wait until you resume.");
+  expect([...menu()!.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Last synced 2 minutes ago"]);
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Resume syncing")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_pause", { paused: false });
@@ -152,7 +165,7 @@ it("pauses and resumes, and shows it at once", async () => {
 it("offers what each state needs, in Settings", async () => {
   await set({ state: "needs_review", deletions: { here: 0, there: 12, files_here: [], files_there: [] } });
   await open();
-  expect(menu()!.textContent).toContain("This sync would delete 12 files in Google Drive.");
+  expect(menu()!.textContent).toContain("12 files would be deleted");
   expect(item("Try again")).toBeUndefined();
   await act(async () => item("Review")!.click());
   expect(useStore.getState().settingsOpen).toBe(true);
@@ -161,7 +174,7 @@ it("offers what each state needs, in Settings", async () => {
   await act(async () => vi.advanceTimersByTime(500));
   await set({ state: "signed_out", message: "The sign-in has expired." });
   await open();
-  expect(menu()!.textContent).toContain("The sign-in has expired.");
+  expect(menu()!.textContent).toContain("Signed out");
   await act(async () => item("Connect again")!.click());
   expect(invoke).toHaveBeenCalledWith("sync_connect", { provider: "google_drive" });
 });
@@ -212,7 +225,7 @@ describe("after switching to another service", () => {
     await act(async () => vi.advanceTimersByTime(1000));
     expect([label(), enabled()]).toEqual(["Dropbox: needs review", []]);
     await open();
-    expect(menu()!.textContent).toContain("Dropbox already has a folder of this name, with other files.");
+    expect(menu()!.textContent).toContain("Dropbox already has this folder");
     await act(async () => vi.advanceTimersByTime(300_000));
     expect(invoke.mock.calls.filter(([command]) => command === "sync_preview")).toHaveLength(1);
     await act(async () => item("Review")!.click());

@@ -300,7 +300,6 @@ describe("the open folder", () => {
     await click("Pause syncing");
     expect(calls("sync_pause")).toEqual([{ paused: true }]);
     await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "paused" }));
-    expect(panel().textContent).toContain("Changes wait until you resume.");
     await click("Resume syncing");
     expect(calls("sync_pause")).toHaveLength(2);
   });

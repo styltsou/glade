@@ -67,7 +67,7 @@ connected account, but it has to be signed in to again.
 - **What syncs:** every file, not just notes. Left out: hidden files and folders, `.git`,
   `node_modules`, `target`, symlinks, and empty folders.
 - **Status:** the service's icon with a dot (green: synced, pulsing amber: syncing, amber: waiting for the user,
-  grey: offline, a grey ring: paused, red: failed) beside the folder's name at the foot of the sidebar.
+  grey: offline or signed out, a grey ring: paused, red: failed) beside the folder's name at the foot of the sidebar.
 - **Pause:** from the sidebar's sync menu, Settings or the actions. It ends the pass at once, also in the middle
   of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
   large upload goes on where it was. There is no separate "stop": a folder that isn't wanted any more stays paused.
