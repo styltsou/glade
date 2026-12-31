@@ -5,6 +5,8 @@ import "./index.css";
 // Initialize store mode on top level
 import "./store";
 import { ThemeProvider } from "./components/ThemeProvider";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { CrashScreen } from "./components/CrashScreen";
 import { initMermaid } from "./lib/mermaid";
 import { checkForUpdates } from "./lib/updater";
 
@@ -13,9 +15,11 @@ initMermaid();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <ThemeProvider>
-      <App />
-    </ThemeProvider>
+    <ErrorBoundary fallback={(error) => <CrashScreen error={error} />}>
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );
 

@@ -2,6 +2,8 @@ import { Component, ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
+  /** Shown instead of the note in place that something went wrong. */
+  fallback?: (error: Error | null) => ReactNode;
 }
 
 interface State {
@@ -21,6 +23,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      if (this.props.fallback) return this.props.fallback(this.state.error);
       return (
         <div className="p-4 rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800">
           <p className="text-sm font-medium text-red-800 dark:text-red-200">
