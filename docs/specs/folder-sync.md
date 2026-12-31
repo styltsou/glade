@@ -72,7 +72,8 @@ connected account, but it has to be signed in to again.
   of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
   large upload goes on where it was.
 - **Turn off:** the "Sync this folder" switch in Settings. It forgets the link, the baseline and unfinished uploads. The
-  files stay on both sides. Turned on again it is a first setup, by default with the same folder there.
+  files stay on both sides. Turned on it is a first setup, with the folder of its name there or a new one (within the
+  same session with the one it had, also under another name).
 - **Set up again:** only where trying again is no help (`stuck`: the folder is gone from the service, belongs to another
   account of it, or Glade's record is damaged). It turns the sync off and on again in one go.
 

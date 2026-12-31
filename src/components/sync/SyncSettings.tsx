@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { KindIcon } from "@/components/KindIcon";
@@ -26,15 +25,8 @@ import type { SyncFolder, SyncPreview, SyncProvider, SyncProviderId, SyncRemoteF
 
 /** What a service leaves out, where it is less than all of what is in the folder there. */
 const LIMITS: Partial<Record<SyncProviderId, string>> = {
-  google_drive: "Files added to Google Drive by hand aren't picked up.",
+  google_drive: "Files added there by hand aren't picked up.",
 };
-
-/** Glade's own place at each service. */
-const PLACES: Record<SyncProviderId, string> = { google_drive: "Google Drive / Glade", dropbox: "Dropbox / Apps / Glade" };
-
-/** Where a folder is at the service. At Dropbox the place has the name of the app, which with own keys only the user knows. */
-const placeOf = ({ id, own_key }: SyncProvider, folder: string) =>
-  `${id === "dropbox" && own_key ? "Dropbox / Apps / your app" : PLACES[id]} / ${folder}`;
 
 /** The keys each service gives to an app, as it calls them. */
 const KEYS: Record<SyncProviderId, { id: string; secret?: string }> = {
@@ -325,12 +317,11 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
   );
 }
 
-const NEW = "new";
-
 /**
  * Whether the open folder syncs, and how that stands. `provider` is the service connected now, `own` the one it
  * syncs with: the same, unless that is signed out. Off means forgotten: the files stay on both sides, and turned on
- * again it is set up afresh. To stop for a while there is the pause, in the sidebar.
+ * again it is set up afresh, with the folder of its name there or a new one. To stop for a while there is the pause,
+ * in the sidebar.
  */
 function CurrentFolder({ root, folder, provider, own, folders }: {
   root: string; folder: SyncFolder | null; provider?: SyncProvider; own?: SyncProvider; folders?: SyncRemoteFolder[];
@@ -338,18 +329,15 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
   const name = baseName(root);
   const now = useMinuteClock();
   const { busy, error, attempt } = useAttempt();
-  const [picked, setPicked] = useState<string | null>(null);
-  // One of the same name is most likely this folder, from another computer.
-  const choice = picked ?? folders?.find((f) => f.name === name)?.id ?? NEW;
-  const existing = folders?.find((f) => f.id === choice);
+  // Where it synced until it was turned off, also under another name.
+  const [before, setBefore] = useState<string | null>(null);
+  const there = folders?.find((f) => f.id === before) ?? folders?.find((f) => f.name === name);
   // Asked once both sides turn out to have files that aren't all the same.
-  const [merge, setMerge] = useState<SyncPreview | null>(null);
+  const [merge, setMerge] = useState<{ remoteId: string; preview: SyncPreview } | null>(null);
   // Found while it moved here from another service.
   const found = useStore((s) => (s.syncMove?.root === root ? s.syncMove.merge : undefined));
   useEffect(() => {
-    if (!found) return;
-    setPicked(found.remoteId);
-    setMerge(found.preview);
+    if (found) setMerge(found);
   }, [found]);
 
   const { disableSync, enableSync, previewSync, listSyncFolders, reviewSync } = useStore.getState();
@@ -360,25 +348,21 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
   const turnOn = async (remoteId: string | null) => {
     if (remoteId) {
       const preview = await previewSync(provider!.id, remoteId);
-      if (mergesFolders(preview)) {
-        setPicked(remoteId);
-        return setMerge(preview);
-      }
+      if (mergesFolders(preview)) return setMerge({ remoteId, preview });
     }
     await enable(remoteId);
   };
   const turnOff = async () => {
     if (folder || found) await disableSync();
     setMerge(null);
-    // Turned on again it goes on with the same one, also where that has another name.
-    if (folder && provider?.id === folder.provider) setPicked(folder.remote_id);
+    if (folder) setBefore(folder.remote_id);
   };
   const setUpAgain = async () => {
     await disableSync();
     await turnOn((await listSyncFolders(provider!.id)).find((f) => f.name === name)?.id ?? null);
   };
 
-  const asks = !folder && !!merge && !!existing;
+  const asks = folder ? null : merge;
   const state = folder?.state;
   const last = folder && lastSynced(folder, now);
   const progress = folder && syncProgress(folder);
@@ -394,10 +378,10 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
     : null;
 
   return (
-    <Section heading="Current folder" description={["Syncs every file except hidden ones. The latest change to a file wins.", LIMITS[folder?.provider ?? provider!.id]].filter(Boolean).join(" ")}>
+    <section aria-label="Current folder">
       <Row
         label={
-          <span className="flex items-center gap-[7px]">
+          <span className="flex items-center gap-[7px] font-semibold">
             Sync this folder
             <AnimatePresence initial={false}>{state && <Fade><SyncPill state={state} /></Fade>}</AnimatePresence>
           </span>
@@ -407,8 +391,8 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
             <AnimatePresence initial={false}>
               {note && <Reveal key={state}><p className={cn("pb-0.5 break-words", state === "error" && "text-control-danger")}>{note}</p></Reveal>}
             </AnimatePresence>
-            <Swap id={!folder ? "off" : progress ? "progress" : "last"} className="block tabular-nums" inner="block truncate">
-              {!folder ? `Goes to ${placeOf(provider!, existing?.name ?? name)}` : progress ?? (last ? `Last synced ${last}` : "Not synced yet")}
+            <Swap id={!folder ? "off" : progress ? "progress" : "last"} className="block tabular-nums" inner="block">
+              {!folder ? [`Keeps its files the same in ${provider!.name}, except hidden ones.`, LIMITS[provider!.id]].filter(Boolean).join(" ") : progress ?? (last ? `Last synced ${last}` : "Not synced yet")}
             </Swap>
           </>
         }
@@ -423,12 +407,12 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
           </Actions>
           <Switch
             aria-label="Sync this folder"
-            checked={!!folder || asks || busy}
+            checked={!!folder || !!asks || busy}
             // Not before the folders are known: it could make a second one for a folder already there.
             disabled={!folder && !folders && !busy}
             // While it works it stays as it looks: dimmed for that moment it would flicker.
             aria-busy={busy || undefined}
-            onCheckedChange={(on) => { if (!busy) void attempt(() => (on ? turnOn(existing?.id ?? null) : turnOff())); }}
+            onCheckedChange={(on) => { if (!busy) void attempt(() => (on ? turnOn(there?.id ?? null) : turnOff())); }}
           />
         </div>
       </Row>
@@ -463,18 +447,18 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
         )}
         {asks && (
           <Panel key="merge" role="group" aria-label="Merge the folders" className="mx-0">
-            <p className="text-[12px] leading-[1.5]">This folder and “{existing.name}” in {provider!.name} both have files. Merging them deletes nothing:</p>
+            <p className="text-[12px] leading-[1.5]">This folder and the one in {provider!.name} both have files. Merging them deletes nothing:</p>
             <ul className="mt-1 list-disc pl-4 text-[12px] leading-[1.5] text-muted-foreground tabular-nums">
-              {mergeLines(merge, provider!.name).map((line) => <li key={line}>{line}</li>)}
+              {mergeLines(asks.preview, provider!.name).map((line) => <li key={line}>{line}</li>)}
             </ul>
-            {merge.differing.length > 0 && (
+            {asks.preview.differing.length > 0 && (
               <div className="mt-1.5">
-                <FileList label={listLabel("Show the files that differ", merge.differing.length, merge.newer_here + merge.newer_there)} files={merge.differing.map((path) => ({ path }))} />
+                <FileList label={listLabel("Show the files that differ", asks.preview.differing.length, asks.preview.newer_here + asks.preview.newer_there)} files={asks.preview.differing.map((path) => ({ path }))} />
               </div>
             )}
             <div className={PANEL_ACTIONS}>
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Don't sync</Button>
-              <ActionButton variant="default" busy={busy} onClick={() => void attempt(() => enable(existing.id))}>Merge and sync</ActionButton>
+              <ActionButton variant="default" busy={busy} onClick={() => void attempt(() => enable(asks.remoteId))}>Merge and sync</ActionButton>
             </div>
           </Panel>
         )}
@@ -483,27 +467,8 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
             <FileList label={`${countFiles(folder.skipped.length)} left out`} files={folder.skipped.map(({ path, reason }) => ({ path, note: reason }))} />
           </Reveal>
         )}
-        {!folder && !asks && !!folders?.length && (
-          <Reveal key="where">
-            <Row
-              label={`Folder in ${provider!.name}`}
-              hint={existing ? "If both have files, Glade shows what merging does before it starts." : "It is filled with the files from this computer."}
-            >
-              <Select value={choice} onValueChange={(id) => { setPicked(id); setMerge(null); }} disabled={busy}>
-                <SelectTrigger size="sm" aria-label={`Folder in ${provider!.name}`} className="w-48 text-[13px]">
-                  <SelectValue><span className="truncate">{existing?.name ?? `New folder “${name}”`}</span></SelectValue>
-                </SelectTrigger>
-                <SelectContent position="popper" align="end" collisionPadding={8} className="max-h-72 max-w-72">
-                  <SelectItem value={NEW} className="text-[13px] *:[span]:last:min-w-0"><span className="truncate">New folder “{name}”</span></SelectItem>
-                  <SelectSeparator />
-                  {folders.map((f) => <SelectItem key={f.id} value={f.id} className="text-[13px] *:[span]:last:min-w-0"><span className="truncate">{f.name}</span></SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Row>
-          </Reveal>
-        )}
       </AnimatePresence>
-    </Section>
+    </section>
   );
 }
 
@@ -532,17 +497,18 @@ function useKeptFolders(provider: SyncProvider | undefined, own?: string): Kept 
 
 /** The other folders the connected service keeps, to bring here. */
 function KeptFolders({ provider: { id, name }, root, own, kept: { folders, error, busy, reload } }: { provider: SyncProvider; root: string | null; own?: string; kept: Kept }) {
-  const others = folders?.filter((folder) => folder.id !== own);
+  // Nor the one that the open folder would sync with once turned on.
+  const others = folders?.filter((folder) => (own ? folder.id !== own : !root || folder.name !== baseName(root)));
   return (
     <AnimatePresence initial={false}>
       {(!!others?.length || error || (others && !root)) && (
-        <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${name}`} description="Downloads it to this computer and keeps it synced.">
+        <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${name}`}>
           {error ? (
             <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
               <ActionButton busy={busy} onClick={reload}>Try again</ActionButton>
             </Row>
           ) : others!.length ? (
-            <div className="assistant-agent-list">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
+            <div className="assistant-agent-list mt-2">{others!.map((folder) => <RemoteRow key={folder.id} provider={id} folder={folder} />)}</div>
           ) : (
             <Row label="No folders there yet" hint="Open a folder in Glade to sync it." />
           )}

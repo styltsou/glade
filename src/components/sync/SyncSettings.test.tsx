@@ -192,17 +192,18 @@ describe("the open folder", () => {
   it("makes a new folder there when none has its name", async () => {
     setUp({ account });
     await show();
-    expect(panel().textContent).toContain("Google Drive / Glade / Notes");
-    expect(panel().querySelector('[role="combobox"]')).toBeNull();
+    expect(panel().textContent).toContain("Keeps its files the same in Google Drive, except hidden ones.");
     await click("Sync this folder");
     expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: null }]);
   });
 
-  it("offers the one of the same name first, and just syncs when there is nothing to mix", async () => {
+  it("takes the one of the same name, and just syncs when there is nothing to mix", async () => {
     setUp({ account });
     remotes = [{ id: "r0", name: "Recipes" }, { id: "r1", name: "Notes" }];
     await show();
-    expect(panel().querySelector('[role="combobox"]')?.textContent).toBe("Notes");
+    // It isn't one to download as well.
+    expect(button("Download Notes")).toBeUndefined();
+    expect(button("Download Recipes")).toBeDefined();
     preview.only_there = 4;
     await click("Sync this folder");
     expect(calls("sync_preview")).toEqual([{ provider: "google_drive", remoteId: "r1" }]);
@@ -400,16 +401,6 @@ describe("one service at a time", () => {
     await click("Merge and sync");
     expect(calls("sync_enable")).toEqual([{ provider: "dropbox", remoteId: "id:1" }]);
     expect(useStore.getState().syncMove).toBeNull();
-  });
-
-  it("only knows the name of its own app's folder at Dropbox", async () => {
-    setUp({});
-    overview.providers.push({ ...dropbox, account: other });
-    await show();
-    expect(panel().textContent).toContain("Dropbox / Apps / Glade / Notes");
-    overview = { ...overview, providers: [overview.providers[0], { ...overview.providers[1], own_key: "abc" }] };
-    await act(async () => useStore.getState().loadSync());
-    expect(panel().textContent).toContain("Dropbox / Apps / your app / Notes");
   });
 });
 
