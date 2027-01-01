@@ -36,6 +36,7 @@ async function previewInstall(agent: string) {
   void emit("assistant-install", { agent, running: false, progress: null, error });
   if (error) throw error;
 }
+let config = { agent: "codex", executable: "" };
 mockIPC((command, args) => {
   const a = args as Record<string, never>;
   if (command === "assistant_chats_list") return [...savedChats.values()].filter((c) => c.scope === a.scope).sort((x, y) => y.updated - x.updated).map(({ id, scope, title, updated }) => ({ id, scope, title, updated }));
@@ -69,9 +70,11 @@ mockIPC((command, args) => {
   if (command === "assistant_install_agent") return previewInstall(a.agent);
   if (command === "assistant_cancel_install") { cancelled.add(a.agent); return null; }
   if (command === "assistant_running_installs") return Object.fromEntries(installs);
-  if (command === "assistant_get_config") return { agent: "codex", executable: "", model: "" };
+  if (command === "assistant_get_config") return config;
+  if (command === "assistant_save_config") { config = a.config; return null; }
+  // A runtime named "wrong" shows a failed check.
+  if (command === "assistant_check") return new Promise((resolve, reject) => setTimeout(() => (config.executable === "wrong" ? reject("Could not start Codex. Check its installation.") : resolve(null)), 1200));
   if (command === "assistant_pick_files") return [{ name: "research.txt", content: "A development preview attachment." }];
-  if (command === "assistant_check" || command === "assistant_save_config") return null;
   return null;
 }, { shouldMockEvents: true });
 
@@ -80,6 +83,8 @@ const { SettingsDialog } = await import("./components/SettingsDialog");
 const { TooltipProvider } = await import("./components/ui/tooltip");
 const { useStore } = await import("./store");
 const { useAssistant } = await import("./store/assistant");
+const { KindIconPaints } = await import("./components/KindIcon");
+const { ConfirmDialog } = await import("./components/ConfirmDialog");
 const { SidebarToggleIcon } = await import("./components/SidebarToggleIcon");
 
 const scope = "folder:/component-preview";
@@ -153,6 +158,11 @@ const { Onboarding } = await import("./components/Onboarding");
 const onboarding = new URLSearchParams(location.search).has("onboarding");
 // `?settings` shows only the Settings window, for installing agents.
 if (new URLSearchParams(location.search).has("settings")) {
-  useStore.setState({ settingsOpen: true });
-  createRoot(document.getElementById("root")!).render(<TooltipProvider><button type="button" className="m-4 text-sm" onClick={() => useStore.getState().setSettingsOpen(true)}>Open settings</button><SettingsDialog /></TooltipProvider>);
+  // Settings → Sync as well, to see the two beside each other.
+  const service = { configured: true, connecting: false, own_key: null, account: null };
+  useStore.setState({ settingsOpen: true, sync: { folder: null, providers: [
+    { ...service, id: "google_drive", name: "Google Drive" },
+    { ...service, id: "dropbox", name: "Dropbox", account: { id: "1", name: "Ada", email: "ada@example.com" } },
+  ] } });
+  createRoot(document.getElementById("root")!).render(<TooltipProvider><KindIconPaints /><ConfirmDialog /><button type="button" className="m-4 text-sm" onClick={() => useStore.getState().setSettingsOpen(true)}>Open settings</button><SettingsDialog /></TooltipProvider>);
 } else createRoot(document.getElementById("root")!).render(onboarding ? <TooltipProvider><div className="flex h-screen flex-col bg-background text-foreground"><Onboarding /></div></TooltipProvider> : <Preview />);

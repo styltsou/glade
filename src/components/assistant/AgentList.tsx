@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { LoaderCircle, RotateCw } from "lucide-react";
+import { AppWindow, KeyRound, LoaderCircle, SquareTerminal } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { AGENTS_CHANGED, describeAgent, describeProgress, getAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
+import { ActionButton, Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, Row, RowActions, useAttempt } from "@/components/SettingsParts";
+import { AgentIcon } from "@/components/assistant/AgentIcon";
+import { Fade, Swap } from "@/components/sync/Morph";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
 import { clearInstallError, installAgent, useAgentInstalls } from "@/lib/agentInstalls";
-import { cn } from "@/lib/utils";
 
 type SignIn =
   | { step: "loading" }
@@ -15,29 +18,33 @@ type SignIn =
   | { step: "terminal" }
   | { step: "note"; text: string };
 
+const METHOD_ICONS = { browser: AppWindow, terminal: SquareTerminal, "api-key": KeyRound };
+const ANTIGRAVITY_GUIDE = "https://antigravity.google/docs/cli/getting-started/";
+
 // The registry is fetched once per app session, in the background.
 let registryRefreshed = false;
 
+interface AgentListProps {
+  /** The agent in use, or null for none. Undefined until that is known. */
+  selected: AgentId | null | undefined;
+  onSelect?: (id: AgentId) => void | Promise<unknown>;
+  /** What opens under an agent from its Options button. `done` closes it. */
+  options?: (agent: AgentInfo, done: () => void) => ReactNode;
+}
+
 /** Every agent Glade knows, with what each needs next: install, sign in, or nothing. */
-export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId | null; onSelect?: (id: AgentId) => void; onRefresh?: (agents: AgentInfo[]) => void }) {
+export function AgentList({ selected, onSelect, options }: AgentListProps) {
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const installs = useAgentInstalls();
-  const [signIns, setSignIns] = useState<Partial<Record<AgentId, SignIn>>>({});
-  const [errors, setErrors] = useState<Partial<Record<AgentId, string>>>({});
+  const [failure, setFailure] = useState("");
   const alive = useRef(true);
-  const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh;
 
   const scan = useCallback(async (refresh: boolean) => {
-    setScanning(true);
     try {
       const found = await getAgents(refresh);
       if (!alive.current) return;
       setAgents(found);
-      onRefreshRef.current?.(found);
-    } catch (cause) { console.error(cause); }
-    finally { if (alive.current) setScanning(false); }
+      setFailure("");
+    } catch (cause) { if (alive.current) setFailure(String(cause)); }
   }, []);
 
   useEffect(() => {
@@ -57,146 +64,159 @@ export function AgentList({ selected, onSelect, onRefresh }: { selected: AgentId
     return () => window.removeEventListener(AGENTS_CHANGED, onChange);
   }, [scan]);
 
+  if (failure && !agents) return <Row label="Couldn't look for your agents" hint={<span role="alert" className="text-destructive">{failure}</span>} />;
+  const known = selected === undefined ? null : agents;
+  return (
+    <div className="assistant-agent-list" aria-busy={!known}>
+      {known
+        ? known.map((agent) => <AgentRow key={agent.id} agent={agent} selected={agent.id === selected} onSelect={onSelect} options={options} rescan={scan} />)
+        // The same rows from the start, so nothing below them moves.
+        : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <Item key={id} icon={<AgentTile agent={id} />} name={AGENT_NAMES[id]} detail="Looking for it…" />)}
+    </div>
+  );
+}
+
+/** Looks for agents that were installed or signed in outside Glade. */
+export function LookAgain() {
+  const { busy, attempt } = useAttempt();
+  return <AgainButton variant="ghost" label="Look for agents again" busy={busy} onClick={() => void attempt(rescanAgents)} />;
+}
+
+const AgentTile = ({ agent }: { agent: AgentId }) =>
+  <span className="assistant-agent-icon"><AgentIcon agent={agent} className="size-[18px]" /></span>;
+
+function AgentRow({ agent, selected, onSelect, options, rescan }: Omit<AgentListProps, "selected"> & { agent: AgentInfo; selected: boolean; rescan: (refresh: boolean) => Promise<void> }) {
+  const { id } = agent;
+  const installs = useAgentInstalls();
+  const [step, setStep] = useState<SignIn>();
+  const [signInError, setSignInError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const { busy, error, attempt } = useAttempt();
+  const edit = useRef<HTMLButtonElement | null>(null);
+  // The one that fades out goes last, and is not to take this along.
+  const setEdit = (button: HTMLButtonElement | null) => { if (button) edit.current = button; };
+  const done = useCallback(() => {
+    setEditing(false);
+    // Back to the button that opened it, once it is there again.
+    requestAnimationFrame(() => edit.current?.focus({ preventScroll: true }));
+  }, []);
+
   // Coming back from a browser or terminal sign-in shows its result.
+  const away = step?.step === "terminal" || step?.step === "browser";
   useEffect(() => {
-    const pending = Object.values(signIns).some((s) => s?.step === "terminal" || s?.step === "browser");
-    if (!pending) return;
-    const onFocus = () => void scan(true);
+    if (!away) return;
+    const onFocus = () => void rescan(true);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [signIns, scan]);
+  }, [away, rescan]);
 
-  const setFor = <T,>(set: React.Dispatch<React.SetStateAction<Partial<Record<AgentId, T>>>>, id: AgentId, value: NoInfer<T> | undefined) =>
-    set((current) => { const next = { ...current }; if (value === undefined) delete next[id]; else next[id] = value; return next; });
-
-  function install(id: AgentId) {
-    setFor(setErrors, id, undefined);
-    void installAgent(id);
-  }
-
-  async function signIn(id: AgentId, method?: AuthChoice) {
-    setFor(setErrors, id, undefined);
+  async function signIn(method?: AuthChoice): Promise<void> {
+    setSignInError("");
     clearInstallError(id);
     try {
       if (!method) {
-        setFor(setSignIns, id, { step: "loading" });
+        setStep({ step: "loading" });
         const methods = await invoke<AuthChoice[]>("assistant_auth_methods", { agent: id });
-        const usable = methods.filter((m) => m.kind !== "api-key");
-        if (usable.length === 1 && methods.length === 1) return void signIn(id, usable[0]);
-        if (!methods.length) { setFor(setSignIns, id, { step: "note", text: "This agent offers no sign-in. Check its own setup." }); return; }
-        setFor(setSignIns, id, { step: "choose", methods });
-        return;
+        if (methods.length === 1 && methods[0].kind !== "api-key") return await signIn(methods[0]);
+        return setStep(methods.length ? { step: "choose", methods } : { step: "note", text: "This agent offers no sign-in. Check its own setup." });
       }
       if (method.kind === "api-key") {
-        setFor(setSignIns, id, { step: "note", text: `${method.description ?? method.name}. Set the key in the environment Glade starts from, then look for agents again.` });
-        return;
+        return setStep({ step: "note", text: `${method.description ?? method.name}. Set the key in the environment Glade starts from, then look for agents again.` });
       }
-      setFor(setSignIns, id, { step: method.kind === "browser" ? "browser" : "terminal" });
+      setStep({ step: method.kind });
       await invoke("assistant_sign_in", { agent: id, method: method.id });
-      if (method.kind === "browser") {
-        setFor(setSignIns, id, undefined);
-        window.dispatchEvent(new Event(AGENTS_CHANGED));
-        await scan(true);
-      }
+      if (method.kind === "browser") await signedIn();
     } catch (cause) {
-      setFor(setSignIns, id, undefined);
-      setFor(setErrors, id, String(cause));
+      setStep(undefined);
+      setSignInError(String(cause));
     }
   }
+  const signedIn = () => { setStep(undefined); return rescanAgents(); };
+  const install = () => { setSignInError(""); void installAgent(id); };
 
-  async function finishedInTerminal(id: AgentId) {
-    setFor(setSignIns, id, undefined);
-    window.dispatchEvent(new Event(AGENTS_CHANGED));
-    await scan(true);
-  }
+  const { state, tone, detail, ready, action } = describeAgent(agent, selected);
+  const progress = installs.running[id];
+  const installing = progress !== undefined;
+  const line = installing ? describeProgress(progress)
+    : step?.step === "browser" ? "Finish signing in in your browser"
+    : step?.step === "terminal" ? "Finish signing in in the terminal window, then come back"
+    : detail;
+  // It has no install of Glade's, and can't tell whether it is signed in.
+  const byHand = id !== "antigravity" ? null : !agent.runtime ? "install" : agent.auth === "unknown" ? "sign-in" : null;
+  const canUse = ready && !selected && !!onSelect;
+  // Not beside a button that says the same, such as Install.
+  const showState = !installing && !away && ((selected && ready) || (!canUse && !action && !byHand));
+  const hasOptions = !!options && (selected || (!!agent.installed && !agent.runtime && !action && !byHand));
+  const panel = step?.step === "choose" || step?.step === "note" ? step.step : editing && hasOptions && !installing ? "options" : null;
+  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, canUse, hasOptions].join();
 
   return (
-    <div>
-      <div className="assistant-agent-list" role="radiogroup" aria-label="Agent" aria-busy={!agents}>
-        {agents ? agents.map((agent) => {
-          const isSelected = agent.id === selected;
-          const { state, tone, detail, ready, action } = describeAgent(agent, isSelected);
-          const progress = installs.running[agent.id];
-          const installing = progress !== undefined;
-          const step = signIns[agent.id];
-          const error = errors[agent.id] ?? installs.errors[agent.id];
-          const selectable = ready && !!onSelect && !installing;
-          const line = installing ? describeProgress(progress)
-            : step?.step === "browser" ? "Finish signing in in your browser"
-            : step?.step === "terminal" ? "Finish signing in in the terminal window, then come back."
-            : detail;
-          // Not beside a button that says the same, such as Install.
-          const byHand = agent.id === "antigravity" && (!agent.runtime || agent.auth === "unknown");
-          const showState = !installing && !step && ((isSelected && ready) || (!action && !byHand));
-          const choose = () => { if (selectable && !isSelected) onSelect!(agent.id); };
-          return (
-            <div key={agent.id} className="assistant-agent-item">
-              <div
-                className="assistant-agent-row"
-                data-installed={agent.installed || action === "install"}
-                data-selectable={selectable || undefined}
-                role={onSelect ? "radio" : undefined}
-                aria-checked={onSelect ? isSelected : undefined}
-                aria-disabled={onSelect && !selectable ? true : undefined}
-                tabIndex={selectable ? 0 : undefined}
-                onClick={choose}
-                onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); choose(); } }}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="assistant-agent-name">{agent.name}{agent.runtime && agent.version && <span className="assistant-agent-version">{agent.version}</span>}{showState && <span className="assistant-agent-state" data-tone={tone}>{state}</span>}</div>
-                  {line && <div className="assistant-agent-detail">{line}</div>}
-                  {installing && progress?.stage === "downloading" && progress.total ? (
-                    <div className="assistant-agent-progress" aria-hidden><span style={{ width: `${Math.min(100, (progress.received / progress.total) * 100)}%` }} /></div>
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 items-center gap-2" onClick={(event) => event.stopPropagation()}>
-                  {installing ? (
-                    <>
-                      <LoaderCircle className="size-3.5 animate-spin text-muted-foreground" aria-hidden />
-                      <Button variant="ghost" size="sm" onClick={() => void invoke("assistant_cancel_install", { agent: agent.id })}>Cancel</Button>
-                    </>
-                  ) : step?.step === "terminal" ? (
-                    <Button variant="outline" size="sm" onClick={() => void finishedInTerminal(agent.id)}>Done</Button>
-                  ) : step?.step === "loading" || step?.step === "browser" ? (
-                    <LoaderCircle className="size-3.5 animate-spin text-muted-foreground" aria-label="Signing in" />
-                  ) : agent.id === "antigravity" && !agent.runtime ? (
-                    <Button variant="outline" size="sm" onClick={() => void openUrl("https://antigravity.google/docs/cli/getting-started/").catch((cause) => setFor(setErrors, agent.id, String(cause)))}>Install instructions</Button>
-                  ) : agent.id === "antigravity" && agent.auth === "unknown" ? (
-                    <Button variant="outline" size="sm" onClick={() => void signIn(agent.id, { id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>
-                  ) : action === "install" ? (
-                    <Button variant="outline" size="sm" onClick={() => install(agent.id)}>Install</Button>
-                  ) : action === "sign-in" ? (
-                    <Button variant="outline" size="sm" onClick={() => void signIn(agent.id)}>Sign in</Button>
-                  ) : agent.update ? (
-                    <Tip label={`Update to v${agent.update}`}><Button variant="ghost" size="sm" onClick={() => install(agent.id)}>Update</Button></Tip>
-                  ) : null}
-                </div>
-              </div>
-              {step?.step === "choose" && (
-                <div className="assistant-agent-methods">
-                  <span className="assistant-agent-detail">Sign in with</span>
-                  {step.methods.map((method) => (
-                    <Tip key={method.id} label={method.description}><Button variant="outline" size="sm" onClick={() => void signIn(agent.id, method)}>{method.name}</Button></Tip>
-                  ))}
-                  <Button variant="ghost" size="sm" onClick={() => setFor(setSignIns, agent.id, undefined)}>Cancel</Button>
-                </div>
-              )}
-              {step?.step === "note" && (
-                <div className="assistant-agent-methods">
-                  <span className="assistant-agent-detail whitespace-normal">{step.text}</span>
-                  <Button variant="ghost" size="sm" onClick={() => setFor(setSignIns, agent.id, undefined)}>OK</Button>
-                </div>
-              )}
-              {error && <p role="alert" className="assistant-agent-error">{error}</p>}
+    <Item
+      icon={<AgentTile agent={id} />}
+      name={agent.name}
+      pill={<>
+        {agent.runtime && agent.version && <span className="assistant-agent-version">{agent.version}</span>}
+        <AnimatePresence initial={false}>
+          {showState && <Fade key={state}><div role="status" className="assistant-agent-state" data-tone={tone}>{state}</div></Fade>}
+        </AnimatePresence>
+      </>}
+      // Counting up a download is not a change worth a fade.
+      detail={line && <Swap id={installing ? "installing" : line} className="block tabular-nums" inner="block truncate">{line}</Swap>}
+      actions={<Actions><Fade key={doing}>{
+        installing ? (
+          <div className="flex items-center gap-2">
+            <LoaderCircle aria-hidden className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
+            <Button variant="ghost" size="sm" onClick={() => void invoke("assistant_cancel_install", { agent: id })}>Cancel</Button>
+          </div>
+        ) : step?.step === "terminal" ? (
+          <Button variant="outline" size="sm" onClick={() => void signedIn()}>Done</Button>
+        ) : step?.step === "loading" || step?.step === "browser" ? (
+          <LoaderCircle role="img" aria-label="Signing in" className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
+        ) : (
+          <RowActions away={!!panel}>
+            {agent.update && !action && <Tip label={`Update to ${agent.update}`}><Button variant="ghost" size="sm" onClick={install}>Update</Button></Tip>}
+            {hasOptions && <Button ref={setEdit} variant="ghost" size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
+            {byHand === "install" && <Button variant="outline" size="sm" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}>Install instructions</Button>}
+            {byHand === "sign-in" && <Button variant={canUse ? "ghost" : "outline"} size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
+            {action === "install" && <Button variant="outline" size="sm" onClick={install}>Install</Button>}
+            {action === "sign-in" && <Button variant="outline" size="sm" onClick={() => void signIn()}>Sign in</Button>}
+            {canUse && <ActionButton variant="secondary" busy={busy} aria-label={`Use ${agent.name}`} onClick={() => void attempt(async () => onSelect!(id))}>Use</ActionButton>}
+          </RowActions>
+        )
+      }</Fade></Actions>}
+    >
+      {/* Laid over the room under the text, so nothing moves when a download starts. */}
+      <div className="relative">
+        <AnimatePresence initial={false}>
+          {progress?.stage === "downloading" && progress.total && (
+            <Fade key="progress" className="absolute right-3.5 bottom-1 left-15">
+              <div className="assistant-agent-progress" aria-hidden><span style={{ width: `${Math.min(100, (progress.received / progress.total) * 100)}%` }} /></div>
+            </Fade>
+          )}
+        </AnimatePresence>
+      </div>
+      <ErrorLine>{installing ? "" : signInError || error || installs.errors[id] || ""}</ErrorLine>
+      <AnimatePresence initial={false}>
+        {panel === "options" && <Panel key="options">{options!(agent, done)}</Panel>}
+        {step?.step === "choose" && (
+          <Panel key="choose" role="group" aria-label={`Sign in to ${agent.name}`}>
+            <p className="text-[12px] leading-[1.5]">How do you want to sign in?</p>
+            <div className="-mx-2 mt-1.5">
+              {step.methods.map((method) => {
+                const Icon = METHOD_ICONS[method.kind];
+                return <Choice key={method.id} icon={<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />} hint={method.description} onClick={() => void signIn(method)}>{method.name}</Choice>;
+              })}
             </div>
-          );
-        }) : <div className="assistant-agent-row"><span className="assistant-agent-detail">Looking for agents…</span></div>}
-      </div>
-      <div className="mt-1.5 flex justify-end">
-        <button type="button" className={cn("inline-flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground", scanning && "pointer-events-none")} onClick={() => void scan(true)}>
-          <RotateCw className={cn("size-3", scanning && "animate-spin")} />Look again
-        </button>
-      </div>
-    </div>
+            <div className={`${PANEL_ACTIONS} mt-2`}><Button variant="ghost" size="sm" onClick={() => setStep(undefined)}>Cancel</Button></div>
+          </Panel>
+        )}
+        {step?.step === "note" && (
+          <Panel key="note">
+            <p className="text-[12px] leading-[1.5]">{step.text}</p>
+            <div className={PANEL_ACTIONS}><Button variant="ghost" size="sm" onClick={() => setStep(undefined)}>OK</Button></div>
+          </Panel>
+        )}
+      </AnimatePresence>
+    </Item>
   );
 }

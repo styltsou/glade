@@ -118,7 +118,6 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-agent-name { display: flex; align-items: center; gap: 7px; font-size: 14px; line-height: 20px; font-weight: 500; }
 .assistant-agent-version { font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; color: hsl(var(--muted-foreground) / 0.8); }
 .assistant-agent-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 8px; background: hsl(var(--foreground) / 0.05); }
-.assistant-agent-row[data-installed="false"] .assistant-agent-name { color: hsl(var(--muted-foreground)); }
 .assistant-agent-detail { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: hsl(var(--muted-foreground)); }
 /* A pill beside the name; only the one in use or connected, and one that needs something, have a color. */
 .assistant-agent-state { display: block; flex: none; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; background: hsl(var(--foreground) / 0.07); color: hsl(var(--muted-foreground)); transition: background-color 200ms ease, color 200ms ease; }
@@ -127,19 +126,13 @@ button.assistant-chip:hover { background: hsl(var(--foreground) / 0.04); color: 
 .assistant-agent-state[data-tone="busy"] { background: hsl(38 90% 50% / 0.22); color: var(--notice); }
 .assistant-agent-state[data-tone="error"] { background: hsl(var(--destructive) / 0.14); color: var(--control-danger); }
 [data-mode="dark"] .assistant-agent-state[data-tone="ready"] { color: hsl(142 50% 66%); }
-.assistant-agent-row[data-selectable] { width: 100%; text-align: left; cursor: pointer; transition: background-color 120ms; }
-.assistant-agent-row[data-selectable]:hover { background: hsl(var(--foreground) / 0.03); }
-.assistant-agent-row[aria-checked="true"] { background: hsl(var(--foreground) / 0.05); }
-.assistant-agent-row[data-selectable]:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
 .assistant-agent-row:first-child { border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; }
 .assistant-agent-row:last-child { border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
 .assistant-agent-item + .assistant-agent-item { border-top: 1px solid hsl(var(--border) / 0.6); }
 .assistant-agent-item + .assistant-agent-item .assistant-agent-row { border-top: 0; }
 .assistant-agent-item:first-child .assistant-agent-row { border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0; }
 .assistant-agent-item:last-child .assistant-agent-row:last-child { border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); }
-.assistant-agent-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 12px; }
-.assistant-agent-error { padding: 0 14px 12px; font-size: 12px; line-height: 16px; color: hsl(var(--destructive)); white-space: pre-wrap; }
-.assistant-agent-progress { height: 3px; margin-top: 6px; overflow: hidden; border-radius: 2px; background: hsl(var(--foreground) / 0.08); }
+.assistant-agent-progress { height: 3px; overflow: hidden; border-radius: 2px; background: hsl(var(--foreground) / 0.08); }
 .assistant-agent-progress > span { display: block; height: 100%; border-radius: inherit; background: hsl(var(--primary)); transition: width 120ms linear; }
 
 /* A block the assistant just changed, marked for a moment. */

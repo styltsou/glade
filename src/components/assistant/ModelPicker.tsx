@@ -6,12 +6,7 @@ import { AGENT_NAMES, type AgentId, type AgentInfo } from "@/lib/assistantAgents
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { openAISettings } from "@/components/SettingsDialog";
-import codexIcon from "@/assets/agents/codex.svg";
-import claudeIcon from "@/assets/agents/claude.svg";
-import opencodeIcon from "@/assets/agents/opencode.svg";
-import antigravityIcon from "@/assets/agents/gemini.svg";
-
-const icons: Record<AgentId, string> = { codex: codexIcon, claude: claudeIcon, opencode: opencodeIcon, antigravity: antigravityIcon };
+import { AgentIcon } from "@/components/assistant/AgentIcon";
 
 export function ModelPicker({ agents, agent, options, disabled, running = false, onSelect, onEffort }: {
   agents: AgentInfo[] | null; agent?: AgentId; options: AgentOption[]; disabled: boolean;
@@ -48,7 +43,7 @@ export function ModelPicker({ agents, agent, options, disabled, running = false,
   const available = agents?.length ? agents.map((ready) => ready.id) : agent ? [agent] : [];
   const row = "flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent";
   return <Popover open={open} onOpenChange={(next) => { setOpen(next); typed.current = { text: "", at: 0 }; if (next) void discover(); }}>
-    <PopoverTrigger asChild><button type="button" className="assistant-agent-button min-w-0 max-w-64" aria-label="Select model and effort">{agent && <img aria-hidden="true" alt="" src={icons[agent]} className="size-3.5 shrink-0 opacity-80 dark:invert" />}<span className="truncate font-medium text-foreground">{label ?? (agent ? AGENT_NAMES[agent] : "Model")}</span>{effortLabel && <span className="shrink-0 font-medium text-foreground/75">{effortLabel}</span>}<ChevronDown className="size-3.5 shrink-0 opacity-60" /></button></PopoverTrigger>
+    <PopoverTrigger asChild><button type="button" className="assistant-agent-button min-w-0 max-w-64" aria-label="Select model and effort">{agent && <AgentIcon agent={agent} />}<span className="truncate font-medium text-foreground">{label ?? (agent ? AGENT_NAMES[agent] : "Model")}</span>{effortLabel && <span className="shrink-0 font-medium text-foreground/75">{effortLabel}</span>}<ChevronDown className="size-3.5 shrink-0 opacity-60" /></button></PopoverTrigger>
     <PopoverContent side="top" align="end" collisionPadding={8} className="w-72 max-w-[calc(100vw-2rem)] overflow-hidden bg-background p-1.5" aria-label="Model and effort" data-assistant onKeyDown={(event) => {
         event.stopPropagation();
         if ((event.target as HTMLElement).closest('[data-slot="select-trigger"], [data-slot="select-content"]') || event.nativeEvent.isComposing) return;

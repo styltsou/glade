@@ -54,6 +54,8 @@ enum Command {
 pub struct HostKey {
     pub provider: Provider,
     pub entry: PathBuf,
+    /// The model to start with; empty uses the agent's default. Glade leaves it empty, since the
+    /// chat picks a model over ACP; only the live checks set it.
     pub model: String,
     /// The notes folder the agent works in; none for a window showing a single file.
     pub folder: Option<PathBuf>,

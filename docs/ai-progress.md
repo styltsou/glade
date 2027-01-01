@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2026-12-30.
+Last updated: 2027-01-01.
 
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 
@@ -8,6 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
+- [x] Settings → AI in the layout of Settings → Sync (2027-01-01): each agent is a row with its maker's mark, its state and its buttons. **Use** switches to it; **Options**, on the agent in use, opens its ACP runtime under the row; saving one starts the agent to check it. The model is chosen only in the chat. Permissions and Chats follow below.
 - [x] Agent installs outlive Settings (2026-12-30): an install's progress, Cancel and result show in Settings → AI and onboarding whenever they are open, in every window, not only in the view that started it. The progress bar uses the theme's primary color.
 - [x] Chat in narrow windows (2026-12-29): the window can be 480px wide (was 800px). When the pages run out of room the sidebar closes, never the chat. The chat sits beside the pages down to a 640px window and floats over them below that (was 850px).
 - [x] PDF references in chat (2026-12-23): a focused PDF is the chat's current item, shown as a removable chip like the current note (and offered back after removal), and `@` can mention a PDF. A PDF is sent as its path, never its text; when its viewer is open, the message also carries the page in view and any text selected in it. The prompt tells the agent to read attached PDFs with its own tools, extracting the text with an available tool if it cannot read PDFs directly. Folder mentions still send only their notes. A single-file window showing a PDF tells the agent the file is a PDF. Automated coverage only; no desktop or real-provider check. Image attachments remain future work.
@@ -188,6 +189,19 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2027-01-01 — Settings → AI matches Settings → Sync
+
+- **Changed:** agents are picked with a **Use** button instead of by clicking the row. The separate group for the selected agent and the **Advanced** fold are gone: its ACP runtime is in an **Options** panel under its row, saved with **Save and check**, which also starts the agent once (`assistant_check`). The button works once the runtime is changed, or to retry a failed check; there is no separate connection check, since the chat starts the agent anyway. An empty runtime means the one Glade finds.
+- **Removed:** the Model setting, with its saved value: `assistant.json` no longer has `model`, and one left in an older file is ignored. The chat's picker lists the same models by name, and its remembered choice already replaced the setting from the first message on. An agent's own default is used until a model is picked. A model the agent does not advertise can no longer be typed.
+- **Changed:** sign-in choices open under the agent as a list with their descriptions. Failures show under the agent they belong to. "Look again" is an icon across from the heading, also in onboarding.
+- **Changed:** grants from older chats are listed under **Permissions**, with the explanation that the chat's mode decides when an agent asks.
+- **Fixed:** an installed agent that isn't in use and has no runtime pointed to a setting that only applied to the agent in use. It now has **Options** too; saving a runtime there switches to it. Changing the runtime also looks for the agents again, instead of showing the earlier result.
+- Both pages use the same parts, now in `src/components/SettingsParts.tsx`; the agents' marks are in `AgentIcon.tsx`, shared with the chat's picker.
+- **Changed:** the marks are the makers' own files in their own colors, instead of one-color shapes inverted in dark themes: Claude's spark (`#D97757`, was Anthropic's mark), OpenAI's current Blossom in black or white, OpenCode's logo for light or dark backgrounds, and Antigravity's full-color symbol (was Gemini's star). Sources: claude.ai and openai.com favicons, opencode.ai/brand, antigravity.google/press.
+- **Automated verification:** TypeScript, the full frontend suite (1,542 tests) and the assistant's Rust tests (40 passed, 7 opt-in ones ignored), with new tests for switching, failed switching, Options and the runtime of an agent not in use.
+- **Browser preview, mocked backend** (`src/test-assistant.html?settings`, which now shows Sync as well, and `?onboarding`): dark and light, an install, a failed check, sign-in choices and switching.
+- **Not run:** the desktop app or a real agent.
 
 ### 2026-12-31 — Clearer agent rows
 

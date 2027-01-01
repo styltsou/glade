@@ -84,8 +84,6 @@ pub struct AssistantConfig {
     pub agent: Provider,
     /// Overrides where the selected agent's ACP entry is found.
     pub executable: String,
-    /// The selected agent's model; empty uses its default.
-    pub model: String,
 }
 
 #[tauri::command]
@@ -105,16 +103,15 @@ fn parse_assistant_config(data: &[u8]) -> Result<AssistantConfig, String> {
     let legacy_gemini = value["agent"] == "gemini";
     let mut settings: AssistantConfig = serde_json::from_value(value).map_err(|_| "AI settings could not be parsed")?;
     if legacy_gemini {
-        // The old Gemini executable and model override are not valid for agy.
+        // The old Gemini executable is not valid for agy.
         settings.executable.clear();
-        settings.model.clear();
     }
     Ok(settings)
 }
 
 #[tauri::command]
 pub fn assistant_save_config(config: AssistantConfig) -> Result<(), String> {
-    if config.model.len() > 160 || config.executable.len() > 4096 {
+    if config.executable.len() > 4096 {
         return Err("This setting is too long".into());
     }
     if !config.executable.trim().is_empty() && !Path::new(config.executable.trim()).is_file() {
@@ -123,7 +120,6 @@ pub fn assistant_save_config(config: AssistantConfig) -> Result<(), String> {
     let value = AssistantConfig {
         agent: config.agent,
         executable: config.executable.trim().to_owned(),
-        model: config.model.trim().to_owned(),
     };
     let path = config::get_config_dir()
         .map_err(|_| "Could not locate settings")?
@@ -201,7 +197,7 @@ pub async fn assistant_check(window: tauri::Window) -> Result<(), String> {
         runtime.block_on(tokio::task::LocalSet::new().run_until(async {
             tokio::time::timeout(
                 Duration::from_secs(30),
-                run_agent(settings.agent, path, &settings.model, String::new(), receiver, |_| Ok(())),
+                run_agent(settings.agent, path, "", String::new(), receiver, |_| Ok(())),
             )
             .await
             .map_err(|_| "Connection check timed out".to_owned())??;
@@ -347,7 +343,7 @@ pub async fn assistant_prompt(
     let next = if next.trim().is_empty() { prompt.clone() } else { next };
     hosts.send(
         window.label(),
-        assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window), file: open_file(&window) },
+        assistant_host::HostKey { provider: settings.agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) },
         assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply, mode: mode.filter(|m| !m.is_empty() && m.len() <= 64) },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
@@ -361,7 +357,7 @@ pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, Agent
         .await
         .map_err(|_| "Could not check the assistant".to_owned())?;
     let Some(path) = path else { return Ok(false) };
-    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: settings.model, folder: agent_folder(&window), file: open_file(&window) })
+    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) })
 }
 
 /// Where the agent works: the open notes folder, which its own tools read and change. A window
@@ -1058,7 +1054,6 @@ mod tests {
         let config = parse_assistant_config(br#"{"agent":"gemini","executable":"/old/gemini","model":"old-model"}"#).unwrap();
         assert_eq!(config.agent, Provider::Antigravity);
         assert!(config.executable.is_empty());
-        assert!(config.model.is_empty());
     }
 
     #[test]

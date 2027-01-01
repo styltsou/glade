@@ -16,7 +16,8 @@ let AgentList: typeof import("./AgentList").AgentList;
 
 const progress = (received: number) => ({ stage: "downloading", received: received * 1024 * 1024, total: 100 * 1024 * 1024 });
 const event = (fields: object) => act(async () => send({ agent: "opencode", running: true, progress: null, error: null, ...fields }));
-const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name);
+// One that is fading out is inert.
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name && !b.closest("[inert]"));
 const open = () => act(async () => { root = createRoot(host); root.render(<TooltipProvider><AgentList selected={null} /></TooltipProvider>); });
 const close = () => act(async () => root.unmount());
 
@@ -66,7 +67,7 @@ it("shows the result of an install that ended while Settings was closed", async 
   expect(host.querySelector("[role=alert]")!.textContent).toBe("The download was interrupted.");
 
   await act(async () => button("Install")!.click());
-  expect(host.querySelector("[role=alert]")).toBeNull();
+  expect(host.querySelector("[role=alert]:not([inert] *)")).toBeNull();
   await close();
   installed = true;
   await event({ running: false });

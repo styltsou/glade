@@ -21,14 +21,6 @@ export function describeMode(agent: AgentId, mode: { id: string; name: string; d
   return { ...mode, ...descriptions[mode.id] };
 }
 
-/** What the model field accepts for each agent. */
-export const MODEL_HINTS: Record<AgentId, string> = {
-  codex: "Leave empty for Codex's default.",
-  claude: "An alias such as sonnet or opus, or a full model ID.",
-  opencode: "provider/model, for example opencode/big-pickle.",
-  antigravity: "Choose a model in the chat picker.",
-};
-
 export interface AgentInfo {
   id: AgentId;
   name: string;
@@ -49,22 +41,23 @@ export interface AgentInfo {
 /** What a row offers next. */
 export type AgentAction = "install" | "sign-in" | null;
 
-export interface AssistantConfig { agent: AgentId; executable: string; model: string }
+/** The model is not here: the chat's picker sets it, and new chats start with the last one picked. */
+export interface AssistantConfig { agent: AgentId; executable: string }
 
 export type Tone = "ready" | "attention" | "quiet";
 
 /** The state in the pill beside the name, the line under the agent's name, and what it offers next. */
 export function describeAgent(agent: AgentInfo, selected = false): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
   const own = agent.source === "glade";
-  const facts = agent.account ? `Signed in with ${agent.account}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "";
+  const facts = agent.account ? `Signed in with ${agent.account}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "Found on this computer";
   if (!agent.runtime) {
     if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
     if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
     return agent.installed
-      ? { state: "Not set up", tone: "attention", detail: "Choose its ACP runtime under Advanced", ready: false, action: null }
+      ? { state: "Not set up", tone: "attention", detail: "Choose its ACP runtime under Options", ready: false, action: null }
       : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
   }
-  if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: facts, ready: false, action: "sign-in" };
+  if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: "Not signed in", ready: false, action: "sign-in" };
   if (agent.id === "antigravity" && agent.auth === "unknown") return { state: selected ? "In use" : "Available", tone: selected ? "ready" : "quiet", detail: "Uses Antigravity's own sign-in, settings and plugins", ready: true, action: null };
   return { state: selected ? "In use" : "Ready", tone: selected ? "ready" : "quiet", detail: facts, ready: true, action: null };
 }
@@ -102,10 +95,17 @@ export function getAgents(refresh = false): Promise<AgentInfo[]> {
 
 export const AGENTS_CHANGED = "glade:assistant-config-changed";
 
-/** Switches the assistant to another agent. Its model and runtime override start empty. */
+/** Looks at every agent afresh and has whoever shows them read the result. */
+export async function rescanAgents(): Promise<void> {
+  const found = getAgents(true);
+  window.dispatchEvent(new Event(AGENTS_CHANGED));
+  await found;
+}
+
+/** Switches the assistant to another agent. Its runtime override starts empty. */
 export async function selectAgent(id: AgentId): Promise<void> {
   const config = await invoke<AssistantConfig>("assistant_get_config");
   if (config.agent === id) return;
-  await invoke("assistant_save_config", { config: { agent: id, executable: "", model: "" } });
+  await invoke("assistant_save_config", { config: { agent: id, executable: "" } });
   window.dispatchEvent(new Event(AGENTS_CHANGED));
 }

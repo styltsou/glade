@@ -26,7 +26,7 @@ describe("describeAgent", () => {
   });
 
   it("asks for sign-in once the agent can run", () => {
-    expect(describeAgent(agent({ auth: "login-required" }))).toMatchObject({ state: "Sign in needed", action: "sign-in", ready: false });
+    expect(describeAgent(agent({ auth: "login-required" }))).toMatchObject({ state: "Sign in needed", action: "sign-in", ready: false, detail: "Not signed in" });
   });
 
   it("offers an install from the registry when nothing can run yet", () => {
@@ -37,6 +37,7 @@ describe("describeAgent", () => {
 
   it("says when Glade installed the agent", () => {
     expect(describeAgent(agent({ source: "glade", account: null })).detail).toBe("Installed by Glade");
+    expect(describeAgent(agent({ account: null })).detail).toBe("Found on this computer");
     expect(describeAgent(agent({ source: "glade" })).detail).toBe("Signed in with ChatGPT, installed by Glade");
   });
 

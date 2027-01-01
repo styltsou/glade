@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AGENTS_CHANGED, getAgents, type AgentId, type InstallProgress } from "@/lib/assistantAgents";
+import { rescanAgents, type AgentId, type InstallProgress } from "@/lib/assistantAgents";
 
 /** One step of an install, sent to every window. `running` is false once it has ended. */
 interface InstallEvent { agent: AgentId; running: boolean; progress: InstallProgress | null; error: string | null }
@@ -41,9 +41,7 @@ function fail(id: AgentId, error: string) {
 
 async function succeed(id: AgentId) {
   // Looked up before the row stops showing progress, so it never offers Install again in between.
-  const found = getAgents(true);
-  window.dispatchEvent(new Event(AGENTS_CHANGED));
-  await found.catch(console.error);
+  await rescanAgents().catch(console.error);
   update({ running: without(installs.running, id) });
 }
 

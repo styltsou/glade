@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, FolderPlus, LoaderCircle, RefreshCw } from "lucide-react";
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { ChevronRight, FolderPlus, LoaderCircle } from "lucide-react";
+import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Tip } from "@/components/ui/tooltip";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { ActionIcon } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
-import { Row, Section } from "@/components/SettingsParts";
-import { EASE_SOFT, Fade, Reveal, Swap } from "@/components/sync/Morph";
+import { ActionButton, Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, PanelError, Row, RowActions, Section, useAttempt } from "@/components/SettingsParts";
+import { Fade, Reveal, Swap } from "@/components/sync/Morph";
 import { ProviderIcon } from "@/components/sync/ProviderIcon";
 import { SyncPill } from "@/components/sync/SyncPill";
 import { SyncProgress } from "@/components/sync/SyncProgress";
@@ -37,87 +36,6 @@ const KEYS: Record<SyncProviderId, { id: string; secret?: string }> = {
 };
 const KEYS_GUIDE = "https://github.com/styltsou/glade/blob/main/docs/folder-sync-setup.md";
 
-/** Something that takes a moment and may fail, with the failure to show beside it. */
-function useAttempt() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const attempt = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    setError("");
-    try {
-      await work();
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, attempt };
-}
-
-/**
- * Something to fill in or decide, under the item it belongs to. What it is for is the primary action, at the right.
- * It grows out of the row and shrinks back into it, inside an `AnimatePresence`.
- */
-function Panel({ className, children, ...props }: { className?: string; children: React.ReactNode; role?: string; "aria-label"?: string }) {
-  const present = useIsPresent();
-  const reduceMotion = useReducedMotion();
-  const away = reduceMotion ? { opacity: 0 } : { height: 0, marginTop: 0, marginBottom: 0, opacity: 0 };
-  return (
-    <motion.div
-      {...props}
-      // On its way out it can't be answered any more.
-      {...(!present && { inert: "" })}
-      initial={away}
-      animate={{ height: "auto", marginTop: 4, marginBottom: 12, opacity: 1, transition: { duration: 0.2, ease: EASE_SOFT } }}
-      exit={{ ...away, transition: { duration: 0.14, ease: EASE_SOFT } }}
-      // Runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
-      onUpdate={() => {}}
-      // Clipped rather than hidden, or the field that takes the focus scrolls the box while it is still small.
-      className={cn("mx-3.5 overflow-clip rounded-lg bg-foreground/[0.04]", className)}
-    >
-      <div className="p-4">{children}</div>
-    </motion.div>
-  );
-}
-const PANEL_ACTIONS = "mt-4 flex items-center justify-end gap-2";
-
-/** The buttons of a row, away while its panel is open. They keep their room, so the row stays as it is. */
-const RowActions = ({ away, children }: { away: boolean; children: React.ReactNode }) =>
-  <div className={cn("flex gap-2 duration-100", away ? "invisible opacity-0 transition-[opacity,visibility]" : "transition-opacity")}>{children}</div>;
-
-const ErrorLine = ({ className = UNDER_ITEM, children }: { className?: string; children: string }) => (
-  <AnimatePresence initial={false}>
-    {children && <Reveal><p role="alert" className={cn(className, "text-[12px] leading-[1.5] break-words text-destructive")}>{children}</p></Reveal>}
-  </AnimatePresence>
-);
-
-/** The buttons of a row as they come and go with its state: what is at the right end stays where it is. */
-const Actions = ({ children }: { children: React.ReactNode }) => (
-  <div className="relative flex shrink-0 items-center">
-    <AnimatePresence initial={false} mode="popLayout" anchorX="right">{children}</AnimatePresence>
-  </div>
-);
-
-/** Keeps its width while it works: the spinner stands where the label was. */
-function ActionButton({ busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { busy?: boolean }) {
-  return (
-    <Button variant="outline" size="sm" disabled={busy || disabled} aria-busy={busy || undefined} {...props}>
-      {busy && <LoaderCircle aria-hidden className="absolute size-3.5 motion-safe:animate-spin" />}
-      <span className={cn(busy && "opacity-0")}>{children}</span>
-    </Button>
-  );
-}
-
-/** Does over what failed. */
-const AgainButton = ({ label, busy, disabled, onClick }: { label: string; busy?: boolean; disabled?: boolean; onClick: () => void }) => (
-  <Tip label={label}>
-    <Button variant="outline" size="icon-sm" aria-label={label} aria-busy={busy || undefined} disabled={busy || disabled} onClick={onClick}>
-      {busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <ActionIcon action="sync-now" line={RefreshCw} />}
-    </Button>
-  </Tip>
-);
-
 /** Files behind a line that says how many, each with a word about it if there is one. */
 function FileList({ label, files }: { label: string; files: { path: string; note?: string }[] }) {
   return (
@@ -136,32 +54,11 @@ function FileList({ label, files }: { label: string; files: { path: string; note
   );
 }
 
-/** One account or folder there, as the agents look in Settings → AI: a mark, a name with its state in a pill, a quiet line, its actions. */
-function Item({ icon, name, pill, detail, actions, children }: {
-  icon: React.ReactNode; name: string; pill?: React.ReactNode; detail?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
-}) {
-  return (
-    <div className="assistant-agent-item">
-      <div className="assistant-agent-row">
-        {icon}
-        <div className="min-w-0 flex-1">
-          <div className="assistant-agent-name"><span className="truncate">{name}</span>{pill}</div>
-          {detail && <div className="assistant-agent-detail">{detail}</div>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </div>
-  );
-}
 /** A service's mark on a tile, as an agent's is. */
 const ServiceIcon = ({ provider }: { provider: SyncProviderId }) =>
   <span className="assistant-agent-icon"><ProviderIcon provider={provider} className="size-[18px]" /></span>;
 /** Large enough to stand without one, in the same width. */
 const FOLDER_ICON = <span className="flex w-[34px] shrink-0 justify-center"><KindIcon kind="folder" className="size-7 text-muted-foreground" /></span>;
-/** Below an item's row, in line with its text. */
-const UNDER_ITEM = "pr-3.5 pb-3 pl-15";
-
 /** Named only up to a point. */
 const listLabel = (what: string, listed: number, all: number) => (listed < all ? `${what} (the first ${listed})` : what);
 
@@ -480,9 +377,9 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
           <Panel key="choose" role="group" aria-label="Choose the folder to sync with" className="mx-0">
             <p className="text-[12px] leading-[1.5]">Which folder in {provider!.name} should it sync with? Syncing starts once you pick one.</p>
             <div className="-mx-2 mt-1.5 max-h-64 overflow-y-auto">
-              {likely && <Choice kind="here" hint={likely.id === before ? "Synced with this folder before" : "Has the same name as this folder"} busy={busy && picked === likely.id} disabled={busy} onClick={() => pick(likely.id)}>{likely.name}</Choice>}
-              <Choice kind="new" hint={`Makes “${name}” in ${provider!.name}`} busy={busy && picked === null} disabled={busy} onClick={() => pick(null)}>A new folder</Choice>
-              {chooses.filter((f) => f !== likely).map((f) => <Choice key={f.id} kind="here" busy={busy && picked === f.id} disabled={busy} onClick={() => pick(f.id)}>{f.name}</Choice>)}
+              {likely && <FolderChoice kind="here" hint={likely.id === before ? "Synced with this folder before" : "Has the same name as this folder"} busy={busy && picked === likely.id} disabled={busy} onClick={() => pick(likely.id)}>{likely.name}</FolderChoice>}
+              <FolderChoice kind="new" hint={`Makes “${name}” in ${provider!.name}`} busy={busy && picked === null} disabled={busy} onClick={() => pick(null)}>A new folder</FolderChoice>
+              {chooses.filter((f) => f !== likely).map((f) => <FolderChoice key={f.id} kind="here" busy={busy && picked === f.id} disabled={busy} onClick={() => pick(f.id)}>{f.name}</FolderChoice>)}
             </div>
             <PanelError>{error}</PanelError>
             <div className={cn(PANEL_ACTIONS, "mt-2")}><Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Cancel</Button></div>
@@ -623,8 +520,8 @@ function RemoteRow({ provider, folder, getting, setGetting }: {
           <Panel key="where" role="group" aria-label={`Where to put ${folder.name}`}>
             <p className="text-[12px] leading-[1.5]">Where should it go on this computer?</p>
             <div className="-mx-2 mt-1.5">
-              <Choice kind="new" hint={`Makes “${folder.name}” in a place you choose`} busy={busy && picked === "new"} disabled={busy} onClick={() => pick("new", make)}>A new folder</Choice>
-              <Choice kind="here" hint="Empty, or with files to merge" busy={busy && picked === "here"} disabled={busy} onClick={() => pick("here", async () => fill(await choose(`Choose the folder to sync with “${folder.name}”`)))}>A folder you already have</Choice>
+              <FolderChoice kind="new" hint={`Makes “${folder.name}” in a place you choose`} busy={busy && picked === "new"} disabled={busy} onClick={() => pick("new", make)}>A new folder</FolderChoice>
+              <FolderChoice kind="here" hint="Empty, or with files to merge" busy={busy && picked === "here"} disabled={busy} onClick={() => pick("here", async () => fill(await choose(`Choose the folder to sync with “${folder.name}”`)))}>A folder you already have</FolderChoice>
             </div>
             <PanelError>{error}</PanelError>
             <div className={cn(PANEL_ACTIONS, "mt-2")}><Button variant="ghost" size="sm" disabled={busy} onClick={() => show(false)}>Cancel</Button></div>
@@ -645,9 +542,6 @@ function RemoteRow({ provider, folder, getting, setGetting }: {
   );
 }
 
-const PanelError = ({ children }: { children: string }) =>
-  children ? <p role="alert" className="mt-2 text-[12px] leading-[1.5] break-words text-destructive">{children}</p> : null;
-
 /** What a merge does, under a line that says what is merged. */
 const MergeText = ({ preview, service, children }: { preview: SyncPreview; service: string; children: React.ReactNode }) => (
   <>
@@ -663,16 +557,7 @@ const MergeText = ({ preview, service, children }: { preview: SyncPreview; servi
   </>
 );
 
-/** One of a few to pick from. Picking is all it takes. */
-function Choice({ kind, hint, busy, children, ...props }: React.ComponentProps<"button"> & { kind: "new" | "here"; hint?: string; busy: boolean }) {
-  return (
-    <button type="button" {...props} aria-busy={busy || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
-      {kind === "new" ? <ActionIcon action="new-folder" line={FolderPlus} className="size-5 shrink-0" /> : <KindIcon kind="folder" className="size-5 shrink-0 text-muted-foreground" />}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px]">{children}</span>
-        {hint && <span className="block truncate text-[12px] text-muted-foreground">{hint}</span>}
-      </span>
-      {busy ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" /> : <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
-    </button>
-  );
-}
+/** A folder to pick, or a new one. */
+const FolderChoice = ({ kind, ...props }: Omit<React.ComponentProps<typeof Choice>, "icon"> & { kind: "new" | "here" }) => (
+  <Choice {...props} icon={kind === "new" ? <ActionIcon action="new-folder" line={FolderPlus} className="size-5 shrink-0" /> : <KindIcon kind="folder" className="size-5 shrink-0 text-muted-foreground" />} />
+);
