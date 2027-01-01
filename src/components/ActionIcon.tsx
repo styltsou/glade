@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { CLOUD, CLOUD_IN_CORNER, paint, SMALL, type Paint } from "@/components/KindIcon";
 import { useStore } from "@/store";
+import type { IconStyle } from "@/store/slices/settingsSlice";
 import { cn } from "@/lib/utils";
 
 /** A sign as an object of its own, thick and in the theme's accent, for what has no object to draw. */
@@ -243,8 +244,9 @@ const ART = {
 export type Action = keyof typeof ART;
 
 /** What a command does: a shaded drawing, or with Minimal icons its outline, `line`. */
-export function ActionIcon({ action, line: Line, className }: { action: Action; line: LucideIcon; className?: string }) {
-  const rich = useStore((s) => s.iconStyle === "rich");
+export function ActionIcon({ action, line: Line, className, iconStyle }: { action: Action; line: LucideIcon; className?: string; iconStyle?: IconStyle }) {
+  const storedStyle = useStore((s) => s.iconStyle);
+  const rich = (iconStyle ?? storedStyle) === "rich";
   if (!rich) return <Line aria-hidden className={className} />;
   return (
     <svg aria-hidden viewBox="0 0 24 24" data-action={action} data-open={action === "open-folder" || undefined} className={cn("kind-icon overflow-visible", className)}>

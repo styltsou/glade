@@ -2,6 +2,7 @@ import { FileText, FileType as FilePdf, Folder, FolderOpen, Network, SquareKanba
 import type { ReactNode } from "react";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
+import type { IconStyle } from "@/store/slices/settingsSlice";
 import type { FileType } from "@/lib/typeQuery";
 import { cn } from "@/lib/utils";
 
@@ -174,11 +175,14 @@ interface KindIconProps {
   open?: boolean;
   /** Says what the icon is, where nothing beside it does. */
   label?: string;
+  /** Overrides the style in the store, for showing both styles side by side. */
+  iconStyle?: IconStyle;
 }
 
 /** The icon of a folder, a file, the tags or the graph, in the style picked in Settings → Appearance. */
-export function KindIcon({ kind, className, richClassName, large, open, label }: KindIconProps) {
-  const setting = useStore((s) => s.iconStyle);
+export function KindIcon({ kind, className, richClassName, large, open, label, iconStyle }: KindIconProps) {
+  const storedStyle = useStore((s) => s.iconStyle);
+  const setting = iconStyle ?? storedStyle;
   const named = label ? { role: "img", "aria-label": label } : { "aria-hidden": true };
 
   if (setting === "minimal") {
