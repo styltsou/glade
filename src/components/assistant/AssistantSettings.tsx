@@ -44,6 +44,7 @@ export function AssistantSettings() {
       >
         <AgentList
           selected={config ? config.agent : error ? null : undefined}
+          lead
           onSelect={(agent) => save({ agent, executable: "" })}
           options={(agent, done) => <AgentOptions agent={agent} config={config} onSave={save} onDone={done} />}
         />

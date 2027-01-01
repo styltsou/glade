@@ -37,6 +37,15 @@ async function previewInstall(agent: string) {
   if (error) throw error;
 }
 let config = { agent: "codex", executable: "" };
+// `?settings&agents=` shows other states: "signed-out" (the one in use), "missing" (the one in use, others ready), "none" or "update".
+const agentState = new URLSearchParams(location.search).get("agents");
+const changedAgents = <T extends { id: string }>(agents: T[]) => agents.map((agent) => {
+  const missing = { installed: false, version: null, runtime: null, installable: agent.id !== "antigravity", source: null };
+  if (agentState === "none" || (agentState === "missing" && agent.id === "codex")) return installed.has(agent.id) ? agent : { ...agent, ...missing };
+  if (agentState === "signed-out" && agent.id === "codex") return { ...agent, auth: "login-required", account: null };
+  if (agentState === "update" && (agent.id === "codex" || agent.id === "opencode")) return { ...agent, source: "glade", update: "9.9.0" };
+  return agent;
+});
 mockIPC((command, args) => {
   const a = args as Record<string, never>;
   if (command === "assistant_chats_list") return [...savedChats.values()].filter((c) => c.scope === a.scope).sort((x, y) => y.updated - x.updated).map(({ id, scope, title, updated }) => ({ id, scope, title, updated }));
@@ -45,12 +54,12 @@ mockIPC((command, args) => {
   if (command === "assistant_chat_delete") { savedChats.delete(a.id); return null; }
   if (command === "assistant_chats_clear") { savedChats.clear(); return null; }
   if (command === "assistant_status") return { agent: "codex", supported: true, available: true, executable: "/preview/codex-acp", reason: null };
-  if (command === "assistant_agents") return [
+  if (command === "assistant_agents") return changedAgents([
     { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
     { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: installed.has("claude") ? "/preview/claude" : null, installable: true, source: null, update: null },
     { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
     { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system", update: null },
-  ];
+  ]);
   if (command === "assistant_auth_methods") return [
     { id: "oauth-personal", name: "Google account", description: "Sign in with Google in your browser", kind: "browser" },
     { id: "gemini-api-key", name: "API key", description: "Use a Gemini API key", kind: "api-key" },

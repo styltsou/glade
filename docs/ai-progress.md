@@ -1,6 +1,6 @@
 # AI feature progress
 
-Last updated: 2027-01-01.
+Last updated: 2027-01-02.
 
 > **Direction (2026-11-29):** AI is moving to the Zed route: agents work in the notes folder with their own tools, and Glade supervises. Before changing AI code, read [Agents work with their own tools](specs/ai-native-agent-tools.md): it says what to keep from the current design, what is being retired (the `<glade-*>` action blocks and the Linux-only sandbox) and the order of work.
 
@@ -8,7 +8,7 @@ This is the implementation checklist and handoff record for Glade's AI features.
 
 ## Implemented in the working tree
 
-- [x] Settings → AI in the layout of Settings → Sync (2027-01-01): each agent is a row with its maker's mark, its state and its buttons. **Use** switches to it; **Options**, on the agent in use, opens its ACP runtime under the row; saving one starts the agent to check it. The model and the mode, which decides when an agent asks first, are chosen only in the chat. Saved chats follow below.
+- [x] Settings → AI in the layout of Settings → Sync (2027-01-01): each agent is a row with its maker's mark, its state and its buttons. **Use** switches to it; **Options**, on the agent in use, opens its ACP runtime under the row; saving one starts the agent to check it. The model and the mode, which decides when an agent asks first, are chosen only in the chat. Saved chats follow below. Each row has one button with a body, as in Sync (2027-01-02, rules in the change log).
 - [x] Agent installs outlive Settings (2026-12-30): an install's progress, Cancel and result show in Settings → AI and onboarding whenever they are open, in every window, not only in the view that started it. The progress bar uses the theme's primary color.
 - [x] Chat in narrow windows (2026-12-29): the window can be 480px wide (was 800px). When the pages run out of room the sidebar closes, never the chat. The chat sits beside the pages down to a 640px window and floats over them below that (was 850px).
 - [x] PDF references in chat (2026-12-23): a focused PDF is the chat's current item, shown as a removable chip like the current note (and offered back after removal), and `@` can mention a PDF. A PDF is sent as its path, never its text; when its viewer is open, the message also carries the page in view and any text selected in it. The prompt tells the agent to read attached PDFs with its own tools, extracting the text with an available tool if it cannot read PDFs directly. Folder mentions still send only their notes. A single-file window showing a PDF tells the agent the file is a PDF. Automated coverage only; no desktop or real-provider check. Image attachments remain future work.
@@ -189,6 +189,14 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 Current limits: attached external files are reference-only; only attached notes and folders containing them can be renamed, moved or deleted. Restoring a deleted item needs the freedesktop trash (Linux) or Windows. Outside renames are followed in folder windows, not in a window showing a single file. Approval applies to all actions in one answer at once. Chat Undo keeps source snapshots up to 200,000 characters per change. If text no longer matches its recorded state, Undo leaves it alone. Links in notes outside the open folder are outside the existing link-update scan. Historical answer prose remains as written; stored reference paths follow renames.
 
 ## Change log
+
+### 2027-01-02 — One clear button per agent
+
+- **Changed:** the buttons of an agent's row follow the rules of the Sync rows. The one at the right end has a body: **filled** for what the agent needs next (Use, Sign in, Install, Done, or Options when Glade can't set it up), **outlined** once it needs nothing (Options on the agent in use). Anything beside it is plain. An update is filled only when there is nothing else to do.
+- **Changed:** the **primary** color marks the shortest way to a working agent, and only while the one in use doesn't work: its own sign-in, else Use on those that are ready, else Sign in on the others. An install never gets it. Onboarding doesn't use it for agents, as it has a primary button of its own.
+- **Automated verification:** TypeScript and the full frontend suite (1,550 tests), with new tests for the buttons of each state.
+- **Browser preview, mocked backend** (`src/test-assistant.html?settings`, with `&agents=` `signed-out`, `missing`, `none` or `update` for the other states): the normal state in dark and light, `signed-out` and `missing` in dark. `update` was seen only while the page was changing colors, and `none` not at all.
+- **Not run:** the desktop app or a real agent.
 
 ### 2027-01-01 — Settings → AI matches Settings → Sync
 
