@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { StoryContext } from "@storybook/react-vite";
 import { storyNameFromExport, toId } from "storybook/internal/csf";
-import "./sync.css";
+import "./screens.css";
 
 interface Part {
   name: string;
@@ -14,7 +14,7 @@ interface Look { mode?: string; theme?: string }
 /** Many stories of one title at once. Each is in a frame, as the app has one state for all it shows. */
 export function Overview({ of, parts, width = "wide", globals }: { of: string; parts: Part[]; width?: "wide" | "sidebar"; globals: StoryContext["globals"] }) {
   return (
-    <main className="sync-overview" data-width={width}>
+    <main className="story-overview" data-width={width}>
       {parts.map((part) => (
         <section key={part.name}>
           <h2>{part.name}</h2>
@@ -43,7 +43,7 @@ function Frame({ id, title, mode, theme }: Look & { id: string; title: string })
   useEffect(() => {
     const timer = setInterval(() => {
       const page = frame.current?.contentDocument;
-      const box = page?.querySelector("[data-sync-box]");
+      const box = page?.querySelector("[data-story-box]");
       if (!box) return;
       // A question lies over the screen, and needs room.
       const height = `${Math.max(Math.ceil(box.getBoundingClientRect().height), page!.querySelector("[role=alertdialog]") ? 260 : 0) + 2}px`;

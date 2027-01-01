@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Overview } from "./Overview";
+import { Overview } from "@/storybook/Overview";
 import * as screens from "./SyncScreens.stories";
 
 const { NothingConnected, Off, TurnedOn, SameName, Merge, Syncing, Synced, Renamed, Failed } = screens;

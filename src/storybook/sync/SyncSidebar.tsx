@@ -30,7 +30,7 @@ export function SyncSidebar({ switches }: SyncScreenProps & { /** With buttons t
           ))}
         </div>
       )}
-      <div data-sync-box>
+      <div data-story-box>
         {toSettings && <p>Not part of Glade: this story ends here. In the app, Settings opens on Sync.</p>}
         {/* As in Sidebar.tsx. */}
         <div className="flex shrink-0 items-center px-1.5 pb-1.5 pt-1">

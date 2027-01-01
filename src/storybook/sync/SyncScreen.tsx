@@ -1,6 +1,7 @@
 import { SyncSettings } from "@/components/sync/SyncSettings";
 import { useStore } from "@/store";
 import { giveDesktop } from "@/storybook/desktop";
+import "@/storybook/screens.css";
 import "./sync.css";
 
 /** What a screen starts with, and what is pressed to get to it. */
@@ -112,33 +113,18 @@ export function startScreen({ folder, home, disconnected, others, sameName, mixe
     sync: structuredClone(state) as never,
     syncMove: folder === "switched" ? { root: "/home/me/Notes", merge: { remoteId: "r0", preview: MERGE } } : null,
     openPath: async (path) => {
-      document.querySelector("#sync-opened")!.textContent = `Not part of Glade: this story ends here. In the app, Settings closes and ${path.replace("/home/me", "~")} opens.`;
+      document.querySelector("#story-note")!.textContent = `Not part of Glade: this story ends here. In the app, Settings closes and ${path.replace("/home/me", "~")} opens.`;
     },
   });
   return () => { clearTimeout(timer); takeAway(); };
 }
 
-/** Presses its way to the screen. */
-export async function pressThrough(canvas: HTMLElement, press: string[] = []) {
-  const find = (label: string) => [...canvas.querySelectorAll<HTMLElement>("button")]
-    .find((entry) => !entry.closest("[inert]") && (entry.getAttribute("aria-label") ?? entry.textContent ?? "").startsWith(label));
-  for (const label of press) {
-    for (let i = 0; i < 40 && !find(label); i++) await wait(100);
-    await wait(350);
-    const button = find(label);
-    if (!button) throw new Error(`There is no button “${label}” to press`);
-    // A menu opens as it is pressed down.
-    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
-    button.click();
-  }
-}
-
 export function SyncScreen({ whole }: SyncScreenProps) {
   return (
-    <div className="sync-screen">
-      <div data-sync-box className={whole ? "whole" : undefined}>
+    <div className="story-screen">
+      <div data-story-box className={whole ? "whole" : undefined}>
         <SyncSettings />
-        <div id="sync-opened" />
+        <div id="story-note" />
       </div>
     </div>
   );

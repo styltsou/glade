@@ -1,0 +1,2 @@
+/* Only the agents, unless the screen is about the saved chats. */
+.story-screen > :not(.whole) [aria-label="AI settings"] > section:last-child { display: none }

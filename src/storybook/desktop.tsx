@@ -47,3 +47,20 @@ export const withAppParts: Decorator = (Story, { globals }) => (
     <Lightbox />
   </TooltipProvider>
 );
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Presses its way to the screen. */
+export async function pressThrough(press: string[] = []) {
+  const find = (label: string) => [...document.querySelectorAll<HTMLElement>("button")]
+    .find((entry) => !entry.closest("[inert]") && (entry.getAttribute("aria-label") ?? entry.textContent ?? "").startsWith(label));
+  for (const label of press) {
+    for (let i = 0; i < 40 && !find(label); i++) await wait(100);
+    await wait(350);
+    const button = find(label);
+    if (!button) throw new Error(`There is no button “${label}” to press`);
+    // A menu opens as it is pressed down.
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+    button.click();
+  }
+}

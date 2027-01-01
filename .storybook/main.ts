@@ -30,6 +30,9 @@ const config: StorybookConfig = {
       delete config.build.rollupOptions.input;
     }
 
+    // Storybook leaves out what vite.config.ts ignores, and builds have more files than can be watched.
+    config.server = { ...config.server, watch: { ignored: ["**/src-tauri/**", "**/.claude/**"] } };
+
     // The browser has no Tauri runtime. Point every Tauri module at one small
     // mock so editor stories can load the real components without throwing.
     const existing = config.resolve?.alias;

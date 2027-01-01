@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { whileOpen, withAppParts } from "@/storybook/desktop";
-import { Overview } from "./Overview";
-import { pressThrough, startScreen } from "./SyncScreen";
+import { pressThrough, whileOpen, withAppParts } from "@/storybook/desktop";
+import { Overview } from "@/storybook/Overview";
+import { startScreen } from "./SyncScreen";
 import { SyncSidebar } from "./SyncSidebar";
 
 /** The sync's button at the foot of the sidebar, with its menu open, in every state. */
@@ -11,7 +11,7 @@ const meta = {
   args: { press: ["Dropbox"] },
   decorators: [withAppParts, whileOpen(startScreen)],
   parameters: { layout: "fullscreen", controls: { disable: true } },
-  play: ({ args, canvasElement }) => pressThrough(canvasElement, args.press),
+  play: ({ args }) => pressThrough(args.press),
 } satisfies Meta<typeof SyncSidebar>;
 
 export default meta;

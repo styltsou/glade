@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { whileOpen, withAppParts } from "@/storybook/desktop";
-import { pressThrough, startScreen, SyncScreen } from "./SyncScreen";
+import { pressThrough, whileOpen, withAppParts } from "@/storybook/desktop";
+import { startScreen, SyncScreen } from "./SyncScreen";
 
 /** Settings → Sync, one screen a story, in the order they are met. The open folder is called Notes. */
 const meta = {
@@ -8,7 +8,7 @@ const meta = {
   component: SyncScreen,
   decorators: [withAppParts, whileOpen(startScreen)],
   parameters: { layout: "fullscreen", controls: { disable: true } },
-  play: ({ args, canvasElement }) => pressThrough(canvasElement, args.press),
+  play: ({ args }) => pressThrough(args.press),
 } satisfies Meta<typeof SyncScreen>;
 
 export default meta;

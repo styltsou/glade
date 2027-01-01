@@ -254,11 +254,18 @@ export class Channel<T = unknown> {
   }
 }
 
-export async function listen() {
-  return () => {};
+const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
+
+export async function listen(event: string, handler: (event: { payload: unknown }) => void) {
+  if (!listeners.has(event)) listeners.set(event, new Set());
+  listeners.get(event)!.add(handler);
+  return () => { listeners.get(event)?.delete(handler); };
 }
 
-export async function emit() {}
+/** Also how a story sends what the desktop side would. */
+export async function emit(event: string, payload?: unknown) {
+  listeners.get(event)?.forEach((handler) => handler({ payload }));
+}
 
 export async function homeDir() {
   return "/Users/you";
