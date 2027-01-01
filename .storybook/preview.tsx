@@ -69,7 +69,7 @@ const preview: Preview = {
     },
     options: {
       storySort: {
-        order: ["Pages", ["Themes", "Icons"], "Design System", ["Buttons"]],
+        order: ["Pages", ["Themes", "Icons", "Editor blocks"], "Design System", ["Buttons"], "Editor"],
       },
     },
   },

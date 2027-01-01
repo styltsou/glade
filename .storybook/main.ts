@@ -1,4 +1,20 @@
+import path from "node:path";
 import type { StorybookConfig } from "@storybook/react-vite";
+
+const tauriMock = path.resolve(process.cwd(), ".storybook/mocks/tauri.ts");
+
+const tauriModules = [
+  "@tauri-apps/api/core",
+  "@tauri-apps/api/event",
+  "@tauri-apps/api/path",
+  "@tauri-apps/api/webview",
+  "@tauri-apps/api/window",
+  "@tauri-apps/plugin-clipboard-manager",
+  "@tauri-apps/plugin-dialog",
+  "@tauri-apps/plugin-opener",
+  "@tauri-apps/plugin-process",
+  "@tauri-apps/plugin-updater",
+];
 
 const config: StorybookConfig = {
   stories: ["../src/**/*.stories.@(js|jsx|mjs|ts|tsx)"],
@@ -13,6 +29,20 @@ const config: StorybookConfig = {
     if (config.build?.rollupOptions) {
       delete config.build.rollupOptions.input;
     }
+
+    // The browser has no Tauri runtime. Point every Tauri module at one small
+    // mock so editor stories can load the real components without throwing.
+    const existing = config.resolve?.alias;
+    const existingAliases = Array.isArray(existing)
+      ? existing
+      : existing && typeof existing === "object"
+        ? Object.entries(existing).map(([find, replacement]) => ({ find, replacement: String(replacement) }))
+        : [];
+    const tauriAliases = tauriModules.map((id) => ({ find: id, replacement: tauriMock }));
+    config.resolve = {
+      ...config.resolve,
+      alias: [...tauriAliases, ...existingAliases],
+    };
     return config;
   },
 };
