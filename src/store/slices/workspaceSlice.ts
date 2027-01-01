@@ -10,6 +10,7 @@ import { mergeRecent } from "@/lib/recentFiles";
 import { flushOpenEditors, openEditorsFor } from "@/lib/fileChanges";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 import type { StoreState } from "../index";
+import { forgetDateChanges } from "./calendarSlice";
 import { resetNoteSession } from "./noteSlice";
 
 export interface WorkspaceSlice {
@@ -257,6 +258,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
 
     // Start from a clean slate so nothing from the previous root leaks in.
     resetNoteSession();
+    forgetDateChanges();
     for (const run of Object.values(before.webPages)) run.stop.abort();
     set({
       webPages: {},

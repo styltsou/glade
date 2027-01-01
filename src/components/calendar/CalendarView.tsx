@@ -59,6 +59,9 @@ export function CalendarView({ root }: { root: string }) {
   // Obsidian may have changed its part.
   useEffect(() => void loadDaily(), [loadDaily]);
 
+  // The day its list points at may not be shown any more, as after midnight.
+  useEffect(() => setList(null), [month.year, month.month]);
+
   const show = (day: Day) => {
     if (!isWritableDay(day)) return;
     setList(null);

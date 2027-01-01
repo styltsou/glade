@@ -44,11 +44,13 @@ export function MonthGrid({
 }: MonthGridProps) {
   const grid = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
+  /** Whether the keyboard is on a day: its cell may be gone once today is another one. */
+  const inside = useRef(false);
   const days = monthDays(month, weekStart);
 
   // The day the keyboard went to may only be there now.
   useLayoutEffect(() => {
-    if (!moved.current) return;
+    if (!moved.current && !inside.current) return;
     moved.current = false;
     dayCell(grid.current, isoDay(cursor))?.focus();
   }, [cursor]);
@@ -74,7 +76,15 @@ export function MonthGrid({
   };
 
   return (
-    <div ref={grid} role="grid" aria-label={monthLabel(month)} onKeyDown={onKeyDown} className={className}>
+    <div
+      ref={grid}
+      role="grid"
+      aria-label={monthLabel(month)}
+      onKeyDown={onKeyDown}
+      className={className}
+      onFocus={(event) => (inside.current = !!(event.target as HTMLElement).dataset.day)}
+      onBlur={() => (inside.current = false)}
+    >
       <div role="row" className={cn("grid grid-cols-7", weekdayClassName)}>
         {weekdayNames(weekStart).map((name) => (
           <div key={name} role="columnheader" aria-label={name}>{name.slice(0, narrow ? 1 : 3)}</div>

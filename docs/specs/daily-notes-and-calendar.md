@@ -123,7 +123,7 @@ While a property is edited, the button beside its name is a menu with **Text**, 
 
 - The header has the month and year, buttons for the previous and next month, and **Today**.
 - Six weeks are always shown, so the grid doesn't change height between months. Days of other months are muted.
-- Today is marked with the accent color. It moves on at midnight, and when the window gets focus after the computer was asleep.
+- Today is marked with the accent color. It moves on at midnight, or within a minute of the computer waking up after it. A calendar on today goes along, also to a new month; one on another day or month stays there.
 - A day with a daily note has a dot by its number. Its other notes are listed below by title or file name, following **Show notes by**, sorted by time if they have one, then by name.
 - When they don't all fit, the last line says how many more there are and opens the full list.
 - In a pane too narrow or too low for titles, a day shows only dots, and clicking it opens its list.
@@ -146,7 +146,7 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 - **Remove from calendar** removes the `date` property, not the note.
 - While dragging, holding the note over the previous or next month button changes the month. `Escape` cancels.
 - A daily note can't be dragged: its day is its name. To move one, rename its file.
-- After a date is changed or removed here, a notice offers **Undo**. It puts the old value back only if the property hasn't changed since.
+- After a date is changed or removed here, a notice offers **Undo**. It puts the old value back only if the property hasn't changed since, also in a note that was renamed or moved meanwhile. The notice goes away when the window opens another folder.
 - **New note on this day** makes an untitled note with that `date`, in the folder new notes go to. It is named by its first title, and is removed again if left exactly as it was made.
 - If a note's properties can't be edited safely, nothing is changed and a message says why.
 
@@ -181,6 +181,9 @@ Points to watch:
 - **Open notes with unsaved text.** Changing a date from the calendar goes through the same path as Properties, so nothing being typed is lost.
 - **Older versions of Glade** drop the calendar's saved tab: they take its name for a missing file, and blank tabs aren't restored.
 
+- **Two windows can show the same note**, when one folder is inside the other. The watcher skips only what its own window wrote (`watch::writing`), so the other window hears about saves, renames and new notes like those of another program.
+- **Settings for the whole app**, such as **Week starts on**, are saved by every window. `src/lib/sharedSettings.ts` takes over what another window sets, which would otherwise be put back by the next save.
+
 ## Limits
 
 - Folder sync leaves out hidden files and Glade's own state. On a second computer, the daily note settings have to be entered again.
@@ -213,9 +216,10 @@ All four steps are built.
 - [x] An untouched daily note is removed. One that was changed, or wasn't made in this session, never is.
 - [x] Changing a day keeps the time, quotes, comments, line endings and all other lines byte for byte.
 - [x] The calendar follows a date changed in Properties, by saving a note and by another program.
-- [ ] It follows a renamed or deleted note. It reads the same list as the sidebar, but no test covers it.
-- [x] Today moves on at midnight, and when the window gets focus after the computer was asleep.
-- [ ] Switching folders shows the new folder's notes and settings, and two windows don't mix theirs.
+- [x] It follows notes and folders that are renamed, moved or deleted, in Glade or by another program. **Undo** finds a renamed note, and a deleted day can be made again at once.
+- [x] Today moves on at midnight, and after the computer was asleep, with or without the window getting focus. The keyboard stays in the grid.
+- [x] Switching folders shows the new folder's notes and settings, and two windows don't mix theirs.
+- [x] A window hears what another one writes or renames in the same folder, and takes over its settings.
 
 **To check in the desktop app**
 
@@ -223,9 +227,11 @@ On 2027-01-01 a script drove the real app on Linux (WebKitGTK, in a headless ses
 
 The same day a script drove the calendar in the real app: dragging a note and **Undo** on a file with Windows line endings, quotes and a comment, changes by another program, a new note on a day with and without a title, a date set in Properties, and **Remove from calendar**, all checked on disk. The pointer events came from the script, not from a mouse. With 5,000 dated notes, changing the month took 20 to 30 ms. The month view, the day's list, the date picker and the small layout were looked at and used in a browser, over the stand-in.
 
+On 2027-01-02 a script drove three windows of the real app on Linux at once: a folder, a folder inside it, and another folder. Each showed its own notes and settings. A changed date, typing, a rename, a new note and a deletion in one reached the other in about half a second, without a false warning in either. **Week starts on** was followed and kept.
+
 - [ ] Every action by mouse and by keyboard alone, in light and dark, in a full and a split pane.
 - [ ] `Cmd/Ctrl+Shift+D` reaches Glade on Linux and Windows, also while typing.
-- [ ] The app left open past midnight.
+- [ ] The app left open past a real midnight. Tests do this with a pretend clock.
 - [x] Changing months stays smooth with 5,000 dated notes.
 
 **To check in Obsidian**

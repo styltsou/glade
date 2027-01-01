@@ -7,7 +7,7 @@ import { changeFiles, isWithin, openEditorsFor, relocatePath, scheduleWrite } fr
 import * as T from "@/lib/tabs";
 import { mapCards } from "./homeSlice";
 import { isAbsolutePath } from "@/lib/links";
-import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
+import { baseName, dirName, isPdfPath, isUntitled } from "@/lib/paths";
 import type { PageNote } from "@/lib/webPage";
 import { splitNoteTitle } from "@/lib/noteTitle";
 import { headingText } from "@/lib/pastedNote";
@@ -144,7 +144,27 @@ export function keepFresh(path: string, text: string, folders: string[]): void {
   for (const folder of folders) freshFolders.add(folder);
 }
 
-/** Settles once no such note is being removed any more, so one can be made again under its name. */
+/** None of these in `scope` are removed any more, as the notes there were deleted. */
+function forgetFresh(scope: string): void {
+  for (const fresh of [freshNotes, freshText, freshFolders]) {
+    for (const path of [...fresh.keys()]) if (isWithin(path, scope)) fresh.delete(path);
+  }
+}
+
+/** They follow a move, but one that was given another name is kept, like its old path for another note. */
+function moveFresh(from: string, to: string): void {
+  const notes = [...freshNotes].filter((path) => isWithin(path, from));
+  const texts = [...freshText].filter(([path]) => isWithin(path, from));
+  const folders = [...freshFolders].filter((path) => path !== from && isWithin(path, from));
+  forgetFresh(from);
+  const moved = (path: string) => relocatePath(path, from, to);
+  const kept = (path: string) => baseName(moved(path)) !== baseName(path);
+  for (const path of notes) if (!kept(path)) freshNotes.add(moved(path));
+  for (const [path, text] of texts) if (!kept(path)) freshText.set(moved(path), text);
+  for (const path of folders) freshFolders.add(moved(path));
+}
+
+/** Settles once no such note is being removed any more, nor one deleted, so one can be made again under its name. */
 let discards: Promise<unknown> = Promise.resolve();
 export const discardsDone = () => discards;
 
@@ -260,6 +280,7 @@ function createFileOps(set: SetState, get: GetState) {
           }
           return { ...(moved ? movedState(state, scope, to) : {}), noteCache, activeNote };
         });
+        if (scope !== null && to !== null && to !== scope) moveFresh(scope, to);
         if (scope !== null && to !== null) notifyNoteMove({ scope: assistantScope, from: scope, to });
       },
     });
@@ -674,50 +695,24 @@ const noteActions = (
   },
 
   deleteEntry: async (path: string) => {
-    const { activeNote, entries, noteCache, pinnedNotes, folderNotes } = get();
-    
-    const newEntries = removeEntryFromTree(entries, path);
-
-    const newCache = { ...noteCache };
-    delete newCache[path];
-    if (path.includes('/')) {
-      const folderPrefix = path + '/';
-      for (const cachePath of Object.keys(newCache)) {
-        if (cachePath.startsWith(folderPrefix)) {
-          delete newCache[cachePath];
-        }
-      }
-    }
-
-    const newPinned = pinnedNotes.filter((n: { path: string }) => {
-      if (n.path === path) return false;
-      if (path.includes('/')) {
-        const folderPrefix = path + '/';
-        if (n.path.startsWith(folderPrefix)) return false;
-      }
-      return true;
-    });
-
-    const newFolderNotes = mapCards(folderNotes, (cards) => cards.filter((n) => {
-      if (n.path === path) return false;
-      if (path.includes('/')) {
-        const folderPrefix = path + '/';
-        if (n.path.startsWith(folderPrefix)) return false;
-      }
-      return true;
+    const remains = (other: string) => !isWithin(other, path);
+    // Its editor closes now, and would remove an untouched one for good before it is in the trash.
+    forgetFresh(path);
+    set((state: StoreState) => ({
+      entries: removeEntryFromTree(state.entries, path),
+      // Without this, a day's deleted note would be opened instead of made again.
+      idToPath: Object.fromEntries(Object.entries(state.idToPath).filter(([, p]) => remains(p))),
+      activeNote: state.activeNote && !remains(state.activeNote.path) ? null : state.activeNote,
+      noteCache: Object.fromEntries(Object.entries(state.noteCache).filter(([p]) => remains(p))),
+      pinnedNotes: state.pinnedNotes.filter((n) => remains(n.path)),
+      folderNotes: mapCards(state.folderNotes, (cards) => cards.filter((n) => remains(n.path))),
     }));
-
-    set({
-      entries: newEntries,
-      activeNote: activeNote?.path === path ? null : activeNote,
-      noteCache: newCache,
-      pinnedNotes: newPinned,
-      folderNotes: newFolderNotes,
-    });
     get().tabsRemovePath(path);
-    
+
     try {
-      await invoke("delete_entry", { path });
+      const deleted = invoke("delete_entry", { path });
+      discards = Promise.all([discards, deleted.catch(() => {})]);
+      await deleted;
       get().loadFolderNotes();
       // What was pinned in a deleted folder is no longer pinned.
       get().loadPinned();
