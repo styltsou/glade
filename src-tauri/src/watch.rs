@@ -1,10 +1,12 @@
 //! Keeping Glade in step with files changed by other programs (editors, git,
 //! sync tools), and telling Glade's own writes apart from those.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::io;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -22,7 +24,43 @@ use crate::workspace::{Target, Workspaces};
 /// current content hashes differently was changed by someone else.
 static KNOWN: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
 /// Only actual app writes may suppress an external event; a preview read must not hide it.
-static WRITTEN: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+static WRITTEN: Mutex<Option<HashMap<PathBuf, Written>>> = Mutex::new(None);
+
+struct Written {
+    hash: u64,
+    /// The window that wrote it, which knows. Any other showing the file has to be told.
+    by: Option<String>,
+}
+
+thread_local! {
+    static WRITER: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// While this is held, files are written and moved for one window. It can't be held across an
+/// `await`, after which a command may go on in another thread.
+pub struct Writing {
+    before: Option<String>,
+    _this_thread: PhantomData<*const ()>,
+}
+
+pub fn writing(window: &tauri::Window) -> Writing {
+    writing_for(window.label())
+}
+
+fn writing_for(label: &str) -> Writing {
+    Writing { before: WRITER.replace(Some(label.to_string())), _this_thread: PhantomData }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        WRITER.replace(self.before.take());
+    }
+}
+
+/// Whether `label`'s window did this itself. What no window did counts as everyone's own.
+fn is_own(by: &Option<String>, label: &str) -> bool {
+    by.as_deref().is_none_or(|by| by == label)
+}
 
 pub fn content_hash(bytes: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
@@ -43,27 +81,41 @@ fn known_hash(path: &Path) -> Option<u64> {
 }
 
 /// Moves Glade made itself, briefly, so the watcher doesn't report them back as someone else's.
-static OWN_MOVES: Mutex<Vec<(PathBuf, PathBuf, Instant)>> = Mutex::new(Vec::new());
+static OWN_MOVES: Mutex<Vec<OwnMove>> = Mutex::new(Vec::new());
 const OWN_MOVE_WINDOW: Duration = Duration::from_secs(30);
 
-fn was_own_move(from: &Path, to: &Path) -> bool {
+struct OwnMove {
+    from: PathBuf,
+    to: PathBuf,
+    at: Instant,
+    by: Option<String>,
+}
+
+/// Whether Glade made this move, for `label`'s window if one is given.
+fn was_own_move(from: &Path, to: &Path, label: Option<&str>) -> bool {
     let mut moves = OWN_MOVES.lock().unwrap();
-    moves.retain(|(_, _, at)| at.elapsed() < OWN_MOVE_WINDOW);
-    moves.iter().any(|(f, t, _)| f == from && t == to)
+    moves.retain(|m| m.at.elapsed() < OWN_MOVE_WINDOW);
+    moves.iter().any(|m| m.from == from && m.to == to && label.is_none_or(|label| is_own(&m.by, label)))
+}
+
+fn relocate_keys<T>(paths: &mut HashMap<PathBuf, T>, from: &Path, to: &Path) {
+    paths.retain(|path, _| !path.starts_with(to));
+    *paths = std::mem::take(paths)
+        .into_iter()
+        .map(|(path, value)| (crate::links::relocate(&path, from, to).unwrap_or(path), value))
+        .collect();
 }
 
 /// A file or folder was moved by Glade: what it knew about the files follows,
 /// so the watcher doesn't report the new paths as someone else's change.
 pub fn record_moved(from: &Path, to: &Path) {
-    OWN_MOVES.lock().unwrap().push((from.to_path_buf(), to.to_path_buf(), Instant::now()));
-    for hashes in [&KNOWN, &WRITTEN] {
-        let mut guard = hashes.lock().unwrap();
-        let Some(known) = guard.as_mut() else { continue };
-        known.retain(|path, _| !path.starts_with(to));
-        *known = std::mem::take(known)
-            .into_iter()
-            .map(|(path, hash)| (crate::links::relocate(&path, from, to).unwrap_or(path), hash))
-            .collect();
+    let by = WRITER.with_borrow(Clone::clone);
+    OWN_MOVES.lock().unwrap().push(OwnMove { from: from.to_path_buf(), to: to.to_path_buf(), at: Instant::now(), by });
+    if let Some(known) = KNOWN.lock().unwrap().as_mut() {
+        relocate_keys(known, from, to);
+    }
+    if let Some(written) = WRITTEN.lock().unwrap().as_mut() {
+        relocate_keys(written, from, to);
     }
 }
 
@@ -72,7 +124,7 @@ pub fn write_file(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
     std::fs::write(path, content.as_ref())?;
     record_known(path, content.as_ref());
     WRITTEN.lock().unwrap().get_or_insert_with(HashMap::new)
-        .insert(path.to_path_buf(), content_hash(content.as_ref()));
+        .insert(path.to_path_buf(), Written { hash: content_hash(content.as_ref()), by: WRITER.with_borrow(Clone::clone) });
     Ok(())
 }
 
@@ -87,7 +139,7 @@ pub fn forget_written(path: &Path) {
 /// Whether a file's content is what Glade itself last wrote there (a save of the user's typing).
 pub fn saved_by_glade(path: &Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else { return false };
-    let written = WRITTEN.lock().unwrap().as_ref().and_then(|hashes| hashes.get(path).copied());
+    let written = WRITTEN.lock().unwrap().as_ref().and_then(|files| files.get(path).map(|file| file.hash));
     written == Some(content_hash(&bytes))
 }
 
@@ -141,8 +193,9 @@ pub struct ExternalMove {
 }
 
 /// The renames among `renames` (both sides seen by the watcher) that Glade should follow:
-/// another program's, inside the folder, of a note or a folder, and not into or out of ignored places.
-pub fn external_moves(root: &Path, renames: &[(PathBuf, PathBuf)]) -> Vec<ExternalMove> {
+/// another program's or another window's, inside the folder, of a note or a folder, and not into or
+/// out of ignored places.
+pub fn external_moves(label: &str, root: &Path, renames: &[(PathBuf, PathBuf)]) -> Vec<ExternalMove> {
     let relative = |path: &Path| -> Option<String> {
         let rel = path.strip_prefix(root).ok()?;
         let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -150,7 +203,7 @@ pub fn external_moves(root: &Path, renames: &[(PathBuf, PathBuf)]) -> Vec<Extern
     };
     renames
         .iter()
-        .filter(|(from, to)| !was_own_move(from, to))
+        .filter(|(from, to)| !was_own_move(from, to, Some(label)))
         .filter(|(from, to)| !is_ignored(root, from) && !is_ignored(root, to))
         .filter(|(from, to)| to.is_dir() || vault::is_document(to) || vault::is_document(from))
         .filter_map(|(from, to)| Some(ExternalMove { from: relative(from)?, to: relative(to)? }))
@@ -184,8 +237,9 @@ pub struct Outcome {
     pub assets_changed: bool,
 }
 
-/// Turn raw changed paths into what Glade should react to.
+/// Turn raw changed paths into what `label`'s window should react to.
 pub fn process_paths(
+    label: &str,
     root: &Path,
     loose_file: Option<&Path>,
     paths: Vec<PathBuf>,
@@ -203,8 +257,9 @@ pub fn process_paths(
         let exists = p.exists();
         let markdown = vault::is_markdown(&p);
         if markdown {
-            // Glade's own save: the app already knows what it wrote, so nothing is rescanned.
-            let written = WRITTEN.lock().unwrap().as_ref().and_then(|hashes| hashes.get(&p).copied());
+            // The window's own save: it already knows what it wrote, so nothing is rescanned.
+            let written = WRITTEN.lock().unwrap().as_ref()
+                .and_then(|files| files.get(&p).filter(|file| is_own(&file.by, label)).map(|file| file.hash));
             if written.is_some_and(|hash| std::fs::read(&p).is_ok_and(|bytes| content_hash(&bytes) == hash)) {
                 continue;
             }
@@ -258,7 +313,7 @@ pub fn restart(app: &AppHandle, label: &str) {
         };
         // A folder window follows renames made by other programs, as it does its own.
         let renames = paired_renames(&events);
-        let moves = if loose_file.is_none() { external_moves(&root, &renames) } else { Vec::new() };
+        let moves = if loose_file.is_none() { external_moves(&window_label, &root, &renames) } else { Vec::new() };
         let mut paths = changed_paths(events);
         paths.sort();
         paths.dedup();
@@ -275,12 +330,13 @@ pub fn restart(app: &AppHandle, label: &str) {
             return;
         }
 
-        let mut outcome = process_paths(&root, loose_file.as_deref(), paths);
+        let mut outcome = process_paths(&window_label, &root, loose_file.as_deref(), paths);
         if !moves.is_empty() {
             vault::invalidate_vault_cache();
             outcome.tree_changed = true;
         }
-        for (from, to) in &followed {
+        // What another window moved was recorded there.
+        for (from, to) in followed.iter().filter(|(from, to)| !was_own_move(from, to, None)) {
             record_moved(from, to);
         }
         for movement in moves {
@@ -346,15 +402,15 @@ mod tests {
         let root = dir.path();
         let file = root.join("Report.PDF");
         std::fs::write(&file, b"%PDF-1.7").unwrap();
-        let changed = process_paths(root, None, vec![file.clone()]);
+        let changed = process_paths("main", root, None, vec![file.clone()]);
         assert!(changed.tree_changed);
         assert_eq!(changed.external, [(file.clone(), "modified")]);
         let renamed = root.join("Renamed.pdf");
         std::fs::rename(&file, &renamed).unwrap();
-        assert_eq!(external_moves(root, &[(file.clone(), renamed)]), [ExternalMove {
+        assert_eq!(external_moves("main", root, &[(file.clone(), renamed)]), [ExternalMove {
             from: "Report.PDF".into(), to: "Renamed.pdf".into(),
         }]);
-        let removed = process_paths(root, None, vec![file.clone()]);
+        let removed = process_paths("main", root, None, vec![file.clone()]);
         assert!(removed.tree_changed);
         assert_eq!(removed.external, [(file, "removed")]);
     }
@@ -400,7 +456,7 @@ mod tests {
                 paths.extend(events.into_iter().flat_map(|e| e.event.paths));
             }
         }
-        let outcome = process_paths(&root, None, paths);
+        let outcome = process_paths("main", &root, None, paths);
         assert!(outcome.tree_changed);
         assert!(outcome.external.iter().any(|(p, k)| p.ends_with("new.md") && *k == "modified"));
         assert!(!outcome.external.iter().any(|(p, _)| p.to_string_lossy().contains("node_modules")));
@@ -429,7 +485,7 @@ mod tests {
                 renames.extend(paired_renames(&events));
             }
         }
-        assert_eq!(external_moves(&root, &renames), [ExternalMove { from: "projects/old.md".into(), to: "projects/new.md".into() }]);
+        assert_eq!(external_moves("main", &root, &renames), [ExternalMove { from: "projects/old.md".into(), to: "projects/new.md".into() }]);
     }
 
     #[test]
@@ -445,13 +501,13 @@ mod tests {
         let pair = |from: &str, to: &str| (root.join(from), root.join(to));
 
         // A folder, and a note, renamed by someone else.
-        assert_eq!(external_moves(&root, &[pair("old-archive", "archive"), pair("notes/a.md", "notes/b.md")]), [
+        assert_eq!(external_moves("main", &root, &[pair("old-archive", "archive"), pair("notes/a.md", "notes/b.md")]), [
             ExternalMove { from: "old-archive".into(), to: "archive".into() },
             ExternalMove { from: "notes/a.md".into(), to: "notes/b.md".into() },
         ]);
         // Glade's own move, other files, and moves into ignored folders are not followed.
         record_moved(&root.join("notes/x.md"), &root.join("notes/c.md"));
-        assert!(external_moves(&root, &[pair("notes/x.md", "notes/c.md"), pair("notes/pic.png", "notes/picture.png"), pair("notes/b.md", "node_modules/b.md")]).is_empty());
+        assert!(external_moves("main", &root, &[pair("notes/x.md", "notes/c.md"), pair("notes/pic.png", "notes/picture.png"), pair("notes/b.md", "node_modules/b.md")]).is_empty());
     }
 
     #[test]
@@ -479,7 +535,7 @@ mod tests {
         assert!(changed_paths(events).is_empty(), "reading must not appear as a file change");
         std::fs::write(&file, "edited externally").unwrap();
         let events = rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
-        let outcome = process_paths(&root, None, changed_paths(events));
+        let outcome = process_paths("main", &root, None, changed_paths(events));
         assert!(outcome.external.iter().any(|(path, kind)| path == &file && *kind == "modified"));
     }
 
@@ -506,8 +562,8 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && !(external.contains(&(new.clone(), "modified")) && external.contains(&(old.clone(), "modified"))) {
             if let Ok(Ok(events)) = rx.recv_timeout(Duration::from_millis(500)) {
-                assert!(external_moves(&root, &paired_renames(&events)).is_empty());
-                external.extend(process_paths(&root, None, changed_paths(events)).external);
+                assert!(external_moves("main", &root, &paired_renames(&events)).is_empty());
+                external.extend(process_paths("main", &root, None, changed_paths(events)).external);
             }
         }
         external.sort();
@@ -525,7 +581,7 @@ mod tests {
         assert!(vault::build_vault_tree(root).unwrap().is_empty());
         vault::set_tags_cache(root, vec![]);
         std::fs::write(&file, "# AI progress\n").unwrap();
-        let outcome = process_paths(root, None, vec![file.clone()]);
+        let outcome = process_paths("main", root, None, vec![file.clone()]);
         assert!(outcome.tree_changed);
         let entries = vault::build_vault_tree(root).unwrap();
         assert_eq!(entries.len(), 1);
@@ -533,11 +589,11 @@ mod tests {
         assert!(vault::get_tags_cache(root).is_none());
 
         std::fs::write(&file, "# Updated progress\n").unwrap();
-        process_paths(root, None, vec![file.clone()]);
+        process_paths("main", root, None, vec![file.clone()]);
         assert_eq!(vault::build_vault_tree(root).unwrap()[0].name, "Updated progress");
 
         std::fs::remove_file(&file).unwrap();
-        process_paths(root, None, vec![file]);
+        process_paths("main", root, None, vec![file]);
         assert!(vault::build_vault_tree(root).unwrap().is_empty());
     }
 
@@ -547,7 +603,7 @@ mod tests {
         let file = dir.path().join("preview.md");
         std::fs::write(&file, "changed elsewhere").unwrap();
         record_known(&file, b"changed elsewhere");
-        let outcome = process_paths(dir.path(), None, vec![file.clone()]);
+        let outcome = process_paths("main", dir.path(), None, vec![file.clone()]);
         assert_eq!(outcome.external, vec![(file, "modified")]);
     }
 
@@ -556,15 +612,48 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.md");
         write_file(&file, "saved by Glade").unwrap();
-        let outcome = process_paths(dir.path(), None, vec![file.clone()]);
+        let outcome = process_paths("main", dir.path(), None, vec![file.clone()]);
         // Every autosave would otherwise rescan the whole folder.
         assert!(!outcome.tree_changed && !outcome.assets_changed);
         assert!(outcome.external.is_empty());
         // Someone else's write to the same note is still reported.
         std::fs::write(&file, "theirs").unwrap();
-        let outcome = process_paths(dir.path(), None, vec![file]);
+        let outcome = process_paths("main", dir.path(), None, vec![file]);
         assert!(outcome.tree_changed);
         assert_eq!(outcome.external.len(), 1);
+    }
+
+    #[test]
+    fn a_write_or_move_by_one_window_is_news_to_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let (old, new) = (root.join("old.md"), root.join("new.md"));
+        {
+            let _writing = writing_for("main");
+            write_file(&old, "---\ndate: 2027-01-05\n---\n").unwrap();
+        }
+        assert!(process_paths("main", &root, None, vec![old.clone()]).external.is_empty());
+        let other = process_paths("other", &root, None, vec![old.clone()]);
+        assert!(other.tree_changed);
+        assert_eq!(other.external, [(old.clone(), "modified")]);
+        // Written in the other one since, which is then the one that knows.
+        {
+            let _writing = writing_for("other");
+            write_file(&old, "theirs").unwrap();
+        }
+        assert!(process_paths("other", &root, None, vec![old.clone()]).external.is_empty());
+        assert_eq!(process_paths("main", &root, None, vec![old.clone()]).external.len(), 1);
+
+        {
+            let _writing = writing_for("main");
+            crate::relocate::rename_no_replace(&old, &new).unwrap();
+        }
+        let renames = [(old.clone(), new.clone())];
+        assert!(external_moves("main", &root, &renames).is_empty());
+        assert_eq!(external_moves("other", &root, &renames), [ExternalMove { from: "old.md".into(), to: "new.md".into() }]);
+        assert!(was_own_move(&old, &new, None));
+        // Nothing is left behind for what is written for no window.
+        assert!(WRITER.with_borrow(Option::is_none));
     }
 
     #[test]
@@ -572,16 +661,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let image = dir.path().join("picture.png");
         std::fs::write(&image, b"image").unwrap();
-        let outcome = process_paths(dir.path(), None, vec![image.clone()]);
+        let outcome = process_paths("main", dir.path(), None, vec![image.clone()]);
         // Images refresh what shows them, without rescanning the folder.
         assert!(outcome.assets_changed && !outcome.tree_changed);
         assert!(outcome.external.is_empty());
         std::fs::remove_file(&image).unwrap();
-        let outcome = process_paths(dir.path(), None, vec![image]);
+        let outcome = process_paths("main", dir.path(), None, vec![image]);
         assert!(outcome.assets_changed && !outcome.tree_changed);
         // A new folder still refreshes the tree.
         std::fs::create_dir(dir.path().join("new")).unwrap();
-        assert!(process_paths(dir.path(), None, vec![dir.path().join("new")]).tree_changed);
+        assert!(process_paths("main", dir.path(), None, vec![dir.path().join("new")]).tree_changed);
     }
 
     #[test]
@@ -593,7 +682,7 @@ mod tests {
         assert!(is_ignored(root, &root.join(".git/x.md")));
         assert!(is_ignored(root, &root.join(".obsidian/x.md")));
         assert!(!is_ignored(root, &root.join("private/a.md")));
-        let outcome = process_paths(root, None, vec![root.join("private/a.md")]);
+        let outcome = process_paths("main", root, None, vec![root.join("private/a.md")]);
         assert!(outcome.tree_changed && outcome.external.len() == 1);
     }
 }

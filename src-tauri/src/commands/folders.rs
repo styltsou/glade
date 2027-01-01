@@ -140,9 +140,8 @@ pub async fn get_workspace_ui(window: tauri::Window) -> Result<workspace_state::
 #[tauri::command]
 pub async fn save_workspace_ui(window: tauri::Window, ui: workspace_state::UiState) -> Result<(), AppError> {
     let root = crate::workspace::root_for(&window)?;
-    let mut state = workspace_state::load(&root)?;
-    state.apply_ui(ui);
-    workspace_state::save(&root, &state)
+    workspace_state::update(&root, |state| state.apply_ui(ui))?;
+    Ok(())
 }
 
 /// Whether this window's folder still holds keys older Glade versions wrote.
@@ -163,6 +162,7 @@ fn clear_pending(root: &Path) -> Result<(), AppError> {
 /// Remove legacy `id`/`pinned` keys from this folder's notes (user accepted).
 #[tauri::command]
 pub async fn cleanup_legacy(window: tauri::Window) -> Result<usize, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let changed = crate::migration::cleanup_legacy_keys(&root)?;
     clear_pending(&root)?;

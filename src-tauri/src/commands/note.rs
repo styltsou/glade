@@ -143,6 +143,7 @@ pub async fn write_note(
     content: String,
     force: Option<bool>,
 ) -> Result<(), AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
     write_body_checked(&crate::workspace::resolve_markdown(&vault_path, &path)?, &content, force.unwrap_or(false))?;
     Ok(())
@@ -181,6 +182,7 @@ pub async fn set_property(
     value: frontmatter::NewValue,
     mode: Option<frontmatter::PropertyWriteMode>,
 ) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     check_key(&key)?;
     let root = crate::workspace::root_for(&window)?;
     let full = crate::workspace::resolve_markdown(&root, &path)?;
@@ -192,6 +194,7 @@ pub async fn set_property(
 /// Rename a property in one edit, preserving the original value and its formatting.
 #[tauri::command]
 pub async fn rename_property(window: tauri::Window, path: String, key: String, new_key: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let new_key = new_key.trim();
     check_key(new_key)?;
     if key.eq_ignore_ascii_case("tags") || new_key.eq_ignore_ascii_case("tags") {
@@ -207,6 +210,7 @@ pub async fn rename_property(window: tauri::Window, path: String, key: String, n
 /// Replace the whole frontmatter text (the "Edit as text" dialog).
 #[tauri::command]
 pub async fn set_frontmatter_text(window: tauri::Window, path: String, text: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let full = crate::workspace::resolve_markdown(&root, &path)?;
     let updated = edit_frontmatter(&full, |c| frontmatter::replace_yaml(c, &text))?;
@@ -217,6 +221,7 @@ pub async fn set_frontmatter_text(window: tauri::Window, path: String, text: Str
 /// Remove one property (its lines only; the whole block if it was the last).
 #[tauri::command]
 pub async fn remove_property(window: tauri::Window, path: String, key: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let full = crate::workspace::resolve_markdown(&root, &path)?;
     let updated = edit_frontmatter(&full, |c| frontmatter::remove_key(c, &key))?;
@@ -261,6 +266,7 @@ fn copy_stem(dir: &Path, stem: &str, ext: &str) -> String {
 /// Create a new, empty note in the given folder (or the root). No frontmatter.
 #[tauri::command]
 pub async fn create_note(window: tauri::Window, folder: Option<String>) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
 
     let target_dir = match &folder {
@@ -308,6 +314,7 @@ pub fn create_note_at(root: &Path, path: &str, content: &str) -> Result<std::pat
 
 #[tauri::command]
 pub async fn create_note_with(window: tauri::Window, path: String, content: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let full = create_note_at(&root, &path, &content)?;
     vault::invalidate_vault_cache();
@@ -428,6 +435,7 @@ fn title_file_name_at(root: &Path, path: &str) -> Result<Option<String>, AppErro
 
 #[tauri::command]
 pub async fn set_note_title(window: tauri::Window, path: String, title: String) -> Result<(), AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     set_title_at(&root, &path, &title)?;
     vault::invalidate_vault_cache();
@@ -436,6 +444,7 @@ pub async fn set_note_title(window: tauri::Window, path: String, title: String) 
 
 #[tauri::command]
 pub async fn name_untitled_note(window: tauri::Window, path: String) -> Result<String, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let renamed = name_untitled_at(&root, &path)?;
     if renamed != path {
@@ -447,6 +456,7 @@ pub async fn name_untitled_note(window: tauri::Window, path: String) -> Result<S
 
 #[tauri::command]
 pub async fn rename_note_file(window: tauri::Window, path: String, name: String) -> Result<String, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let renamed = rename_file_at(&root, &path, &name)?;
     if renamed != path {
@@ -466,6 +476,7 @@ pub async fn title_file_name(window: tauri::Window, path: String) -> Result<Opti
 /// the file (H1) gets " (copy)" appended.
 #[tauri::command]
 pub async fn duplicate_note(window: tauri::Window, path: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
     let full_path = crate::workspace::resolve_markdown(&vault_path, &path)?;
 

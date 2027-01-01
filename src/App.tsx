@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { relativeTo } from "@/lib/paths";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { followSharedSettings } from "@/lib/sharedSettings";
 import { useStore } from "@/store";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -147,6 +148,8 @@ function App() {
     const timer = setTimeout(() => void showWindowOnce(), 150);
     return () => clearTimeout(timer);
   }, []);
+
+  useEffect(() => followSharedSettings(), []);
 
   // The backend routes opens (CLI, file manager, Home) to this window.
   useEffect(() => {

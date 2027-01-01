@@ -147,6 +147,7 @@ pub async fn create_folder(window: tauri::Window, path: String) -> Result<(), Ap
 /// Rename a folder inside the vault.
 #[tauri::command]
 pub async fn rename_folder(window: tauri::Window, path: String, new_name: String) -> Result<String, AppError> {
+    let _writing = crate::watch::writing(&window);
     let new_name = new_name.trim();
     
     if new_name.is_empty() {
@@ -219,6 +220,7 @@ fn move_at(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
 /// Move a file or directory to a new location in the vault.
 #[tauri::command]
 pub async fn move_entry(window: tauri::Window, from_path: String, to_path: String) -> Result<(), AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
     move_at(&vault_path, &from_path, &to_path)?;
 

@@ -1,6 +1,6 @@
 //! Changing a note's `date` from the calendar, and taking that back.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,15 @@ fn undone(content: &str, undo: &DateUndo) -> Result<String, FmError> {
     frontmatter::set_property_value(content, KEY, &NewValue::Scalar(was), Some(mode))
 }
 
+/// The note to change, which another program may have renamed or deleted meanwhile.
+fn existing(root: &Path, path: &str) -> Result<PathBuf, AppError> {
+    let full = crate::workspace::resolve_markdown(root, path)?;
+    if !full.is_file() {
+        return Err(AppError::NotFound("The note was moved or deleted".into()));
+    }
+    Ok(full)
+}
+
 fn change_date_at(full: &Path, expected: &str, date: Option<&str>) -> Result<(String, DateUndo), AppError> {
     let mut before = String::new();
     let updated = edit_frontmatter(full, |content| {
@@ -72,8 +81,9 @@ fn change_date_at(full: &Path, expected: &str, date: Option<&str>) -> Result<(St
 /// Change a note's `date`, or remove it. `expected` is the value the calendar shows.
 #[tauri::command]
 pub async fn change_note_date(window: tauri::Window, path: String, expected: String, date: Option<String>) -> Result<DateChange, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
-    let full = crate::workspace::resolve_markdown(&root, &path)?;
+    let full = existing(&root, &path)?;
     let (updated, undo) = change_date_at(&full, &expected, date.as_deref())?;
     vault::invalidate_vault_cache();
     Ok(DateChange { note: note_data(path, &full, &updated), undo })
@@ -81,8 +91,9 @@ pub async fn change_note_date(window: tauri::Window, path: String, expected: Str
 
 #[tauri::command]
 pub async fn undo_note_date(window: tauri::Window, path: String, undo: DateUndo) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
-    let full = crate::workspace::resolve_markdown(&root, &path)?;
+    let full = existing(&root, &path)?;
     let updated = edit_frontmatter(&full, |content| undone(content, &undo))?;
     vault::invalidate_vault_cache();
     Ok(note_data(path, &full, &updated))

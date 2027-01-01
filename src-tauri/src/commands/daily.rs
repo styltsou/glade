@@ -43,9 +43,8 @@ pub async fn get_daily_notes(window: tauri::Window) -> Result<DailyNotesInfo, Ap
 #[tauri::command]
 pub async fn set_daily_notes(window: tauri::Window, values: DailyNotes) -> Result<(), AppError> {
     let root = crate::workspace::root_for(&window)?;
-    let mut state = workspace_state::load(&root)?;
-    state.daily_notes = values;
-    workspace_state::save(&root, &state)
+    workspace_state::update(&root, |state| state.daily_notes = values)?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]
@@ -118,6 +117,7 @@ fn create_daily_at(root: &Path, path: &str, content: &str) -> Result<(PathBuf, b
 
 #[tauri::command]
 pub async fn create_daily_note(window: tauri::Window, path: String, content: String) -> Result<DailyNote, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let (full, created, folders) = create_daily_at(&root, &path, &content)?;
     vault::invalidate_vault_cache();

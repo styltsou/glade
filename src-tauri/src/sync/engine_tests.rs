@@ -1409,7 +1409,7 @@ fn a_synced_change_reaches_the_open_editor() {
     b.write("a.md", "new", minute(1));
     b.sync_clean(&service);
     a.sync_clean(&service);
-    let seen = watch::process_paths(&a.root(), None, vec![a.at("a.md")]);
+    let seen = watch::process_paths("main", &a.root(), None, vec![a.at("a.md")]);
     assert_eq!(seen.external, [(a.at("a.md"), "modified")]);
 }
 

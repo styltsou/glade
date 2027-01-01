@@ -81,3 +81,4 @@
 - Undo stays within the note you are in. It could bring back the note shown before it, or empty a note you had just opened, and save that.
 - Editing a title keeps accent marks visible, and saving a note keeps the editor in place.
 - PDFs open with a single loading state and open faster, especially the second time and when you switch back to one. Switching back to a PDF tab returns to the page and zoom you left. A loose PDF no longer reloads every time its window regains focus.
+- Two windows that show the same note, as when one folder is inside the other, stay in step: what you write, rename, or add in one appears in the other. The choices in Settings → Notes now reach every open window, and are no longer put back by another one.

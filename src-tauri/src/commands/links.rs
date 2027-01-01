@@ -22,6 +22,7 @@ pub async fn classify_links(window: tauri::Window, from: String, hrefs: Vec<Stri
 /// the open folder needs `confirmed` (the UI shows the full path first).
 #[tauri::command]
 pub async fn create_linked_note(window: tauri::Window, from: String, href: String, confirmed: bool) -> Result<String, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = root_for(&window)?;
     let target = create_note_for_link(&root, &from, &href, confirmed)?;
     vault::invalidate_vault_cache();
@@ -168,6 +169,7 @@ pub async fn preview_link_updates(window: tauri::Window, from: String, to: Strin
 /// Rewrite those links so they reach `to`.
 #[tauri::command]
 pub async fn apply_link_updates(window: tauri::Window, from: String, to: String) -> Result<usize, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = root_for(&window)?;
     let old = links::normalize(&root.join(&from));
     let new = links::normalize(&root.join(&to));

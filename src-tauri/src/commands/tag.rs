@@ -42,6 +42,7 @@ pub async fn list_tags(window: tauri::Window) -> Result<Vec<TagCount>, AppError>
 /// Update the tags for a specific note.
 #[tauri::command]
 pub async fn update_tags(window: tauri::Window, path: String, tags: Vec<String>) -> Result<(), AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
     let full_path = crate::workspace::resolve_markdown(&vault_path, &path)?;
 
@@ -82,6 +83,7 @@ fn renamed_tags(tags: &[String], from: &str, to: &str) -> Option<Vec<String>> {
 /// tag merges the two. Returns the notes that changed.
 #[tauri::command]
 pub async fn rename_tag(window: tauri::Window, from: String, to: String) -> Result<Vec<String>, AppError> {
+    let _writing = crate::watch::writing(&window);
     let vault_path = crate::workspace::root_for(&window)?;
     let to = to.trim().trim_start_matches('#').trim().to_string();
     if to.is_empty() || to.contains(',') || to.contains('\n') {

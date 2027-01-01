@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -173,12 +174,29 @@ pub fn save_in(base: &Path, root: &Path, state: &WorkspaceState) -> Result<(), A
     Ok(())
 }
 
+/// Commands run side by side: a window saves its tabs on its own, while pins and the daily note
+/// settings are changed by commands of theirs. Each would undo the other, or read half a file.
+static STATE: Mutex<()> = Mutex::new(());
+
 pub fn load(root: &Path) -> Result<WorkspaceState, AppError> {
+    let _one_at_a_time = STATE.lock().unwrap();
     Ok(load_in(&config::get_config_dir()?, root))
 }
 
-pub fn save(root: &Path, state: &WorkspaceState) -> Result<(), AppError> {
-    save_in(&config::get_config_dir()?, root, state)
+/// Change a folder's state. Nothing is written when it stays the same.
+pub fn update(root: &Path, change: impl FnOnce(&mut WorkspaceState)) -> Result<WorkspaceState, AppError> {
+    update_in(&config::get_config_dir()?, root, change)
+}
+
+fn update_in(base: &Path, root: &Path, change: impl FnOnce(&mut WorkspaceState)) -> Result<WorkspaceState, AppError> {
+    let _one_at_a_time = STATE.lock().unwrap();
+    let before = load_in(base, root);
+    let mut state = before.clone();
+    change(&mut state);
+    if state != before {
+        save_in(base, root, &state)?;
+    }
+    Ok(state)
 }
 
 /// Carry a folder's saved state to a new path (after the user locates a moved
@@ -212,51 +230,37 @@ pub fn discard_in(base: &Path, root: &Path) -> Result<(), AppError> {
 
 /// Pin a note (idempotent). Returns the updated state.
 pub fn pin(root: &Path, path: &str) -> Result<WorkspaceState, AppError> {
-    let mut state = load(root)?;
-    if !state.pinned.iter().any(|p| p == path) {
-        state.pinned.push(path.to_string());
-    }
-    save(root, &state)?;
-    Ok(state)
+    update(root, |state| {
+        if !state.pinned.iter().any(|p| p == path) {
+            state.pinned.push(path.to_string());
+        }
+    })
 }
 
 pub fn unpin(root: &Path, path: &str) -> Result<WorkspaceState, AppError> {
-    let mut state = load(root)?;
-    state.pinned.retain(|p| p != path);
-    save(root, &state)?;
-    Ok(state)
+    update(root, |state| state.pinned.retain(|p| p != path))
 }
 
 /// Rewrite a pinned path after a rename/move (used for notes and for folders:
 /// any pinned path under `from` follows).
 pub fn rename_path(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
-    let mut state = load(root)?;
     let prefix = format!("{}/", from.trim_end_matches('/'));
-    let mut changed = false;
-    for p in state.pinned.iter_mut() {
-        if p == from {
-            *p = to.to_string();
-            changed = true;
-        } else if let Some(rest) = p.strip_prefix(&prefix) {
-            *p = format!("{}/{}", to.trim_end_matches('/'), rest);
-            changed = true;
+    update(root, |state| {
+        for p in state.pinned.iter_mut() {
+            if p == from {
+                *p = to.to_string();
+            } else if let Some(rest) = p.strip_prefix(&prefix) {
+                *p = format!("{}/{}", to.trim_end_matches('/'), rest);
+            }
         }
-    }
-    if changed {
-        save(root, &state)?;
-    }
+    })?;
     Ok(())
 }
 
 /// Drop pinned paths under `path` (note or folder deleted).
 pub fn forget_path(root: &Path, path: &str) -> Result<(), AppError> {
-    let mut state = load(root)?;
     let prefix = format!("{}/", path.trim_end_matches('/'));
-    let before = state.pinned.len();
-    state.pinned.retain(|p| p != path && !p.starts_with(&prefix));
-    if state.pinned.len() != before {
-        save(root, &state)?;
-    }
+    update(root, |state| state.pinned.retain(|p| p != path && !p.starts_with(&prefix)))?;
     Ok(())
 }
 
@@ -275,6 +279,25 @@ mod tests {
         assert_eq!(load_in(base.path(), root.path()).pinned, vec!["a.md"]);
         // Nothing was created inside the user's folder.
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn changes_made_at_the_same_time_are_all_kept() {
+        let base = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (base, root) = (base.path(), root.path());
+        update_in(base, root, |state| state.daily_notes.folder = Some("daily".into())).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| for i in 0..50 {
+                update_in(base, root, |state| state.apply_ui(UiState { active_tab: i, ..Default::default() })).unwrap();
+            });
+            scope.spawn(|| for i in 0..50 {
+                update_in(base, root, |state| state.pinned.push(format!("{i}.md"))).unwrap();
+            });
+        });
+        let state = load_in(base, root);
+        assert_eq!((state.pinned.len(), state.active_tab), (50, 49));
+        assert_eq!(state.daily_notes.folder.as_deref(), Some("daily"));
     }
 
     #[test]

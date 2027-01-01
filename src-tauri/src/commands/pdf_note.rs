@@ -61,6 +61,7 @@ fn create_beside(root: &Path, pdf: &str, content: &str) -> Result<PathBuf, AppEr
 
 #[tauri::command]
 pub async fn create_pdf_note(window: tauri::Window, path: String, content: String) -> Result<NoteData, AppError> {
+    let _writing = crate::watch::writing(&window);
     let root = crate::workspace::root_for(&window)?;
     let full = create_beside(&root, &path, &content)?;
     vault::invalidate_vault_cache();
