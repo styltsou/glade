@@ -129,7 +129,7 @@ const CHECKBOX = "size-[18px]";
 
 /** Links, boxes and pictures do their own thing, and selected text is being copied. */
 function isOwnClick(event: MouseEvent) {
-  return !(event.target as Element).closest("a, input, img, button") && !window.getSelection()?.toString();
+  return !(event.target as Element).closest("a, input, :not(.missing-picture) > img, button") && !window.getSelection()?.toString();
 }
 
 /** Where a click on some shown Markdown lands in its source; from the keyboard, its end. */

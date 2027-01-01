@@ -30,7 +30,7 @@ export function useCover(address: string | null, notePath: string): { missing: b
     picture: (
       // As wide as the card and as tall as the picture, up to a point: a taller one shows its top.
       // One that isn't there is only hidden, so that it comes back with its file.
-      <div className={cn("max-h-64 overflow-hidden rounded-md bg-foreground/[0.04] not-last:mb-2", missing && "hidden")}>
+      <div className={cn("max-h-64 overflow-hidden rounded-md bg-foreground/[0.04] outline -outline-offset-1 outline-foreground/10 not-last:mb-2", missing && "hidden")}>
         <img
           src={src}
           alt=""

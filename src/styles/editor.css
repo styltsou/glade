@@ -1190,6 +1190,67 @@
   vertical-align: bottom;
 }
 
+/* An edge, or a picture in the color of the page would end nowhere. Drawn inside it, so nothing moves. */
+.card-notes.card-notes img:not(.ProseMirror-separator, .ProseMirror-selectednode, .image-caret) {
+  outline: 1px solid hsl(var(--foreground) / 0.1);
+  outline-offset: -1px;
+}
+
+/* In the place of a picture that isn't there: its description, or the name of its file, as the
+   card on the board has it. The picture lies over it unseen, to be pointed at and to come back. */
+.missing-picture {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0.25rem 0;
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-md);
+  background: hsl(var(--foreground) / 0.04);
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+  vertical-align: bottom;
+  outline: 1px solid hsl(var(--foreground) / 0.1);
+  outline-offset: -1px;
+}
+
+.missing-picture::before {
+  content: "";
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 2 20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.05-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.missing-picture::after {
+  content: attr(data-name);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.missing-picture img:not(.ProseMirror-separator),
+.card-notes.card-notes .missing-picture img:not(.ProseMirror-separator) {
+  position: absolute;
+  inset: 0;
+  /* Over the size it would have in a row of pictures. */
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  margin: 0;
+  opacity: 0;
+  cursor: text;
+}
+
+.missing-picture:has(.image-caret, .ProseMirror-selectednode) {
+  outline: 2px solid hsl(var(--ring) / 0.45);
+  outline-offset: 2px;
+}
+
 /* A width of its own (`![[a.png|300]]`) is the most it takes, as its height has a limit too. */
 .card-notes.card-notes img[style*="--embed-width"] {
   width: auto;

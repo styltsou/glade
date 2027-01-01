@@ -43,7 +43,7 @@ export const cardExtensions: AnyExtension[] = [
     const change = (next: object) => (extension as AnyExtension).configure({ ...options, ...next });
     if (name === "starterKit") return change({ hardBreak: false });
     if (name === "markdown") return change({ breaks: true });
-    if (name === "image") return change({ readTitle: ownTitle });
+    if (name === "image") return change({ readTitle: ownTitle, nameMissing: true });
     if (name === "slashCommands") return change({ omit: NOT_IN_CARDS });
     if (name === "placeholder") {
       return change({

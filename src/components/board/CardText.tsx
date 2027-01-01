@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
 import MarkdownIt from "markdown-it";
 import { parseWikiLinks } from "@/components/editor/extensions/wikiLinks";
-import { displayImageSrc } from "@/components/editor/extensions/LocalImage";
+import { displayImageSrc, imageName, missingImages, sizeKey } from "@/components/editor/extensions/LocalImage";
 import { openLightbox } from "@/components/Lightbox";
 import { embedOf, parseEmbeds } from "@/lib/embeds";
 import { openLink } from "@/lib/openLink";
@@ -50,7 +50,9 @@ markdown.renderer.rules.image = (tokens, index, options, env, self) => {
   else token.attrs = token.attrs!.filter(([name]) => name !== "title");
   // The card is what is dragged, not its picture.
   token.attrSet("draggable", "false");
-  return image(tokens, index, options, env, self);
+  const shown = token.attrGet("src")!;
+  const name = markdown.utils.escapeHtml(token.content || imageName(shown));
+  return `<span class="${missingImages.has(sizeKey(shown)) ? "missing-picture" : ""}" data-name="${name}">${image(tokens, index, options, env, self)}</span>`;
 };
 
 /** A card's Markdown. Its links open as they do in a note. */
@@ -67,6 +69,23 @@ export function CardText({ text, notePath, onToggle, className }: {
   const box = useRef<HTMLDivElement>(null);
   /** Ticking rewrites the text, which would drop the keyboard from the box. */
   const ticked = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    const settled = ({ type, target }: Event) => {
+      if (!(target instanceof HTMLImageElement)) return;
+      const key = sizeKey(target.getAttribute("src") ?? "");
+      if (type === "error") missingImages.add(key);
+      else missingImages.delete(key);
+      target.parentElement!.classList.toggle("missing-picture", type === "error");
+    };
+    // Neither bubbles, so they are caught on the way down.
+    element.addEventListener("load", settled, true);
+    element.addEventListener("error", settled, true);
+    return () => {
+      element.removeEventListener("load", settled, true);
+      element.removeEventListener("error", settled, true);
+    };
+  }, []);
   const pressed = useRef<{ line: string; was: boolean } | null>(null);
   useLayoutEffect(() => {
     if (ticked.current !== null) box.current?.querySelector<HTMLElement>(`input[data-line="${ticked.current}"]`)?.focus();
@@ -87,7 +106,8 @@ export function CardText({ text, notePath, onToggle, className }: {
     const target = event.target as Element;
     const link = target.closest("a");
     const line = target.getAttribute("data-line");
-    const picture = target.closest("img");
+    // There is nothing to look at in one that is missing: it is text like the rest.
+    const picture = target.closest<HTMLImageElement>(":not(.missing-picture) > img");
     if (!link && line === null && !picture) return;
     // Not a click on the card, and never the window leaving the app.
     event.stopPropagation();

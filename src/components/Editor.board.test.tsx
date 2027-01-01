@@ -477,6 +477,25 @@ describe("a board in a pane", () => {
       expect(pictures()).toHaveLength(2);
     });
 
+    it("are also on one that is missing, which shows its name, read or written, until it is back", async () => {
+      const shown = () => pictures().map((picture) => picture.closest<HTMLElement>(".missing-picture")?.dataset.name ?? null);
+      const settled = (type: string) => act(async () => { pictures()[1].dispatchEvent(new Event(type)); await new Promise((done) => requestAnimationFrame(done)); });
+      expect(shown()).toEqual([null, null]);
+      await settled("error");
+      expect(shown()).toEqual([null, "b.png"]);
+      await hover(pictures()[1]);
+      expect(tool("Use as cover")).not.toBeNull();
+      // There is nothing to look at, so a click on it writes, as on text.
+      await click(pictures()[1]);
+      await settle();
+      expect(dialog().querySelector(".ProseMirror")).not.toBeNull();
+      expect(shown()).toEqual([null, "b.png"]);
+      await settled("load");
+      expect(shown()).toEqual([null, null]);
+      await save();
+      expect(disk.body).toContain("    ![](a.png)\n\n    Why\n\n    ![](b.png)\n");
+    });
+
     it("leave a title that is being written as it is", async () => {
       await click(dialog().querySelector('[aria-label="Edit title"]')!);
       await hover(pictures()[0]);

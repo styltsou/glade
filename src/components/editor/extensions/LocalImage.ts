@@ -71,6 +71,20 @@ const sizes = new Map<string, ImageSize>();
 /** A picture's address, whatever its version. */
 export const sizeKey = (src: string) => src.replace(/[?&]glade_version=\d+$/, "");
 
+/** The pictures that turned out not to be there, by address. */
+export const missingImages = new Set<string>();
+
+/** What the file behind a shown address is called. */
+export function imageName(address: string): string {
+  if (/^data:/i.test(address)) return "Image";
+  const [path, query] = address.split("?");
+  try {
+    return (new URLSearchParams(query).get("embed") ?? decodeURIComponent(path)).split("/").pop() || address;
+  } catch {
+    return path.split("/").pop() || address;
+  }
+}
+
 const FROM_MARKDOWN = "data-from-markdown";
 /** An embed's own address, for when it is copied: what is shown can't tell it. */
 const EMBED = "data-embed";
@@ -143,9 +157,9 @@ function typedImage(text: string): { src: string; alt: string; title: string | n
  * Image whose stored `src` stays exactly as written in the markdown; only the
  * rendered element points at the local-image protocol.
  */
-export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: string) => string }>({
+export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: string) => string; nameMissing: boolean }>({
   addOptions() {
-    return { ...this.parent!(), /** What there is to read of a title, for its tooltip. */ readTitle: (title: string) => title };
+    return { ...this.parent!(), /** What there is to read of a title, for its tooltip. */ readTitle: (title: string) => title, /** A picture that isn't there shows its file's name. */ nameMissing: false };
   },
 
   addStorage() {
@@ -231,7 +245,7 @@ export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: strin
 
   addProseMirrorPlugins() {
     const editor = this.editor;
-    const { readTitle } = this.options;
+    const { readTitle, nameMissing } = this.options;
     return [
       ...(this.parent?.() ?? []),
       new Plugin({
@@ -248,11 +262,13 @@ export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: strin
             if (!(img instanceof HTMLImageElement) || img.classList.contains("ProseMirror-separator")) return;
             const src = sizeKey(img.getAttribute("src") ?? "");
             // One that can't be shown still has a place.
-            const size = event.type === "load" ? { width: img.naturalWidth, height: img.naturalHeight } : { width: 240, height: 160 };
+            const loaded = event.type === "load";
+            const turned = loaded ? missingImages.delete(src) : !missingImages.has(src) && !!missingImages.add(src);
+            const size = loaded ? { width: img.naturalWidth, height: img.naturalHeight } : { width: 240, height: 160 };
             const known = sizes.get(src);
-            if (known?.width === size.width && known.height === size.height) return;
+            const same = known?.width === size.width && known.height === size.height;
             sizes.set(src, size);
-            if (!img.closest("p.image-paragraph:not(.image-lone)")) return;
+            if (!(nameMissing && turned) && (same || !img.closest("p.image-paragraph:not(.image-lone)"))) return;
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => {
               if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta("localImagesChanged", true));
@@ -286,6 +302,8 @@ export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: strin
                   const width = embedOf(src)?.width;
                   if (display) found.push(Decoration.node(pos, pos + node.nodeSize, { src: display, ...(width && { width: String(width), style: `--embed-width: ${width}px` }) }));
                 }
+                const shown = nameMissing && displayImageSrc(src, paneNotePath(editor));
+                if (shown && missingImages.has(sizeKey(shown))) found.push(Decoration.inline(pos, pos + node.nodeSize, { nodeName: "span", class: "missing-picture", "data-name": node.attrs.alt || imageName(shown) }));
                 return false;
               }
               if (!node.isTextblock) return true;
@@ -351,6 +369,7 @@ export const LocalImage = Image.extend<ImageOptions & { readTitle: (title: strin
               if (!el || el.tagName !== "IMG" || el.classList.contains("ProseMirror-separator") || el.closest("a")) return false;
               if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
               const img = el as HTMLImageElement;
+              if (img.closest(".missing-picture")) return false;
               openLightbox(img.currentSrc || img.src, img.alt);
               return true;
             },
