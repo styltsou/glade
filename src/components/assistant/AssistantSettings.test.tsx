@@ -13,7 +13,7 @@ vi.mock("@/store/assistant", () => ({ useAssistant: {} }));
 let host: HTMLElement;
 let root: Root;
 
-const agent = (id: string, name: string, fields: object = {}) => ({ id, name, login: "", installed: true, version: "1.0.0", auth: "signed-in", account: null, supported: true, runtime: `/bin/${id}`, installable: false, source: "system", update: null, ...fields });
+const agent = (id: string, name: string, fields: object = {}) => ({ id, name, login: "", installed: true, version: "1.0.0", auth: "signed-in", account: null, supported: true, runtime: `/bin/${id}`, installable: false, source: "system", ...fields });
 const connected = () => [...host.querySelectorAll(".assistant-agent-row")].filter((row) => row.querySelector('[role="status"]:not([inert] *)')?.textContent === "Connected").map((row) => row.querySelector(".truncate")!.textContent);
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

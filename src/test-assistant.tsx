@@ -37,14 +37,13 @@ async function previewInstall(agent: string) {
   if (error) throw error;
 }
 const config = { agent: "codex" };
-// `?settings&agents=` shows other states: "signed-out", "missing" (Codex only), "none", "update" or "slow" (the first look ever, for 20 seconds).
+// `?settings&agents=` shows other states: "signed-out", "missing" (Codex only), "none" or "slow" (the first look ever, for 20 seconds).
 const agentState = new URLSearchParams(location.search).get("agents");
 if (agentState === "slow") localStorage.removeItem("glade-agents-v1");
 const changedAgents = <T extends { id: string }>(agents: T[]) => agents.map((agent) => {
   const missing = { installed: false, version: null, runtime: null, installable: agent.id !== "antigravity", source: null };
   if (agentState === "none" || (agentState === "missing" && agent.id === "codex")) return installed.has(agent.id) ? agent : { ...agent, ...missing };
   if (agentState === "signed-out" && agent.id === "codex") return { ...agent, auth: "login-required", account: null };
-  if (agentState === "update" && (agent.id === "codex" || agent.id === "opencode")) return { ...agent, source: "glade", update: "9.9.0" };
   return agent;
 });
 mockIPC((command, args) => {
@@ -57,10 +56,10 @@ mockIPC((command, args) => {
   if (command === "assistant_status") return { agent: a.agent, supported: true, available: true, executable: "/preview/codex-acp", reason: null };
   if (command === "assistant_agents" && agentState === "slow") return new Promise((resolve) => setTimeout(() => resolve([]), 20_000));
   if (command === "assistant_agents") return changedAgents([
-    { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", email: "me@example.com", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
-    { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: installed.has("claude") ? "/preview/claude" : null, installable: true, source: null, update: null },
-    { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
-    { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system", update: null },
+    { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", email: "me@example.com", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system" },
+    { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: installed.has("claude") ? "/preview/claude" : null, installable: true, source: null },
+    { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade" },
+    { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system" },
   ]);
   if (command === "assistant_auth_methods") return [
     { id: "oauth-personal", name: "Google account", description: "Sign in with Google in your browser", kind: "browser" },

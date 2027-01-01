@@ -30,7 +30,7 @@ it("offers Antigravity terminal sign-in when keyring status is unknown", async (
 });
 
 
-const agent = (id: string, fields: object = {}) => ({ id, name: id, login: "", installed: true, version: "1.0.0", auth: "signed-in", account: null, runtime: `/bin/${id}`, supported: true, installable: false, source: "system", update: null, ...fields });
+const agent = (id: string, fields: object = {}) => ({ id, name: id, login: "", installed: true, version: "1.0.0", auth: "signed-in", account: null, runtime: `/bin/${id}`, supported: true, installable: false, source: "system", ...fields });
 const missing = { installed: false, runtime: null, installable: true };
 const signedOut = { auth: "login-required" };
 const byHand = { auth: "unknown" };
@@ -38,7 +38,6 @@ const byHand = { auth: "unknown" };
 it.each([
   ["connected agents, side by side", [agent("codex"), agent("claude")], { codex: [], claude: [] }],
   ["a missing install or sign-in", [agent("codex", missing), agent("claude", signedOut)], { codex: ["Install secondary"], claude: ["Sign in secondary"] }],
-  ["an update", [agent("codex", { update: "2.0.0" })], { codex: ["Update secondary"] }],
   ["an agent Glade can't set up", [agent("claude", { runtime: null })], { claude: [] }],
   ["an agent that can't tell whether it is signed in", [agent("antigravity", byHand)], { antigravity: ["Sign in outline"] }],
   ["an agent to install by hand", [agent("antigravity", { ...missing, installable: false })], { antigravity: ["Install instructions link"] }],

@@ -158,8 +158,6 @@ pub struct AgentInfo {
     installable: bool,
     /// Where it comes from: "system" (already on this machine) or "glade" (installed by Glade).
     source: Option<&'static str>,
-    /// The ACP Registry's current version, when it is newer than Glade's install.
-    update: Option<String>,
 }
 
 struct Spec {
@@ -208,7 +206,6 @@ fn detect_one(spec: &Spec, runtime: &(dyn Fn(Provider) -> Option<PathBuf> + Sync
     let email = (auth == Auth::SignedIn && account != Some("API key"))
         .then(|| account_email(spec.id, answer.as_ref().map(|(_, output)| output.as_str())))
         .flatten();
-    let registry = assistant_registry::entry(provider);
     AgentInfo {
         id: spec.id,
         name: spec.name,
@@ -221,7 +218,6 @@ fn detect_one(spec: &Spec, runtime: &(dyn Fn(Provider) -> Option<PathBuf> + Sync
         supported: true,
         installable: runtime.is_none() && assistant_registry::plan(provider).is_ok(),
         source: runtime.as_ref().map(|_| if from_glade { "glade" } else { "system" }),
-        update: glade.filter(|_| from_glade).zip(registry).filter(|(g, r)| g.version != r.version).map(|(_, r)| r.version),
         runtime: runtime.map(|p| p.to_string_lossy().into_owned()),
     }
 }

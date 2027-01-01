@@ -6,12 +6,13 @@ vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof 
 
 const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
   id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in",
-  account: "ChatGPT", supported: true, runtime: "/bin/codex-acp", installable: false, source: "system", update: null, ...overrides,
+  account: "ChatGPT", supported: true, runtime: "/bin/codex-acp", installable: false, source: "system", ...overrides,
 });
 
 describe("describeAgent", () => {
   it("marks a signed-in agent with a runtime as connected", () => {
     expect(describeAgent(agent({}))).toMatchObject({ state: "Connected", ready: true, detail: "Signed in with ChatGPT" });
+    expect(describeAgent(agent({ account: "API key" })).detail).toBe("Signed in with an API key");
     expect(describeAgent(agent({ email: "me@example.com" })).detail).toBe("Signed in as me@example.com");
     expect(describeAgent(agent({ email: "me@example.com", source: "glade" })).detail).toBe("Signed in as me@example.com, installed by Glade");
   });

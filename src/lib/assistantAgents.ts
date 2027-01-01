@@ -36,8 +36,6 @@ export interface AgentInfo {
   installable: boolean;
   /** "system" when already on this machine, "glade" when Glade installed it. */
   source: "system" | "glade" | null;
-  /** A newer registry version than Glade's install. */
-  update: string | null;
 }
 
 /** What a row offers next. */
@@ -51,7 +49,7 @@ export type Tone = "ready" | "attention" | "quiet";
 /** The state in the pill beside the name, the line under the agent's name, and what it offers next. */
 export function describeAgent(agent: AgentInfo): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
   const own = agent.source === "glade";
-  const who = agent.email ? `Signed in as ${agent.email}` : agent.account ? `Signed in with ${agent.account}` : "";
+  const who = agent.email ? `Signed in as ${agent.email}` : agent.account ? `Signed in with ${agent.account === "API key" ? "an API key" : agent.account}` : "";
   const facts = who ? `${who}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "Found on this computer";
   if (!agent.runtime) {
     if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
@@ -96,17 +94,17 @@ export function remembered<T>(key: string, valid: (value: T) => boolean) {
   } catch { /* nothing usable was saved */ }
   return {
     get: () => value,
-    set(next: T) {
+    set(next: T | null) {
       value = next;
       try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* it is looked up again next time */ }
     },
   };
 }
 const known = (id: string) => id in AGENT_NAMES;
-const agentsFound = remembered<AgentInfo[]>("glade-agents-v1", (agents) => Array.isArray(agents) && agents.length > 0 && agents.every((agent) => known(agent?.id)));
+/** The agents as they were last found, or none before the first time. They may have changed since: `getAgents` tells. */
+export const agentsFound = remembered<AgentInfo[]>("glade-agents-v1", (agents) => Array.isArray(agents) && agents.length > 0 && agents.every((agent) => known(agent?.id)));
 const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent));
 
-/** The agents as they were last found, or null before the first time. They may have changed since: `getAgents` tells. */
 export const lastAgents = agentsFound.get;
 /** The configuration as it was last read. */
 export const lastConfig = configRead.get;
@@ -143,6 +141,17 @@ export async function rescanAgents(): Promise<void> {
   const found = getAgents(true);
   window.dispatchEvent(new Event(AGENTS_CHANGED));
   await found;
+}
+
+let registry: Promise<void> | null = null;
+
+/**
+ * Fetches the list of agents that can be installed, once per window. The backend then brings the
+ * ones Glade installed up to date, and sends `assistant-install` for each. Offline, it is tried again next time.
+ */
+export function refreshRegistry(): Promise<void> {
+  registry ??= invoke<void>("assistant_refresh_registry").catch((cause) => { registry = null; throw cause; });
+  return registry;
 }
 
 /** The one last picked, or any other that is ready when that one isn't. */

@@ -16,7 +16,7 @@ import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import type { NoteData } from "@/types";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, defaultAgent, getAgents, lastAgents, lastDefaultAgent, setDefaultAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, defaultAgent, getAgents, lastAgents, lastDefaultAgent, refreshRegistry, setDefaultAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
@@ -195,6 +195,8 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   useEffect(() => {
     alive.current = true;
     void loadAgents();
+    // Also keeps the agents Glade installed up to date.
+    void refreshRegistry().catch(() => { /* offline: tried again next time */ });
     return () => { alive.current = false; };
   }, []);
 

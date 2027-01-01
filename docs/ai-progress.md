@@ -177,6 +177,7 @@ The previous implementation record reports live Codex/OpenCode checks. Claude Co
 - [ ] Live end-to-end checks for Claude Code and Antigravity, including sign-in, options and note edits.
 - [ ] Equivalent sandbox support and validation for platforms beyond Linux.
 - [ ] Check native-tool note discovery and model/effort selectors with Claude Code and Antigravity when those providers are in scope. OpenCode model selection and a note read succeeded on 2026-12-01. The user chose existing agent search tools rather than adding separate Glade search tools.
+- [ ] Live-check an update of an agent Glade installed, also while it is answering (added 2027-01-02).
 - [ ] Live-check switching the account of a real Codex and Claude Code while a chat is open (added 2027-01-02).
 - [ ] Live-check one chat going back and forth between two real agents (added 2027-01-02): the second gets the conversation so far, and going back to the first does too.
 - [ ] Live-check restored agent, model and effort choices across chat/app restarts and switching agents; verify agents that do not advertise ACP model/thinking selectors. The current picker depends on the agent's advertised options.
@@ -194,9 +195,20 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ## Change log
 
+### 2027-01-02 — Agents update themselves, and stories for the AI settings
+
+- **Changed:** the **Update** button is gone. Once per start, when the assistant or the agent list first opens, Glade fetches the ACP Registry and then quietly updates the agents it installed itself, one after another. One found on `PATH` is never touched, nor is Glade's own copy when another one is used instead. Without a connection nothing is updated, as the list that comes with Glade may be older than the copy. A failed update is only logged and tried at the next start.
+- **Changed:** an install leaves the version it replaces in place, as an agent may be running from it. A running agent finishes its answer with the old version and the next message starts the new one. Old versions and unfinished downloads are removed at the next start, before the updates.
+- **Changed:** when looking for agents fails, the list says so once instead of twice, and that what it shows may be out of date. An account that is an API key reads "Signed in with an API key".
+- **Added:** stories for Settings → AI with sample data (`bun run storybook`, AI settings): 20 screens from the first look to deleted chats, and a page with all of them. They share their parts with the Sync stories (`src/storybook/Overview.tsx`, `desktop.tsx`, `screens.css`).
+- **Fixed:** Storybook no longer watches `src-tauri` and `.claude`, whose builds used up the file watches and stopped it.
+- **Automated verification:** TypeScript, the full frontend suite (1,551 tests) and the full Rust library suite (417 passed, 10 opt-in ones ignored), with new tests for what tidying keeps and for updates staying out of sight. After the last wording changes only the assistant tests ran again.
+- **Storybook:** all AI screens in dark and light, and the Sync ones after the move of the shared parts.
+- **Not run:** a real update, the desktop app or a real agent.
+
 ### 2027-01-02 — No runtime path, and account changes are noticed
 
-- **Removed:** the ACP runtime path and, as it held nothing else, the **Options** button and panel, with `assistant_set_runtime`, `assistant_check` and `runtimes` in `assistant.json` (a saved one is ignored). An agent in an unusual place is found by putting it on `PATH`. A connected agent's row has no button; the others have Install, Sign in, Update, or the link to Antigravity's instructions. Antigravity keeps **Sign in**, as it can't tell whether it is signed in. An agent that can be neither found nor installed says "The ACP Registry has no download for this computer".
+- **Removed:** the ACP runtime path and, as it held nothing else, the **Options** button and panel, with `assistant_set_runtime`, `assistant_check` and `runtimes` in `assistant.json` (a saved one is ignored). An agent in an unusual place is found by putting it on `PATH`. A connected agent's row has no button; the others have Install, Sign in, or the link to Antigravity's instructions. Antigravity keeps **Sign in**, as it can't tell whether it is signed in. An agent that can be neither found nor installed says "The ACP Registry has no download for this computer".
 - **Fixed:** a running agent went on with the account it was started with, as it has a copy of the sign-in, until it had been idle for 15 minutes. Before each message Glade now compares the account (Codex and Claude Code; not the tokens, which are renewed) and starts the agent again when it changed or was signed out. The chat goes on, as the new process gets the conversation so far. OpenCode and Antigravity don't say which account they use.
 - **Changed:** agents are looked up again each time Settings → AI or onboarding opens and when the window gets the focus back there, so the account shown is the current one.
 - **Automated verification:** TypeScript, the full frontend suite (1,552 tests) and the full Rust library suite (416 passed, 10 opt-in ones ignored), with new tests for an ignored old path, another account versus a renewed token, a restart on another account, and looking again on opening and focus.

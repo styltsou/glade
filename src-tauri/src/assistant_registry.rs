@@ -201,7 +201,30 @@ async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     }
 }
 
-/// Installs the registry's version of an agent, replacing an older one only once the new one is in place.
+/// Glade's own copy of an agent, when that is the one it starts and the registry has another version.
+/// Only worth asking after `refresh`: the list that came with Glade may be older than the copy.
+pub fn outdated(provider: Provider) -> bool {
+    let (Some(own), Some(entry)) = (installed(provider), entry(provider)) else { return false };
+    own.version != entry.version && crate::assistant_launch::locate(provider, None) == Some(own.entry)
+}
+
+/// Removes what earlier versions and unfinished downloads left behind. Only before the first install
+/// since Glade started, as an agent may still be running from the version an install replaced.
+pub fn tidy(provider: Provider) {
+    if let (Some(root), Some(own)) = (agent_directory(provider).and_then(|root| root.canonicalize().ok()), installed(provider)) {
+        tidy_in(&root, &own.entry);
+    }
+}
+
+fn tidy_in(root: &Path, entry: &Path) {
+    for item in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        if item.path().is_dir() && !entry.starts_with(item.path()) {
+            let _ = std::fs::remove_dir_all(item.path());
+        }
+    }
+}
+
+/// Installs the registry's version of an agent beside an older one, which `tidy` removes later.
 pub async fn install(provider: Provider, progress: impl Fn(Progress), mut cancel: watch::Receiver<bool>) -> Result<Installed, String> {
     let (entry, plan) = plan(provider)?;
     let root = agent_directory(provider).ok_or("Could not locate Glade's app data")?;
@@ -226,12 +249,6 @@ pub async fn install(provider: Provider, progress: impl Fn(Progress), mut cancel
     let manifest = Installed { version: entry.version.clone(), entry: target.join(relative), bundled: !matches!(plan, Plan::Npm { slim: true, .. }) };
     std::fs::write(root.join("installed.json"), serde_json::to_vec_pretty(&manifest).unwrap_or_default())
         .map_err(|_| "Could not record the installed agent")?;
-    // Older versions go only after the new one is recorded.
-    for item in std::fs::read_dir(&root).into_iter().flatten().flatten() {
-        if item.path().is_dir() && item.path() != target {
-            let _ = std::fs::remove_dir_all(item.path());
-        }
-    }
     installed(provider).ok_or_else(|| "The agent installed, but its program is missing".into())
 }
 
@@ -379,6 +396,20 @@ async fn install_npm(spec: &str, slim: bool, staging: &Path, progress: &impl Fn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tidying_keeps_only_the_version_in_use() {
+        let root = tempfile::tempdir().unwrap();
+        for version in ["1.0.0", "1.1.0", "1.2.0.partial"] {
+            std::fs::create_dir(root.path().join(version)).unwrap();
+            std::fs::write(root.path().join(version).join("agent"), "").unwrap();
+        }
+        std::fs::write(root.path().join("installed.json"), "{}").unwrap();
+        tidy_in(root.path(), &root.path().join("1.1.0/agent"));
+        let mut left: Vec<_> = std::fs::read_dir(root.path()).unwrap().flatten().map(|item| item.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["1.1.0", "installed.json"]);
+    }
 
     #[test]
     fn the_snapshot_has_every_supported_agent() {

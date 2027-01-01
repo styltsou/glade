@@ -26,7 +26,7 @@ beforeEach(async () => {
   installed = false;
   running = {};
   vi.mocked(invoke).mockReset().mockImplementation(async (command) => {
-    if (command === "assistant_agents") return [{ id: "opencode", name: "OpenCode", login: "", installed, version: null, auth: "signed-in", account: null, supported: true, runtime: installed ? "/bin/opencode" : null, installable: true, source: null, update: null }];
+    if (command === "assistant_agents") return [{ id: "opencode", name: "OpenCode", login: "", installed, version: null, auth: "signed-in", account: null, supported: true, runtime: installed ? "/bin/opencode" : null, installable: true, source: null }];
     if (command === "assistant_running_installs") return running;
     // The backend answers only when the install ends.
     if (command === "assistant_install_agent") return new Promise(() => {});

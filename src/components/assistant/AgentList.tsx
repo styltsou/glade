@@ -5,11 +5,10 @@ import { AppWindow, ExternalLink, KeyRound, LoaderCircle, RefreshCw, SquareTermi
 import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tip } from "@/components/ui/tooltip";
 import { Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, Row, RowActions, useAttempt } from "@/components/SettingsParts";
 import { AgentIcon } from "@/components/assistant/AgentIcon";
 import { Fade, Swap } from "@/components/sync/Morph";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, lastAgents, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, lastAgents, refreshRegistry, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
 import { clearInstallError, installAgent, useAgentInstalls } from "@/lib/agentInstalls";
 
 type SignIn =
@@ -22,13 +21,10 @@ type SignIn =
 const METHOD_ICONS = { browser: AppWindow, terminal: SquareTerminal, "api-key": KeyRound };
 const ANTIGRAVITY_GUIDE = "https://antigravity.google/docs/cli/getting-started/";
 
-// The registry is fetched once per app session, in the background.
-let registryRefreshed = false;
-
 /** Every agent Glade knows, with what each needs to be connected: install, sign in, or nothing. */
 export function AgentList() {
   const [agents, setAgents] = useState(lastAgents);
-  const [failure, setFailure] = useState("");
+  const [failed, setFailed] = useState(false);
   const alive = useRef(true);
 
   const scan = useCallback(async (refresh: boolean) => {
@@ -36,8 +32,8 @@ export function AgentList() {
       const found = await getAgents(refresh);
       if (!alive.current) return;
       setAgents(found);
-      setFailure("");
-    } catch (cause) { if (alive.current) setFailure(String(cause)); }
+      setFailed(false);
+    } catch (cause) { console.error(cause); if (alive.current) setFailed(true); }
   }, []);
 
   // An install can finish long after the click, or in another window.
@@ -53,14 +49,11 @@ export function AgentList() {
     const look = () => void rescanAgents().catch(() => { /* `scan` shows it */ });
     look();
     window.addEventListener("focus", look);
-    if (!registryRefreshed) {
-      registryRefreshed = true;
-      void invoke("assistant_refresh_registry").then(() => scan(true)).catch(() => { /* offline: the bundled or cached registry stays */ });
-    }
+    void refreshRegistry().then(() => scan(true)).catch(() => { /* offline: the bundled or cached registry stays */ });
     return () => { alive.current = false; window.removeEventListener("focus", look); };
   }, [scan]);
 
-  if (failure && !agents) return <Row label="Couldn't look for your agents" hint={<span role="alert" className="text-destructive">{failure}</span>} />;
+  if (failed && !agents) return <Row label={<span role="alert">Couldn't look for your agents</span>} hint="Try again with the button above." />;
   return (
     <>
     <div className="assistant-agent-list" aria-busy={!agents}>
@@ -68,7 +61,7 @@ export function AgentList() {
         ? agents.map((agent) => <AgentRow key={agent.id} agent={agent} />)
         : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <AgentSkeleton key={id} agent={id} />)}
     </div>
-    <ErrorLine className="pt-2">{failure && `Couldn't look for your agents: ${failure}`}</ErrorLine>
+    <ErrorLine className="pt-2">{failed ? "Couldn't look for your agents again, so these may be out of date." : ""}</ErrorLine>
     </>
   );
 }
@@ -141,8 +134,7 @@ function AgentRow({ agent }: { agent: AgentInfo }) {
   const byHand = id !== "antigravity" ? null : !agent.runtime ? "install" : agent.auth === "unknown" ? "sign-in" : null;
   // Not beside a button that says the same, such as Install.
   const showState = !installing && !away && (ready || (!action && !byHand));
-  const canUpdate = !!agent.update && !action;
-  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, canUpdate].join();
+  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand].join();
 
   return (
     <Item
@@ -174,7 +166,6 @@ function AgentRow({ agent }: { agent: AgentInfo }) {
             {byHand === "sign-in" && <Button variant="outline" size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
             {action === "install" && <Button variant="secondary" size="sm" onClick={install}>Install</Button>}
             {action === "sign-in" && <Button variant="secondary" size="sm" onClick={() => void signIn()}>Sign in</Button>}
-            {canUpdate && <Tip label={`Update to ${agent.update}`}><Button variant="secondary" size="sm" onClick={install}>Update</Button></Tip>}
           </RowActions>
         )
       }</Fade></Actions>}

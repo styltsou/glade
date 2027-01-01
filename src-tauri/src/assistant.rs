@@ -2,13 +2,17 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_client_protocol::{
-    schema::ProtocolVersion, v1::schema::*, ByteStreams, Client, UntypedMessage,
+    schema::ProtocolVersion, v1::schema::*, ByteStreams, Client,
 };
+#[cfg(test)]
+use agent_client_protocol::UntypedMessage;
 use serde::{Deserialize, Serialize};
 use tauri::{ipc::Channel, Emitter, Manager};
 use tokio::{
@@ -790,6 +794,8 @@ pub struct AgentInstalls(Mutex<HashMap<String, RunningInstall>>);
 struct RunningInstall {
     cancel: watch::Sender<bool>,
     progress: Option<assistant_registry::Progress>,
+    /// An update of a copy that works, which no one needs to know about.
+    quiet: bool,
 }
 
 /// Sent to every window as `assistant-install` when an install starts, advances or ends.
@@ -803,13 +809,13 @@ struct InstallEvent<'a> {
 
 impl AgentInstalls {
     /// Records a new install. `None` when this agent is already being installed.
-    fn start(&self, agent: &str) -> Result<Option<watch::Receiver<bool>>, String> {
+    fn start(&self, agent: &str, quiet: bool) -> Result<Option<watch::Receiver<bool>>, String> {
         let mut running = self.0.lock().map_err(|_| "Install state is unavailable")?;
         if running.contains_key(agent) {
             return Ok(None);
         }
         let (cancel, receiver) = watch::channel(false);
-        running.insert(agent.into(), RunningInstall { cancel, progress: None });
+        running.insert(agent.into(), RunningInstall { cancel, progress: None, quiet });
         Ok(Some(receiver))
     }
 
@@ -836,7 +842,7 @@ impl AgentInstalls {
     fn running(&self) -> HashMap<String, Option<assistant_registry::Progress>> {
         self.0
             .lock()
-            .map(|running| running.iter().map(|(agent, install)| (agent.clone(), install.progress.clone())).collect())
+            .map(|running| running.iter().filter(|(_, install)| !install.quiet).map(|(agent, install)| (agent.clone(), install.progress.clone())).collect())
             .unwrap_or_default()
     }
 }
@@ -847,7 +853,7 @@ impl AgentInstalls {
 #[tauri::command]
 pub async fn assistant_install_agent(app: tauri::AppHandle, installs: tauri::State<'_, AgentInstalls>, agent: String) -> Result<(), String> {
     let provider = Provider::from_id(&agent).ok_or("Unknown agent")?;
-    let Some(cancelled) = installs.start(&agent)? else {
+    let Some(cancelled) = installs.start(&agent, false)? else {
         return Ok(());
     };
     let send = |running: bool, progress: Option<assistant_registry::Progress>, error: Option<&str>| {
@@ -875,10 +881,39 @@ pub fn assistant_cancel_install(installs: tauri::State<'_, AgentInstalls>, agent
     installs.cancel(&agent);
 }
 
-/// Refreshes Glade's copy of the ACP Registry. Offline, the last copy stays in use.
+/// Refreshes Glade's copy of the ACP Registry, and once per start of Glade brings the agents it
+/// installed up to date. Offline, what there is stays in use.
 #[tauri::command]
-pub async fn assistant_refresh_registry() -> Result<(), String> {
-    assistant_registry::refresh().await
+pub async fn assistant_refresh_registry(app: tauri::AppHandle) -> Result<(), String> {
+    static UPDATED: AtomicBool = AtomicBool::new(false);
+    assistant_registry::refresh().await?;
+    if !UPDATED.swap(true, Ordering::Relaxed) {
+        tauri::async_runtime::spawn(update_agents(app));
+    }
+    Ok(())
+}
+
+/// Updates the agents Glade installed, one after another and without showing it. An agent that is
+/// running finishes its answer with the version it has. A failed update is tried at the next start.
+async fn update_agents(app: tauri::AppHandle) {
+    let installs = app.state::<AgentInstalls>();
+    for provider in [Provider::Codex, Provider::Claude, Provider::Opencode] {
+        let agent = provider.id();
+        let Ok(Some(cancelled)) = installs.start(agent, true) else { continue };
+        let outdated = tauri::async_runtime::spawn_blocking(move || {
+            assistant_registry::tidy(provider);
+            assistant_registry::outdated(provider)
+        }).await.unwrap_or_default();
+        if outdated {
+            if let Err(error) = assistant_registry::install(provider, |_| (), cancelled).await {
+                eprintln!("Could not update {}: {error}", provider.name());
+            }
+        }
+        installs.finish(agent);
+        if outdated {
+            let _ = app.emit("assistant-install", InstallEvent { agent, running: false, progress: None, error: None });
+        }
+    }
 }
 
 /// The sign-in methods an agent announces, read from its ACP handshake inside the sandbox.
@@ -997,12 +1032,12 @@ mod tests {
     #[test]
     fn a_running_install_is_listed_with_its_progress_until_it_ends() {
         let installs = AgentInstalls::default();
-        let cancelled = installs.start("opencode").unwrap().expect("nothing is installing yet");
+        let cancelled = installs.start("opencode", false).unwrap().expect("nothing is installing yet");
         assert!(installs.running()["opencode"].is_none());
 
         installs.advance("opencode", &assistant_registry::Progress { stage: "downloading", received: 5, total: Some(10) });
         // A second request joins the first: it neither fails nor resets it.
-        assert!(installs.start("opencode").unwrap().is_none());
+        assert!(installs.start("opencode", false).unwrap().is_none());
         assert_eq!(installs.running()["opencode"].as_ref().unwrap().received, 5);
 
         installs.cancel("opencode");
@@ -1010,7 +1045,11 @@ mod tests {
 
         installs.finish("opencode");
         assert!(installs.running().is_empty());
-        assert!(installs.start("opencode").unwrap().is_some());
+        // An update shows nowhere, but keeps an install from running beside it.
+        assert!(installs.start("codex", true).unwrap().is_some());
+        assert!(installs.running().is_empty());
+        assert!(installs.start("codex", false).unwrap().is_none());
+        assert!(installs.start("opencode", false).unwrap().is_some());
     }
 
     #[test]
