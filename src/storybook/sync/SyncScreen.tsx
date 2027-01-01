@@ -31,11 +31,21 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 const ACCOUNT = { id: "1", name: "A", email: "me@example.com" };
 const PROGRESS = { done: 12, total: 55, bytes: 3e7, total_bytes: 1e8 };
 const synced = { provider: "dropbox", remote_id: "r0", remote_name: "Notes", state: "synced", stuck: false, last_synced: ago(12), progress: null, message: null, deletions: null, skipped: [] };
-const FOLDERS = {
+export const FOLDERS = {
   synced,
+  /** Before it knows how much there is to move. */
+  starting: { ...synced, state: "syncing" },
   syncing: { ...synced, state: "syncing", last_synced: null, progress: PROGRESS },
   renamed: { ...synced, remote_id: "r1", remote_name: "Recipes" },
-  error: { ...synced, state: "error", message: "Your Dropbox is full" },
+  error: { ...synced, state: "error", message: "Your cloud storage is full" },
+  leftOut: { ...synced, skipped: [{ path: "a:b.md", reason: "This name isn't allowed there" }] },
+  paused: { ...synced, state: "paused", last_synced: ago(180) },
+  offline: { ...synced, state: "offline", last_synced: ago(95) },
+  deletions: { ...synced, state: "needs_review", deletions: { here: 14, there: 1, files_here: ["Old/Bread.md"], files_there: ["Draft.md"] } },
+  /** It synced with Google Drive until Dropbox was connected, where its name is taken. */
+  switched: { ...synced, provider: "google_drive", state: "signed_out" },
+  signedOut: { ...synced, state: "signed_out", message: "The sign-in has expired. Connect again." },
+  stuck: { ...synced, state: "signed_out", stuck: true, message: "This folder syncs with ada@example.com, but Dropbox is connected as me@example.com. Connect ada@example.com to go on." },
 };
 const MERGE = { same: 3, only_here: 2, only_there: 14, newer_here: 1, newer_there: 0, differing: ["Bread.md"] };
 const FILL = { same: 0, only_here: 0, only_there: 16, newer_here: 0, newer_there: 0, differing: [] };
@@ -52,9 +62,12 @@ export function startScreen({ folder, home, disconnected, others, sameName, mixe
     ...(others ? [{ id: "r1", name: "Recipes" }, { id: "r2", name: "Work" }] : []),
   ];
   let timer = 0;
-  const syncFor = (ms: number, next = state.folder ?? synced) => {
+  const now = () => useStore.getState().sync?.folder;
+  const syncFor = (ms: number, next: object = now() ?? synced) => {
+    clearTimeout(timer);
     state.folder = { ...next, state: "syncing", last_synced: null, message: null, progress: PROGRESS };
     timer = window.setTimeout(() => {
+      if (now()?.state !== "syncing") return;
       state.folder = { ...next, state: "synced", message: null, progress: null, last_synced: ago(0) };
       void useStore.getState().loadSync();
     }, ms);
@@ -81,9 +94,15 @@ export function startScreen({ folder, home, disconnected, others, sameName, mixe
       case "sync_connect":
         await wait(800);
         state.providers.forEach((entry) => { entry.account = entry.id === args.provider ? ACCOUNT : null; });
+        if (now()?.state === "signed_out") syncFor(2500);
         return null;
       case "sync_now":
         syncFor(2500);
+        void useStore.getState().loadSync();
+        return null;
+      case "sync_pause":
+        if (args.paused) state.folder = { ...synced, ...now(), state: "paused", progress: null, last_synced: now()?.last_synced ?? ago(12) };
+        else syncFor(2500);
         void useStore.getState().loadSync();
         return null;
     }
@@ -91,6 +110,7 @@ export function startScreen({ folder, home, disconnected, others, sameName, mixe
   const takeAway = giveDesktop({ invoke }, {
     ...(home && { target: null }),
     sync: structuredClone(state) as never,
+    syncMove: folder === "switched" ? { root: "/home/me/Notes", merge: { remoteId: "r0", preview: MERGE } } : null,
     openPath: async (path) => {
       document.querySelector("#sync-opened")!.textContent = `Not part of Glade: this story ends here. In the app, Settings closes and ${path.replace("/home/me", "~")} opens.`;
     },
@@ -107,6 +127,8 @@ export async function pressThrough(canvas: HTMLElement, press: string[] = []) {
     await wait(350);
     const button = find(label);
     if (!button) throw new Error(`There is no button “${label}” to press`);
+    // A menu opens as it is pressed down.
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
     button.click();
   }
 }
