@@ -13,6 +13,7 @@ import {
   Check as CheckIcon,
   Monitor as MonitorIcon,
   BookOpen as BookOpenIcon,
+  Calendar1 as Calendar1Icon,
   CalendarDays as CalendarDaysIcon,
   Link2 as Link2Icon,
   Code as CodeIcon,
@@ -94,6 +95,7 @@ export type CommandId =
   | "duplicate-note"
   | "save-web-page"
   | "new-board"
+  | "open-calendar"
   | "previous-daily-note"
   | "next-daily-note"
   | "pdf-to-note"
@@ -157,7 +159,8 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "go-forward", label: "Forward", icon: ArrowRightIcon, searchOnly: true },
       { id: "folder-overview", label: "Folder overview", icon: LayoutGridIcon },
       { id: "open-graph", label: "Open graph", icon: NetworkIcon },
-      { id: "daily-note", label: "Today's daily note", icon: CalendarDaysIcon },
+      { id: "open-calendar", label: "Open calendar", icon: CalendarDaysIcon },
+      { id: "daily-note", label: "Today's daily note", icon: Calendar1Icon },
       { id: "previous-daily-note", label: "Previous daily note", icon: ArrowLeftIcon, rich: "go-back" },
       { id: "next-daily-note", label: "Next daily note", icon: ArrowRightIcon, rich: "go-forward" },
       { id: "toggle-home", label: "Go to Home", icon: HomeIcon },
@@ -250,6 +253,7 @@ function isAvailable(id: CommandId): boolean {
       return inWorkspace && s.tabsState.groups.length < 2 && group.tabs.length > 0;
     case "folder-overview":
     case "open-graph":
+    case "open-calendar":
     case "daily-note":
       return inFolder;
     case "previous-daily-note":
@@ -420,6 +424,9 @@ export function runCommand(id: CommandId): boolean {
       break;
     case "open-graph":
       s.openGraph();
+      break;
+    case "open-calendar":
+      s.openCalendar();
       break;
     case "daily-note":
       void s.openDaily();

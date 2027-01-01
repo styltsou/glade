@@ -20,6 +20,8 @@ export interface TabsSlice {
   openFolderTab: (folder: string | null) => void;
   /** Open or focus the root folder's single graph tab. */
   openGraph: () => void;
+  /** The same for its calendar. */
+  openCalendar: () => void;
   /** Show a folder overview in a new tab. */
   openFolderInNewTab: (folder: string | null) => void;
   /** Show a folder overview in the other pane. */
@@ -73,6 +75,25 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
   const remember = (entry: T.ClosedTab | null) => {
     if (!entry) return;
     set({ closedTabs: [...get().closedTabs, entry].slice(-MAX_CLOSED_TABS) });
+  };
+
+  const openPage = (page: T.Page) => {
+    if (get().target?.kind !== "folder") return;
+    get().hideHome();
+    apply(T.openPage(get().tabsState, page));
+  };
+
+  /**
+   * Notes whose tabs were closed from behind another one: no editor is there to say it is done with
+   * them, and one that was only made and looked at would stay.
+   */
+  const leaveClosed = (before: T.TabsState, closed: string[]) => {
+    const shown = new Set(before.groups.map((group) => T.activeTabOf(group).path));
+    for (const path of closed) {
+      if (shown.has(path)) continue;
+      const body = get().noteCache[path]?.body;
+      if (body !== undefined) void get().leaveNote(path, body);
+    }
   };
 
   return {
@@ -130,11 +151,8 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     openFolderInNewTab: (folder) => apply(T.openFolderInNewTab(get().tabsState, folder)),
     openFolderToSide: (folder) => apply(T.openFolderToTheSide(get().tabsState, folder)),
 
-    openGraph: () => {
-      if (get().target?.kind !== "folder") return;
-      get().hideHome();
-      apply(T.openGraph(get().tabsState));
-    },
+    openGraph: () => openPage("graph"),
+    openCalendar: () => openPage("calendar"),
 
     setFocusedPathNull: () => {
       set({ tabsState: T.openInActive(get().tabsState, null), activeNote: null });
@@ -165,8 +183,10 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     setClosedTabs: (list) => set({ closedTabs: list.slice(-MAX_CLOSED_TABS) }),
     closeTab: (group, id) => {
       const state = get().tabsState;
-      remember(T.closedEntry(state, group, id));
+      const closed = T.closedEntry(state, group, id);
+      remember(closed);
       apply(T.closeTab(state, group, id));
+      if (closed?.path) leaveClosed(state, [closed.path]);
     },
     closeActiveTab: () => {
       const s = get().tabsState;
@@ -181,6 +201,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
       // Left to right, so reopening brings back the right-most one first.
       closedIds.forEach((closed) => remember(T.closedEntry(state, group, closed)));
       apply(next);
+      leaveClosed(state, state.groups[group].tabs.flatMap((tab) => (closedIds.includes(tab.id) && tab.path ? [tab.path] : [])));
     },
     reopenClosedTab: () => {
       // Check against the files on disk every time: something may have been removed since it was closed.

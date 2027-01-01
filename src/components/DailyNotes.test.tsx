@@ -65,7 +65,7 @@ it("suggests a folder of its own, and remembers the answer before making the not
   await press("Create note");
   expect(saved()).toEqual([{ folder: "daily", format: "YYYY-MM-DD", template: "" }]);
   expect(useStore.getState().dailySetup).toBeNull();
-  expect(useStore.getState().openDaily).toHaveBeenCalledWith(day);
+  expect(useStore.getState().openDaily).toHaveBeenCalledWith(day, undefined);
 });
 
 it("saves nothing while something is wrong, and says what", async () => {

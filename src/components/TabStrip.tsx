@@ -11,7 +11,7 @@ import { baseName } from "@/lib/paths";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { NoteTipLabel } from "@/components/sidebar/NoteTipLabel";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
-import { canPin, type Group as TabGroup, type Tab, type TabDrop } from "@/lib/tabs";
+import { canPin, pageOf, type Group as TabGroup, type Page, type Tab, type TabDrop } from "@/lib/tabs";
 import { dragGhost, hitTest, sameDrop } from "@/lib/paneDnd";
 import { cn } from "@/lib/utils";
 import { FRAME_GAP, paneBox, tabsStartFlush, useSidebarVisible } from "@/lib/surfaces";
@@ -26,6 +26,8 @@ import { createNoteFromPdf } from "@/lib/pdfNote";
 /** The close button's pin and unpin trade places under the pointer (see icon-swap). */
 const PIN_HIDES_ON_HOVER = "group-hover/close:opacity-0 group-hover/close:blur-[2px] group-hover/close:scale-[0.6]";
 const UNPIN_SHOWS_ON_HOVER = "group-hover/close:opacity-100 group-hover/close:blur-none group-hover/close:scale-100";
+
+const PAGE_LABELS: Record<Page, string> = { graph: "Graph", calendar: "Calendar" };
 
 /** A tab's width when the bar has room, and the narrowest it shrinks to. */
 const TAB_WIDTH = 192;
@@ -236,7 +238,7 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
         const from = indexOf();
         if (from >= 0 && next.index !== from) store().reorderTabs(index, from, next.index);
       } else {
-        dragGhost.set({ label, path: tab.path, folder: !tab.path, graph: tab.graph, x: ev.clientX, y: ev.clientY });
+        dragGhost.set({ label, path: tab.path, folder: !tab.path, page: pageOf(tab), x: ev.clientX, y: ev.clientY });
       }
       const shown = live ? null : next;
       if (!sameDrop(shown, target)) store().setTabDropTarget(shown);
@@ -265,7 +267,8 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
       <AnimatePresence initial={false}>
       {group.tabs.map((tab, position) => {
         const active = tab.id === group.activeId;
-        const label = tab.graph ? "Graph" : tab.path ? noteLabel(tab.path) : typeof tab.folder === "string" ? baseName(tab.folder) : rootName;
+        const page = pageOf(tab);
+        const label = page ? PAGE_LABELS[page] : tab.path ? noteLabel(tab.path) : typeof tab.folder === "string" ? baseName(tab.folder) : rootName;
         return <TabSlot key={tab.id} id={tab.id} transition={tabMotion} reordering={draggingId ? order : false} dragged={draggingId === tab.id} active={active} pin={flush && position > 0 ? "left-4" : "left-0"} flush={flush && position === 0}>
           <ContextMenu><ContextMenuTrigger asChild>
             <div onPointerDown={(e) => startTabDrag(e, tab, label)} className={cn("group relative flex h-full w-full items-center overflow-hidden rounded-lg transition-colors duration-100 has-[[role=tab]:focus-visible]:ring-1 has-[[role=tab]:focus-visible]:ring-inset has-[[role=tab]:focus-visible]:ring-ring/50", active
@@ -279,9 +282,9 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
               draggingId === tab.id && "text-muted-foreground")} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); close(index, tab.id); } }}>
               <TabTip
                 action={tab.pinned ? "Unpin" : "Close"}
-                label={draggingId ? null : (action) => tab.path && !tab.graph
+                label={draggingId ? null : (action) => tab.path && !page
                   ? <NoteTipLabel path={tab.path} title={titleOf(tab.path)} before={action} />
-                  : <>{action}{tab.graph ? `Graph of ${rootName}` : typeof tab.folder === "string" ? tab.folder : rootName}</>}
+                  : <>{action}{page ? `${PAGE_LABELS[page]} of ${rootName}` : typeof tab.folder === "string" ? tab.folder : rootName}</>}
                 close={<button type="button" data-tab-close aria-label={tab.pinned ? `Unpin ${label}` : `Close ${label}`} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onClick={() => (tab.pinned ? setTabPinned(index, tab.id, false) : close(index, tab.id))} className={cn("tab-close group/close absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-foreground/[0.12] hover:text-foreground", active && "text-foreground/70")}>
                 {/* A pinned tab shows its pin in the close button's place, turning
                     into unpin under the pointer; pressing it unpins. The icons
@@ -298,9 +301,9 @@ function GroupTabs({ group, index, lead, trailing, overlayLead }: { group: TabGr
                 const next = e.key === "ArrowRight" ? group.tabs[(at + 1) % group.tabs.length] : e.key === "ArrowLeft" ? group.tabs[(at - 1 + group.tabs.length) % group.tabs.length] : e.key === "Home" ? group.tabs[0] : e.key === "End" ? group.tabs[group.tabs.length - 1] : null;
                 if (e.key === "Delete") { e.preventDefault(); close(index, tab.id); requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[role=tab][data-group-focused=true][aria-selected=true]')?.focus()); }
                 if (next) { e.preventDefault(); activate(index, next.id); document.getElementById(`file-tab-${next.id}`)?.focus(); }
-              }}><span className="tab-icon flex shrink-0">{tab.path && !tab.graph
+              }}><span className="tab-icon flex shrink-0">{tab.path && !page
                 ? <FileIcon path={tab.path} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />
-                : <KindIcon kind={tab.graph ? "graph" : "folder"} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />}</span>
+                : <KindIcon kind={page ?? "folder"} className="size-3.5 shrink-0 opacity-60" richClassName="size-4 opacity-100" />}</span>
               {/* Like Chrome, a long name is clipped and fades out at the end (no ellipsis). */}
               <span className="tab-name min-w-0 flex-1 overflow-hidden whitespace-nowrap text-left">{label}</span></button></TabTip>
             </div>

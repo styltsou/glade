@@ -1,0 +1,491 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, Plus } from "lucide-react";
+import { FileIcon } from "@/components/FileIcon";
+import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Tip, TruncatedTip } from "@/components/ui/tooltip";
+import { calendarDays, type CalendarDay, type DatedNote } from "@/lib/calendar";
+import { addMonths, isWritableDay, longDayLabel, MONTHS, readDate, type Day } from "@/lib/calendarDates";
+import { dailySettings, isSetUp } from "@/lib/dailyNotes";
+import { formatClick } from "@/lib/keybindings";
+import { dragGhost } from "@/lib/paneDnd";
+import { baseName } from "@/lib/paths";
+import { cn } from "@/lib/utils";
+import { useStore } from "@/store";
+import { DatePicker, DATE_POPOVER, monthButton } from "./DatePicker";
+import { dayCell, MonthGrid, type DayState } from "./MonthGrid";
+import { useToday, useWeekStart } from "./useToday";
+
+const NOTHING: CalendarDay = { daily: null, notes: [] };
+/** The height of a day's number with the space around it, and of a note under it, in px. */
+const NUMBER = 34;
+const NOTE = 22;
+/** Below this width, in px, a day has no room for names. */
+const NARROW = 560;
+/** How long a dragged note waits over an arrow before the month changes, and between months after that. */
+const TURN_MS = 600;
+
+const modeOf = (event: { altKey: boolean }) => (event.altKey ? "side" : "tab");
+const openNote = (path: string, event: { altKey: boolean }) => void useStore.getState().openNote(path, modeOf(event));
+const openDaily = (day: Day, event: { altKey: boolean }) => void useStore.getState().openDaily(day, modeOf(event));
+const dayFrom = (key: string) => readDate(key)!.day;
+
+/** A note to change the date of, and where it is on screen. */
+type Moving = { note: DatedNote; at: DOMRect };
+type Anchor = { current: { getBoundingClientRect: () => DOMRect } };
+
+/** The folder's notes by day: its daily notes, and every note with a `date`. */
+export function CalendarView({ root }: { root: string }) {
+  const entries = useStore((s) => s.entries);
+  const info = useStore((s) => s.daily);
+  const naming = useStore((s) => s.noteLabel);
+  const loaded = useStore((s) => s.isVaultLoaded);
+  const at = useStore((s) => s.calendarAt);
+  const setAt = useStore((s) => s.setCalendarAt);
+  const loadDaily = useStore((s) => s.loadDaily);
+  const today = useToday();
+  const weekStart = useWeekStart();
+  const days = useMemo(() => calendarDays(entries, info && isSetUp(info) ? dailySettings(info) : null, naming), [entries, info, naming]);
+  const month = at?.month ?? today;
+  const cursor = at?.day ?? today;
+
+  const body = useRef<HTMLDivElement>(null);
+  const { narrow, fits } = useRoom(body);
+  const [list, setList] = useState<{ key: string; cell: HTMLElement } | null>(null);
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const [menu, setMenu] = useState<{ key: string; note: DatedNote | null; cell: HTMLElement } | null>(null);
+
+  // Obsidian may have changed its part.
+  useEffect(() => void loadDaily(), [loadDaily]);
+
+  const show = (day: Day) => {
+    if (!isWritableDay(day)) return;
+    setList(null);
+    setAt({ day, month: day });
+  };
+  const turn = (months: number) => show(addMonths({ ...month, day: cursor.day }, months));
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const drag = useNoteDrag(body, turnRef);
+
+  // What a popover showed stays in it while it goes away.
+  const shownList = useLast(list);
+  const shownMoving = useLast(moving);
+  const menuDay = menu && dayFrom(menu.key);
+
+  return (
+    <section ref={body} aria-label={`Calendar of ${baseName(root)}`} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <header className="flex h-14 shrink-0 items-center gap-1 pr-3 pl-5">
+        <h1 aria-live="polite" className="min-w-0 flex-1 truncate text-xl font-semibold tracking-[-0.015em]">
+          {MONTHS[month.month - 1]} <span className="font-normal text-muted-foreground">{month.year}</span>
+        </h1>
+        <Button variant="ghost" size="sm" className="mr-1 text-muted-foreground hover:text-foreground" onClick={() => show(today)}>Today</Button>
+        <Tip label="Previous month"><button type="button" aria-label="Previous month" data-turn="-1" className={monthButton} onClick={() => turn(-1)}><ChevronLeft className="size-4" /></button></Tip>
+        <Tip label="Next month"><button type="button" aria-label="Next month" data-turn="1" className={monthButton} onClick={() => turn(1)}><ChevronRight className="size-4" /></button></Tip>
+      </header>
+
+      <ContextMenu>
+        <ContextMenuTrigger
+          asChild
+          onContextMenuCapture={(event) => {
+            const cell = (event.target as Element).closest<HTMLElement>("[data-day]");
+            if (!cell) return event.preventDefault();
+            const key = cell.dataset.day!;
+            const path = (event.target as Element).closest<HTMLElement>("[data-note]")?.dataset.note;
+            setMenu({ key, cell, note: days.get(key)?.notes.find((note) => note.path === path) ?? null });
+          }}
+        >
+          <div className="flex min-h-0 flex-1 flex-col">
+            <MonthGrid
+              month={month}
+              cursor={cursor}
+              today={today}
+              weekStart={weekStart}
+              narrow={narrow}
+              onMove={show}
+              onEnter={(_, cell) => setList({ key: cell.dataset.day!, cell })}
+              className="flex min-h-0 flex-1 flex-col"
+              weekdayClassName={cn("shrink-0 border-b border-border/60 pb-1.5 text-[11px] font-medium text-muted-foreground", narrow ? "text-center" : "*:pl-2.5")}
+              weekClassName="min-h-0 flex-1 border-b border-border/60 last:border-b-0"
+              dayClassName={({ key, outside }) => cn(
+                "group/day relative flex min-h-0 min-w-0 cursor-default flex-col overflow-hidden border-r border-border/60 outline-none last:border-r-0",
+                "hover:bg-foreground/[0.025] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                outside && "bg-foreground/[0.018]",
+                list?.key === key && "bg-foreground/[0.04]",
+                drag.over === key && "bg-primary/10 ring-1 ring-primary/50 ring-inset hover:bg-primary/10",
+              )}
+              describe={({ key }) => {
+                const { daily, notes } = days.get(key) ?? NOTHING;
+                return [daily && "daily note", notes.length > 0 && `${notes.length} ${daily ? "other " : ""}${notes.length === 1 ? "note" : "notes"}`].filter(Boolean).join(", ");
+              }}
+              dayProps={(day, { key }) => ({
+                onClick: (event) => {
+                  if (drag.justDropped()) return;
+                  setAt({ day, month });
+                  if (narrow) setList({ key, cell: event.currentTarget });
+                  else openDaily(day, event);
+                },
+              })}
+            >
+              {(day, state) => (
+                <DayContent
+                  day={day}
+                  state={state}
+                  found={days.get(state.key) ?? NOTHING}
+                  narrow={narrow}
+                  fits={fits}
+                  dragging={drag.path}
+                  onNotePointerDown={drag.start}
+                  justDropped={drag.justDropped}
+                  onMore={(cell) => {
+                    setAt({ day, month });
+                    setList({ key: state.key, cell });
+                  }}
+                />
+              )}
+            </MonthGrid>
+          </div>
+        </ContextMenuTrigger>
+        {menu && menuDay && (
+          <ContextMenuContent className="min-w-48">
+            {menu.note
+              ? <NoteMenu note={menu.note} onMove={() => setMoving({ note: menu.note!, at: noteRect(menu.cell, menu.note!.path) })} />
+              : <DayMenu day={menuDay} exists={!!days.get(menu.key)?.daily} />}
+          </ContextMenuContent>
+        )}
+      </ContextMenu>
+
+      {loaded && days.size === 0 && (
+        <p className="shrink-0 border-t border-border/60 px-5 py-2.5 text-[13px] text-muted-foreground">
+          Click a day to start its daily note. Notes with a <span className="text-foreground">date</span> property appear here too.
+        </p>
+      )}
+
+      <Popover open={!!list} onOpenChange={(open) => { if (!open) setList(null); }}>
+        <PopoverAnchor virtualRef={{ current: shownList?.cell ?? null } as unknown as Anchor} />
+        {shownList && (
+          <PopoverContent
+            side="right"
+            align="start"
+            sideOffset={6}
+            collisionPadding={8}
+            className="w-72 p-1.5"
+            aria-label={longDayLabel(dayFrom(shownList.key), today.year)}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!document.activeElement || document.activeElement === document.body) dayCell(body.current, shownList.key)?.focus();
+            }}
+          >
+            <DayList
+              day={dayFrom(shownList.key)}
+              year={today.year}
+              found={days.get(shownList.key) ?? NOTHING}
+              onDone={() => setList(null)}
+              onMove={(next) => {
+                setList(null);
+                setMoving(next);
+              }}
+            />
+          </PopoverContent>
+        )}
+      </Popover>
+
+      <Popover open={!!moving} onOpenChange={(open) => { if (!open) setMoving(null); }}>
+        <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => shownMoving?.at ?? new DOMRect() } } as Anchor} />
+        {shownMoving && (
+          <PopoverContent
+            align="start"
+            collisionPadding={8}
+            className={DATE_POPOVER}
+            aria-label={`Change the date of ${shownMoving.note.label}`}
+            onOpenAutoFocus={(event) => event.preventDefault()}
+          >
+            <DatePicker
+              field
+              value={readDate(shownMoving.note.date)!.day}
+              onPick={(day) => {
+                setMoving(null);
+                void useStore.getState().changeNoteDate(shownMoving.note.path, shownMoving.note.date, day);
+              }}
+            />
+          </PopoverContent>
+        )}
+      </Popover>
+    </section>
+  );
+}
+
+function useLast<T>(value: T | null): T | null {
+  const last = useRef(value);
+  if (value) last.current = value;
+  return last.current;
+}
+
+const noteRect = (cell: HTMLElement, path: string) =>
+  ([...cell.querySelectorAll<HTMLElement>("[data-note]")].find((el) => el.dataset.note === path) ?? cell).getBoundingClientRect();
+
+/** How many notes a day has room for under its number, or whether it has none for names at all. */
+function useRoom(body: React.RefObject<HTMLElement>) {
+  const [room, setRoom] = useState({ narrow: false, fits: 3 });
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const measure = () => {
+      const week = el.querySelectorAll<HTMLElement>('[role="row"]')[1];
+      const fits = Math.floor(((week?.clientHeight || NUMBER + 3 * NOTE) - NUMBER) / NOTE);
+      const narrow = (el.clientWidth || NARROW) < NARROW || fits < 1;
+      setRoom((was) => (was.narrow === narrow && was.fits === fits ? was : { narrow, fits }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [body]);
+  return room;
+}
+
+function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDown, justDropped, onMore }: {
+  day: Day;
+  state: DayState;
+  found: CalendarDay;
+  narrow: boolean;
+  fits: number;
+  dragging: string | null;
+  onNotePointerDown: (event: ReactPointerEvent, note: DatedNote, from: string) => void;
+  justDropped: () => boolean;
+  onMore: (cell: HTMLElement) => void;
+}) {
+  const { daily, notes } = found;
+  const number = (
+    <span className={cn(
+      "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs tabular-nums",
+      state.today ? "bg-primary font-semibold text-primary-foreground" : state.outside ? "text-muted-foreground/60" : "text-foreground/80",
+    )}>{day.day}</span>
+  );
+  const mark = <span data-daily className={cn("size-1.5 shrink-0 rounded-full bg-primary", state.outside && "opacity-50")} />;
+
+  if (narrow) return (
+    <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 pt-1">
+      {number}
+      <span aria-hidden className="flex h-1.5 items-center gap-0.5">
+        {daily && mark}
+        {notes.slice(0, 3).map((note) => <span key={note.path} className="size-1.5 rounded-full bg-foreground/30" />)}
+      </span>
+    </div>
+  );
+
+  // One line says how many more there are, in the place of a note.
+  const shown = notes.length > fits ? notes.slice(0, fits - 1) : notes;
+  return <>
+    <div className="flex h-[34px] shrink-0 items-center gap-1 pr-2 pl-1.5">
+      {number}
+      {daily ? mark : <Plus aria-hidden className="ml-auto size-3.5 text-muted-foreground opacity-0 group-hover/day:opacity-70 [[data-dragging-tab]_&]:opacity-0" />}
+    </div>
+    <div className="flex min-h-0 flex-col gap-0.5 px-1">
+      {shown.map((note) => (
+        <TruncatedTip key={note.path} label={note.label} align="start">
+          <button
+            type="button"
+            tabIndex={-1}
+            data-note={note.path}
+            onPointerDown={(event) => onNotePointerDown(event, note, state.key)}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (!justDropped()) openNote(note.path, event);
+            }}
+            className={cn(
+              "flex h-5 w-full min-w-0 items-center gap-1.5 rounded px-1.5 text-left text-xs leading-5 outline-none",
+              "bg-foreground/[0.055] hover:bg-foreground/[0.11]",
+              state.outside && "text-muted-foreground",
+              dragging === note.path && "opacity-40",
+            )}
+          >
+            <span data-truncate className="min-w-0 flex-1 truncate">{note.label}</span>
+            {note.time && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{note.time}</span>}
+          </button>
+        </TruncatedTip>
+      ))}
+      {shown.length < notes.length && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMore(event.currentTarget.closest<HTMLElement>("[data-day]")!);
+          }}
+          className="h-5 w-full truncate rounded px-1.5 text-left text-xs leading-5 text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground"
+        >
+          {notes.length - shown.length} more
+        </button>
+      )}
+    </div>
+  </>;
+}
+
+const rowClass = "flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-foreground/[0.07] focus-visible:bg-foreground/[0.07]";
+
+/** Everything on a day, and what can be added to it. */
+function DayList({ day, year, found, onDone, onMove }: { day: Day; year: number; found: CalendarDay; onDone: () => void; onMove: (moving: Moving) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const act = (work: () => void) => {
+    onDone();
+    work();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const rows = [...box.current!.querySelectorAll<HTMLElement>("[data-row]")];
+    const now = rows.findIndex((row) => row === document.activeElement || row.parentElement!.contains(document.activeElement));
+    rows[(now + step + rows.length) % rows.length]?.focus();
+  };
+  return (
+    <div ref={box} onKeyDown={onKeyDown}>
+      <h2 className="px-2 pt-1 pb-1.5 text-[13px] font-semibold">{longDayLabel(day, year)}</h2>
+      <div>
+        <button type="button" data-row className={rowClass} onClick={(event) => act(() => openDaily(day, event))}>
+          <CalendarDays aria-hidden className="size-4 shrink-0 text-primary" />
+          {found.daily ? "Daily note" : "Create daily note"}
+        </button>
+      </div>
+      <div className="max-h-72 overflow-y-auto overscroll-contain">
+        {found.notes.map((note) => (
+          <ContextMenu key={note.path}>
+            <ContextMenuTrigger asChild>
+              <div className="group/row relative">
+                <button type="button" data-row className={cn(rowClass, "group-focus-within/row:pr-9 group-hover/row:pr-9")} onClick={(event) => act(() => openNote(note.path, event))}>
+                  <FileIcon path={note.path} className="size-4 shrink-0 text-muted-foreground" />
+                  <TruncatedTip label={note.label} align="start"><span className="min-w-0 flex-1 truncate">{note.label}</span></TruncatedTip>
+                  {note.time && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{note.time}</span>}
+                </button>
+                <Tip label="Change date">
+                  <button
+                    type="button"
+                    aria-label={`Change the date of ${note.label}`}
+                    onClick={(event) => onMove({ note, at: event.currentTarget.parentElement!.getBoundingClientRect() })}
+                    className={cn(monthButton, "absolute top-0.5 right-0.5 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100")}
+                  >
+                    <CalendarClock className="size-4" />
+                  </button>
+                </Tip>
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="min-w-48">
+              <NoteMenu note={note} onMove={() => onMove({ note, at: box.current!.getBoundingClientRect() })} onDone={onDone} />
+            </ContextMenuContent>
+          </ContextMenu>
+        ))}
+      </div>
+      <div className="mx-1 my-1 h-px bg-border/60" />
+      <button type="button" data-row className={cn(rowClass, "text-muted-foreground hover:text-foreground focus-visible:text-foreground")} onClick={() => act(() => void useStore.getState().newNoteOn(day))}>
+        <Plus aria-hidden className="size-4 shrink-0" />
+        New note on this day
+      </button>
+    </div>
+  );
+}
+
+const icon = "mr-2 h-4 w-4";
+
+function NoteMenu({ note, onMove, onDone }: { note: DatedNote; onMove: () => void; onDone?: () => void }) {
+  const open = (altKey: boolean) => {
+    onDone?.();
+    openNote(note.path, { altKey });
+  };
+  return <>
+    <ContextMenuItem onSelect={() => open(false)}><FileText className={icon} />Open</ContextMenuItem>
+    <ContextMenuItem onSelect={() => open(true)}>
+      <Columns2 className={icon} />Open to the side
+      <ContextMenuShortcut>{formatClick("alt")}</ContextMenuShortcut>
+    </ContextMenuItem>
+    <ContextMenuSeparator />
+    {/* Once the menu has gone, or it would take the focus from the picker. */}
+    <ContextMenuItem onSelect={() => setTimeout(onMove)}><CalendarClock className={icon} />Change date</ContextMenuItem>
+    <ContextMenuItem onSelect={() => void useStore.getState().changeNoteDate(note.path, note.date, null)}><CalendarX2 className={icon} />Remove from calendar</ContextMenuItem>
+  </>;
+}
+
+function DayMenu({ day, exists }: { day: Day; exists: boolean }) {
+  return <>
+    <ContextMenuItem onSelect={() => openDaily(day, { altKey: false })}>
+      {exists ? <CalendarDays className={icon} /> : <CalendarPlus className={icon} />}
+      {exists ? "Open daily note" : "Create daily note"}
+    </ContextMenuItem>
+    <ContextMenuItem onSelect={() => void useStore.getState().newNoteOn(day)}><FilePlus2 className={icon} />New note on this day</ContextMenuItem>
+  </>;
+}
+
+/** Dragging a note to another day. Held over an arrow in the header, it goes on to other months. */
+function useNoteDrag(body: React.RefObject<HTMLElement>, turn: React.RefObject<(months: number) => void>) {
+  const [path, setPath] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const dropped = useRef(false);
+  const cancel = useRef<() => void>();
+  useEffect(() => () => cancel.current?.(), []);
+
+  const start = (event: ReactPointerEvent, note: DatedNote, from: string) => {
+    if (event.button !== 0) return;
+    const { clientX, clientY } = event;
+    let started = false;
+    let target: string | null = null;
+    let turning: { by: number; timer: ReturnType<typeof setInterval> } | null = null;
+
+    const stopTurning = () => {
+      if (turning) clearInterval(turning.timer);
+      turning = null;
+    };
+    const end = (drop: boolean) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("blur", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+      stopTurning();
+      cancel.current = undefined;
+      if (!started) return;
+      delete document.documentElement.dataset.draggingTab;
+      dragGhost.set(null);
+      setPath(null);
+      setOver(null);
+      // The click that follows belongs to the drag.
+      dropped.current = true;
+      setTimeout(() => (dropped.current = false));
+      if (drop && target && target !== from) void useStore.getState().changeNoteDate(note.path, note.date, dayFrom(target));
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - clientX, ev.clientY - clientY) < 5) return;
+        started = true;
+        setPath(note.path);
+        document.documentElement.dataset.draggingTab = "";
+      }
+      dragGhost.set({ label: note.label, path: note.path, folder: false, x: ev.clientX, y: ev.clientY });
+      const under = document.elementFromPoint(ev.clientX, ev.clientY);
+      const inside = under && body.current?.contains(under) ? under : null;
+      target = inside?.closest<HTMLElement>("[data-day]")?.dataset.day ?? null;
+      setOver(target === from ? null : target);
+      const by = Number(inside?.closest<HTMLElement>("[data-turn]")?.dataset.turn ?? 0);
+      if (by !== (turning?.by ?? 0)) {
+        stopTurning();
+        if (by) turning = { by, timer: setInterval(() => turn.current?.(by), TURN_MS) };
+      }
+    };
+    const onUp = () => end(true);
+    const onCancel = () => end(false);
+    const onKey = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== "Escape" || !started) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      end(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onCancel);
+    window.addEventListener("keydown", onKey, true);
+    cancel.current = onCancel;
+  };
+
+  return { path, over, start, justDropped: () => dropped.current };
+}

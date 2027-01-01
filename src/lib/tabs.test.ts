@@ -5,21 +5,46 @@ import * as T from "./tabs";
 const paths = (s: T.TabsState) => s.groups.map((g) => g.tabs.map((t) => t.path));
 const active = (s: T.TabsState, g = s.focused) => T.activeTabOf(s.groups[g]).path;
 
+describe("the calendar tab", () => {
+	it("is open once, beside the graph, and comes back with the folder's tabs", () => {
+		let s = T.openPage(T.openPage(T.initialTabs("a.md"), "graph"), "calendar");
+		const id = T.activeTab(s).id;
+		s = T.openPage(T.activateTab(s, 0, s.groups[0].tabs[0].id), "calendar");
+		expect(T.activeTab(s).id).toBe(id);
+		expect(s.groups[0].tabs.map((t) => T.pageOf(t) ?? t.path)).toEqual(["a.md", "graph", "calendar"]);
+		expect(T.toSaved(s).groups).toEqual([["a.md", "glade:graph", "glade:calendar"]]);
+		const restored = T.fromSaved(T.toSaved(s), () => true)!;
+		expect(restored.groups[0].tabs.map((t) => T.pageOf(t) ?? t.path)).toEqual(["a.md", "graph", "calendar"]);
+	});
+
+	it("isn't a folder overview, and can be gone back to and reopened", () => {
+		let s = T.openPage(T.initialTabs(), "calendar");
+		expect(T.shownFolders(s)).toEqual([]);
+		expect(T.findFolder(s, null)).toBeNull();
+		s = T.openInActive(s, "a.md");
+		s = T.goInHistory(s, "back");
+		expect(T.pageOf(T.activeTab(s))).toBe("calendar");
+		const closed = T.decodeClosed(T.encodeClosed(T.closedEntry(s, 0, T.activeTab(s).id)!))!;
+		expect(closed).toEqual({ path: null, calendar: true });
+		expect(T.isOpenElsewhere(s, closed)).toBe(true);
+	});
+});
+
 describe("the global graph tab", () => {
 	it("opens beside notes and focuses its existing tab across panes", () => {
-		let s = T.openGraph(T.initialTabs("a.md"));
+		let s = T.openPage(T.initialTabs("a.md"), "graph");
 		expect(s.groups[0].tabs.map((t) => t.graph ?? t.path)).toEqual(["a.md", true]);
 		s = T.splitActive(s);
 		const graphId = T.activeTab(s).id;
 		s = T.focusGroup(s, 0);
-		s = T.openGraph(s);
+		s = T.openPage(s, "graph");
 		expect(s.focused).toBe(1);
 		expect(T.activeTab(s).id).toBe(graphId);
 		expect(s.groups.flatMap((g) => g.tabs).filter((t) => t.graph)).toHaveLength(1);
 	});
 
 	it("restores a pinned graph separately from root and folder overviews", () => {
-		let s = T.openGraph(T.rootTabs());
+		let s = T.openPage(T.rootTabs(), "graph");
 		s = T.setPinned(s, 0, T.activeTab(s).id, true);
 		s = T.openFolder(s, "docs");
 		const restored = T.fromSaved(T.toSaved(s), () => true, () => true)!;
@@ -29,19 +54,19 @@ describe("the global graph tab", () => {
 	});
 
 	it("remembers navigation away from a graph and skips it when open elsewhere", () => {
-		let s = T.openGraph(T.initialTabs());
+		let s = T.openPage(T.initialTabs(), "graph");
 		s = T.openInActive(s, "a.md");
 		expect(T.activeTab(s).graph).toBeUndefined();
 		s = T.goInHistory(s, "back");
 		expect(T.activeTab(s).graph).toBe(true);
 		s = T.goInHistory(s, "forward");
-		s = T.openGraph(s);
+		s = T.openPage(s, "graph");
 		s = T.activateTab(s, 0, s.groups[0].tabs[0].id);
 		expect(T.historyTarget(s, "back")).toBeNull();
 	});
 
 	it("reopens a closed graph and keeps it through file moves and deletes", () => {
-		let s = T.openGraph(T.rootTabs());
+		let s = T.openPage(T.rootTabs(), "graph");
 		const id = T.activeTab(s).id;
 		const entry = T.closedEntry(s, 0, id)!;
 		const encoded = T.encodeClosed(entry);

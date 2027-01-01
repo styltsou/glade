@@ -1,4 +1,4 @@
-import type { TabDrop } from "@/lib/tabs";
+import type { Page, TabDrop } from "@/lib/tabs";
 
 /**
  * Where a drag at (x, y) would land: a position in a tab bar, or a zone of a
@@ -43,7 +43,7 @@ export function sameDrop(a: TabDrop | null, b: TabDrop | null): boolean {
 }
 
 /** The floating label that follows the pointer while a tab is dragged. */
-type Ghost = { label: string; path?: string | null; folder: boolean; graph?: boolean; x: number; y: number } | null;
+type Ghost = { label: string; path?: string | null; folder: boolean; page?: Page | null; x: number; y: number } | null;
 let ghost: Ghost = null;
 const listeners = new Set<() => void>();
 export const dragGhost = {

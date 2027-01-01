@@ -304,6 +304,8 @@ pub enum FmError {
     NotFound,
     #[error("A property named “{0}” already exists.")]
     DuplicateKey(String),
+    #[error("it has changed meanwhile")]
+    Changed,
 }
 
 fn eol_of(text: &str) -> &'static str {
@@ -619,6 +621,8 @@ pub fn remove_key(content: &str, key: &str) -> Result<String, FmError> {
     if spans.len() == 1 && new_yaml.trim().is_empty() {
         return Ok(parts.body.to_string());
     }
+    // Another value may refer to this one.
+    parse_mapping(&new_yaml).map_err(|_| FmError::NotEditable)?;
     Ok(format!(
         "{}{}{}",
         &content[..yaml_off + span.start],

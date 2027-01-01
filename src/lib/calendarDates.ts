@@ -10,7 +10,7 @@ export interface Day {
   day: number;
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const short = (names: string[]) => names.map((name) => name.slice(0, 3));
 
@@ -153,3 +153,81 @@ export function parseDayFormat(format: string): DayFormat | { error: string } {
   }
   return { write, read };
 }
+
+/** `2027-01-05`, as it is written in a note's properties. */
+export const isoDay = (day: Day): string => `${pad(day.year, 4)}-${pad(day.month)}-${pad(day.day)}`;
+
+const fromUtc = (date: Date): Day => ({ year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() });
+
+export function addDays(day: Day, count: number): Day {
+  return fromUtc(utc({ ...day, day: day.day + count }));
+}
+
+/** The same day in another month, or that month's last one: January 31 and a month is February 28. */
+export function addMonths(day: Day, count: number): Day {
+  const first = fromUtc(utc({ year: day.year, month: day.month + count, day: 1 }));
+  return { ...first, day: Math.min(day.day, daysIn(first)) };
+}
+
+const daysIn = (day: Day): number => fromUtc(utc({ year: day.year, month: day.month + 1, day: 0 })).day;
+
+export const sameDay = (a: Day | null, b: Day | null): boolean => !!a && !!b && compareDays(a, b) === 0;
+export const sameMonth = (a: Day, b: Day): boolean => a.year === b.year && a.month === b.month;
+
+/** What a file can't say: a year of five digits, or before year 1. */
+export const isWritableDay = (day: Day): boolean => day.year >= 1 && day.year <= 9999;
+
+export type WeekStart = "monday" | "sunday";
+
+/** The six weeks a month is shown in, so that every month is as tall. */
+export function monthDays(month: Day, weekStart: WeekStart): Day[] {
+  const first = { ...month, day: 1 };
+  const before = (utc(first).getUTCDay() - (weekStart === "monday" ? 1 : 0) + 7) % 7;
+  return Array.from({ length: 42 }, (_, i) => addDays(first, i - before));
+}
+
+/** The names over a month's columns. */
+export const weekdayNames = (weekStart: WeekStart): string[] =>
+  weekStart === "monday" ? [...WEEKDAYS.slice(1), WEEKDAYS[0]] : WEEKDAYS;
+
+/** How the system's language starts its weeks. Monday when it doesn't say. */
+export function systemWeekStart(language = globalThis.navigator?.language): WeekStart {
+  try {
+    const locale = new Intl.Locale(language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const first = (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay;
+    return first === 7 ? "sunday" : "monday";
+  } catch {
+    return "monday";
+  }
+}
+
+export const monthLabel = (day: Day): string => `${MONTHS[day.month - 1]} ${day.year}`;
+/** `January 5, 2027` */
+export const dayLabel = (day: Day): string => `${MONTHS[day.month - 1]} ${day.day}, ${day.year}`;
+/** `Tuesday, January 5, 2027`, the year only when it isn't `in` this one. */
+export function longDayLabel(day: Day, year?: number): string {
+  return `${WEEKDAYS[utc(day).getUTCDay()]}, ${MONTHS[day.month - 1]} ${day.day}${day.year === year ? "" : `, ${day.year}`}`;
+}
+
+export interface WrittenDate {
+  day: Day;
+  /** The time it has, as `HH:mm`, or null. */
+  time: string | null;
+}
+
+const WRITTEN = /^(\d{4})-(\d{2})-(\d{2})(?:(?:[Tt]|[ \t]+)(\d{2}):(\d{2})(?::\d{2}(?:[.,]\d+)?)?[ \t]*(?:[Zz]|[+-]\d{2}(?::?\d{2})?)?)?$/;
+
+/**
+ * The day a property's text names: the one that is written, whatever time zone follows it. Null for
+ * anything that could mean more than one thing, such as 05/01/2027.
+ */
+export function readDate(text: unknown): WrittenDate | null {
+  const found = typeof text === "string" ? WRITTEN.exec(text.trim()) : null;
+  if (!found) return null;
+  const day = { year: Number(found[1]), month: Number(found[2]), day: Number(found[3]) };
+  if (!isRealDay(day) || Number(found[4] ?? 0) > 23 || Number(found[5] ?? 0) > 59) return null;
+  return { day, time: found[4] ? `${found[4]}:${found[5]}` : null };
+}
+
+/** The same text on another day: a time after it stays. */
+export const withDay = (text: string, day: Day): string => isoDay(day) + text.trim().slice(10);

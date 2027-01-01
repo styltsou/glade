@@ -10,6 +10,8 @@ import type { DailyNotesInfo, DailyNotesValues, NoteData } from "@/types";
 import type { StoreState } from "../index";
 import { discardsDone, keepFresh } from "./noteSlice";
 
+type OpenMode = "active" | "tab" | "side";
+
 /** Daily notes of the open folder (docs/specs/daily-notes-and-calendar.md). */
 export interface DailySlice {
   /** Null until it is read, and without a folder. */
@@ -19,10 +21,10 @@ export interface DailySlice {
   /** Rejects when they can't be saved. */
   saveDaily: (values: DailyNotesValues) => Promise<void>;
   /** The day whose note waits for settings that work, and the template that wasn't found, if that is why. */
-  dailySetup: { day: Day; missingTemplate: string | null } | null;
+  dailySetup: { day: Day; missingTemplate: string | null; mode?: OpenMode } | null;
   closeDailySetup: () => void;
   /** Open a day's note (today's), and make it if needed. Asks for the settings when it has to. */
-  openDaily: (day?: Day) => Promise<void>;
+  openDaily: (day?: Day, mode?: OpenMode) => Promise<void>;
   /** Go to the nearest daily note there is, from the one that is shown. */
   openNearestDaily: (direction: "previous" | "next") => Promise<void>;
 }
@@ -56,7 +58,7 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
   dailySetup: null,
   closeDailySetup: () => set({ dailySetup: null }),
 
-  openDaily: async (day = dayOf(new Date())) => {
+  openDaily: async (day = dayOf(new Date()), mode = "active") => {
     const target = get().target;
     if (target?.kind !== "folder") return;
     try {
@@ -68,11 +70,11 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
 
       const settings = dailySettings(info);
       const path = dailyPath(settings, day);
-      if (!isSetUp(info) || !path) return set({ dailySetup: { day, missingTemplate: null } });
+      if (!isSetUp(info) || !path) return set({ dailySetup: { day, missingTemplate: null, mode } });
 
       if (get().idToPath[path]) {
         get().hideHome();
-        return await get().openNote(path);
+        return await get().openNote(path, mode);
       }
 
       const template = await readTemplate(settings.template).catch((e) => {
@@ -80,7 +82,7 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
         throw e;
       });
       if (get().target !== target) return;
-      if (template === null) return set({ dailySetup: { day, missingTemplate: settings.template } });
+      if (template === null) return set({ dailySetup: { day, missingTemplate: settings.template, mode } });
 
       const content = fillTemplate(template, { day, title: splitExtension(path).stem, now: new Date() });
       const { note, created, folders } = await invoke<{ note: NoteData; created: boolean; folders: string[] }>("create_daily_note", { path, content });
@@ -99,7 +101,7 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
       }
       set((s) => ({ noteCache: { ...s.noteCache, [path]: note } }));
       get().hideHome();
-      await get().openNote(path, "active", note);
+      await get().openNote(path, mode, note);
     } catch (e) {
       toast.error("Couldn't open the daily note", { description: errorText(e) });
     }

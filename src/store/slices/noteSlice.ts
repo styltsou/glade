@@ -11,6 +11,7 @@ import { dirName, isPdfPath, isUntitled } from "@/lib/paths";
 import type { PageNote } from "@/lib/webPage";
 import { splitNoteTitle } from "@/lib/noteTitle";
 import { headingText } from "@/lib/pastedNote";
+import { noteDate } from "@/lib/calendar";
 import { BOARD_KEY, isBoardNote, NEW_BOARD, NEW_BOARD_BODY } from "@/lib/board";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import type { VaultEntry, NoteData, PropertyValue } from "@/types";
@@ -41,7 +42,7 @@ export interface NoteSlice {
   /** Re-read a note from disk and replace what is shown (body included). */
   reloadNote: (path: string) => Promise<void>;
   /** Resolves to where the note is, or null when it couldn't be made. */
-  createNote: (folder?: string, content?: string) => Promise<string | null>;
+  createNote: (folder?: string, content?: string, mode?: "active" | "tab" | "side") => Promise<string | null>;
   createBoard: (folder?: string) => Promise<string | null>;
   /** Turn an empty note into a board. A title it has becomes the file name. */
   makeBoard: (path: string) => Promise<void>;
@@ -127,6 +128,7 @@ export interface NoteSlice {
   setFrontmatterText: (text: string, path?: string) => Promise<void>;
 }
 
+import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 import type { StoreState } from "../index";
 
 /** Notes created while this root is open: only these are removed when left empty. */
@@ -155,6 +157,26 @@ export function resetNoteSession(): void {
   freshText.clear();
   freshFolders.clear();
   latestSelect = "";
+}
+
+/** A note that was just made, as the file tree lists it. */
+const entryOf = (note: NoteData): VaultEntry => ({
+  id: note.id,
+  name: note.title,
+  path: note.path,
+  is_dir: false,
+  children: [],
+  modified: note.updated,
+  created_at: note.created,
+  tags: note.tags,
+  date: noteDate(note),
+});
+
+/** The tree with a note's `date` as it is now: Glade's own changes don't read the folder again. */
+function entriesWithDate(entries: VaultEntry[], note: NoteData): VaultEntry[] {
+  const entry = findEntryByPath(entries, note.path);
+  const date = noteDate(note);
+  return entry && (entry.date ?? null) !== date ? updateEntryInTree(entries, note.path, { date }) : entries;
 }
 
 const errorText = (e: unknown) => String(e).replace(/^(Error|Invalid path): /, "");
@@ -203,8 +225,8 @@ function createFileOps(set: SetState, get: GetState) {
       noteCache: { ...state.noteCache, [path]: note },
       vaultError: null,
       savedVersion: state.savedVersion + 1,
-      // Only this note's sidebar entry needs its tags; nothing else is rescanned.
-      ...(tagsChanged ? { entries: updateEntryInTree(state.entries, path, { tags: note.tags }) } : {}),
+      // Only this note's entry needs its tags and date; nothing else is rescanned.
+      entries: entriesWithDate(tagsChanged ? updateEntryInTree(state.entries, path, { tags: note.tags }) : state.entries, note),
     }));
     if (tagsChanged) void get().loadTags();
   };
@@ -283,16 +305,17 @@ function createFileOps(set: SetState, get: GetState) {
   };
 
   /** Remove a note that still says just what Glade made it with, and the folders made for it. */
-  const discardUntouched = async (path: string, text: string) => {
+  const discardUntouched = async (path: string, text: string): Promise<boolean> => {
     const folders = [...freshFolders].filter((folder) => isWithin(path, folder)).sort((a, b) => a.length - b.length);
     try {
-      if (!(await invoke<boolean>("discard_untouched_note", { path, content: text, folders }))) return;
+      if (!(await invoke<boolean>("discard_untouched_note", { path, content: text, folders }))) return false;
     } catch {
-      return;
+      return false;
     }
     freshText.delete(path);
     dropNote(path);
     if (folders.length) await get().loadVault();
+    return true;
   };
 
   return { writeNote, changeOpenFiles, afterMove, dropNote, discardUntouched };
@@ -434,7 +457,7 @@ const noteActions = (
     }
   },
 
-  createNote: async (folder?: string, content?: string) => {
+  createNote: async (folder?: string, content?: string, mode = "active") => {
     try {
       let note = await invoke<NoteData>("create_note", { folder: folder ?? null });
       if (content) {
@@ -450,18 +473,7 @@ const noteActions = (
         note.id = note.path;
       }
 
-      const newEntry: VaultEntry = {
-        id: note.id,
-        name: note.title,
-        path: note.path,
-        is_dir: false,
-        children: [],
-        modified: note.updated,
-        created_at: note.created,
-        tags: note.tags,
-      };
-      
-      const newEntries = addEntryToTree(get().entries, folder, newEntry);
+      const newEntries = addEntryToTree(get().entries, folder, entryOf(note));
       freshNotes.add(note.path);
 
       set((state: StoreState) => ({
@@ -477,7 +489,7 @@ const noteActions = (
         noteEditMode: { ...state.noteEditMode, [note.path]: true },
         isRawMode: { ...state.isRawMode, [note.path]: false },
       }));
-      await get().openNote(note.path, "active", note);
+      await get().openNote(note.path, mode, note);
       return note.path;
     } catch (e) {
       set({ vaultError: String(e) });
@@ -519,18 +531,8 @@ const noteActions = (
   addCreatedNote: (note: NoteData) => {
     // A file outside the open folder has no place in its tree.
     if (!isAbsolutePath(note.path)) {
-      const newEntry: VaultEntry = {
-        id: note.id,
-        name: note.title,
-        path: note.path,
-        is_dir: false,
-        children: [],
-        modified: note.updated,
-        created_at: note.created,
-        tags: note.tags,
-      };
       set((state: StoreState) => ({
-        entries: addEntryToTree(state.entries, note.path.includes("/") ? dirName(note.path) : undefined, newEntry),
+        entries: addEntryToTree(state.entries, note.path.includes("/") ? dirName(note.path) : undefined, entryOf(note)),
         idToPath: { ...state.idToPath, [note.id]: note.path },
       }));
       void get().loadFolderNotes();
@@ -598,7 +600,7 @@ const noteActions = (
     if (made !== undefined) {
       const discard = discardUntouched(path, made);
       discards = Promise.all([discards, discard]);
-      return discard;
+      if ((await discard) || !isUntitled(path)) return;
     }
 
     if (!content.trim()) {
@@ -657,22 +659,11 @@ const noteActions = (
     try {
       const note = await invoke<NoteData>("duplicate_note", { path });
       
-      const newEntry: VaultEntry = {
-        id: note.id,
-        name: note.title,
-        path: note.path,
-        is_dir: false,
-        children: [],
-        modified: note.updated,
-        created_at: note.created,
-        tags: note.tags,
-      };
-      
       const parentPath = note.path.includes('/') 
         ? note.path.substring(0, note.path.lastIndexOf('/'))
         : undefined;
       
-      const newEntries = addEntryToTree(get().entries, parentPath, newEntry);
+      const newEntries = addEntryToTree(get().entries, parentPath, entryOf(note));
       set({ entries: newEntries });
       get().loadFolderNotes();
       
@@ -956,6 +947,7 @@ const noteActions = (
         noteCache: state.noteCache[note.path]
           ? { ...state.noteCache, [note.path]: merge(state.noteCache[note.path]) }
           : state.noteCache,
+        entries: entriesWithDate(state.entries, note),
       };
     });
   },

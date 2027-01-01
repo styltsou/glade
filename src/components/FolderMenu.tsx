@@ -1,4 +1,4 @@
-import { ArrowLeftRight, CalendarDays, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
+import { ArrowLeftRight, Calendar1, CalendarDays, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
@@ -66,8 +66,11 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
           <ActionIcon action="open-graph" line={Network} className="size-4" /> Open graph
           <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => useStore.getState().openCalendar()}>
+          <ActionIcon action="open-calendar" line={CalendarDays} className="size-4" /> Open calendar
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void useStore.getState().openDaily()}>
-          <ActionIcon action="daily-note" line={CalendarDays} className="size-4" /> Today's daily note
+          <ActionIcon action="daily-note" line={Calendar1} className="size-4" /> Today's daily note
           <DropdownMenuShortcut>{formatShortcut(bindingFor("daily-note")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

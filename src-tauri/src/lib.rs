@@ -189,6 +189,8 @@ pub fn run() {
             commands::set_daily_notes,
             commands::create_daily_note,
             commands::discard_untouched_note,
+            commands::change_note_date,
+            commands::undo_note_date,
             rename_note_file,
             title_file_name,
             duplicate_note,

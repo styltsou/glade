@@ -33,14 +33,14 @@ mockIPC((command, args) => {
 });
 
 const { useStore } = await import("@/store");
-const { openGraph, rootTabs } = await import("@/lib/tabs");
+const { openPage, rootTabs } = await import("@/lib/tabs");
 const { PaneArea } = await import("@/components/PaneArea");
 const { TabStrip } = await import("@/components/TabStrip");
 const { CommandPalette } = await import("@/components/CommandPalette");
 const { KindIconPaints } = await import("@/components/KindIcon");
 const { TooltipProvider } = await import("@/components/ui/tooltip");
 const root = "/preview/Notes";
-useStore.setState({ target: { kind: "folder", path: root }, tabsState: openGraph(rootTabs()), workspaceReady: true, iconStyle: new URLSearchParams(location.search).has("flat") ? "minimal" : "rich" });
+useStore.setState({ target: { kind: "folder", path: root }, tabsState: openPage(rootTabs(), "graph"), workspaceReady: true, iconStyle: new URLSearchParams(location.search).has("flat") ? "minimal" : "rich" });
 document.documentElement.dataset.theme = "glade";
 document.documentElement.dataset.mode = new URLSearchParams(location.search).has("dark") ? "dark" : "light";
 createRoot(document.getElementById("root")!).render(

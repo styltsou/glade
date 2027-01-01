@@ -1,4 +1,4 @@
-import { FileText, FileType as FilePdf, Folder, FolderOpen, Network, SquareKanban, Tag } from "lucide-react";
+import { CalendarDays, FileText, FileType as FilePdf, Folder, FolderOpen, Network, SquareKanban, Tag } from "lucide-react";
 import type { ReactNode } from "react";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { useStore } from "@/store";
@@ -7,9 +7,9 @@ import type { FileType } from "@/lib/typeQuery";
 import { cn } from "@/lib/utils";
 
 /** The things Glade keeps. What you do with them is in ActionIcon. */
-export type Kind = FileType | "folder" | "tag" | "graph";
+export type Kind = FileType | "folder" | "tag" | "graph" | "calendar";
 
-const LINES = { folder: Folder, note: FileText, board: SquareKanban, pdf: FilePdf, tag: Tag, graph: Network };
+const LINES = { folder: Folder, note: FileText, board: SquareKanban, pdf: FilePdf, tag: Tag, graph: Network, calendar: CalendarDays };
 
 /** Drawn on 24 units for 14 to 20 pixels: only what still reads at that size. */
 export const SMALL: Record<Kind, ReactNode> = {
@@ -52,6 +52,17 @@ export const SMALL: Record<Kind, ReactNode> = {
     <circle fill="url(#kind-front)" cx="20.2" cy="8.2" r="3.1" />
     <circle fill="url(#kind-back)" cx="17.2" cy="20.2" r="2.9" />
     <circle fill="url(#kind-front)" cx="3.6" cy="16.8" r="2.5" />
+  </>,
+  calendar: <>
+    <rect className="page" fill="url(#kind-paper)" x="1.5" y="3" width="21" height="19.5" rx="3.5" />
+    <path fill="url(#kind-front)" d="M5 3h14a3.5 3.5 0 0 1 3.5 3.5V9h-21V6.5A3.5 3.5 0 0 1 5 3Z" />
+    <rect fill="url(#kind-steel)" x="6" y="0.8" width="2.4" height="5" rx="1.2" />
+    <rect fill="url(#kind-steel)" x="15.6" y="0.8" width="2.4" height="5" rx="1.2" />
+    <rect className="ink" x="5" y="11.8" width="3.6" height="3" rx="0.9" />
+    <rect className="ink" x="10.2" y="11.8" width="3.6" height="3" rx="0.9" />
+    <rect className="ink" x="15.4" y="11.8" width="3.6" height="3" rx="0.9" />
+    <rect className="ink" x="5" y="16.6" width="3.6" height="3" rx="0.9" />
+    <rect fill="url(#kind-front)" x="9.7" y="16.1" width="4.6" height="4" rx="1.2" />
   </>,
 };
 
@@ -179,7 +190,7 @@ interface KindIconProps {
   iconStyle?: IconStyle;
 }
 
-/** The icon of a folder, a file, the tags or the graph, in the style picked in Settings → Appearance. */
+/** The icon of a folder, a file, the tags, the graph or the calendar, in the style picked in Settings → Appearance. */
 export function KindIcon({ kind, className, richClassName, large, open, label, iconStyle }: KindIconProps) {
   const storedStyle = useStore((s) => s.iconStyle);
   const setting = iconStyle ?? storedStyle;

@@ -16,7 +16,7 @@ import { NEW_BOARD, NEW_BOARD_BODY } from "@/lib/board";
 
 const initial = useStore.getState();
 const note = (path: string) => ({
-	id: path, path, title: path, body: "", preview: "", tags: [], properties: [], created: null, updated: null,
+	id: path, path, title: path, body: "", preview: "", tags: [], created: null, updated: null,
 });
 
 beforeEach(() => {

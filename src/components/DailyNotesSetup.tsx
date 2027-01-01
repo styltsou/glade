@@ -65,7 +65,7 @@ export function DailyNotesSetup() {
       setBusy(false);
     }
     close();
-    void useStore.getState().openDaily(setup.day);
+    void useStore.getState().openDaily(setup.day, setup.mode);
   };
 
   const path = setup && info && !pathError(picked.folder) ? dailyPath(dailySettings({ ...info, own: picked }), setup.day) : null;

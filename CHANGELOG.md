@@ -8,6 +8,14 @@
 - A plain-text code block holding a drawing made with `+`, `-` and `|` gets a **Draw with solid lines** button, and one drawn with box characters gets **Convert to ASCII**. While editing, the button switches back and forth.
 - Code blocks close `(`, `[` and `{` as you type. Typing over the closing one or deleting an empty pair works as in a code editor, and typing an opening one over a selection wraps it.
 
+### Calendar
+
+- **Open calendar**, in the command palette and the folder's menu, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
+- Drag a note to another day to change its date, or use **Change date** in its right-click menu. **Remove from calendar** takes the date away and keeps the note. Both can be undone, and nothing else in the file changes.
+- **New note on this day** in a day's right-click menu starts a note with that date.
+- It works from the keyboard: arrows move between days, Page Up and Page Down between months, and Enter lists everything on a day.
+- Properties can be a **Date**, with a small month to pick the day from. Weeks start on Monday or Sunday, as you choose in Settings → Notes.
+
 ### Daily notes
 
 - Open a note for today with **Today's daily note** in the command palette or the folder's menu, or with Ctrl/Cmd+Shift+D. Glade makes it if it isn't there. **Previous daily note** and **Next daily note** go to the nearest ones you have.

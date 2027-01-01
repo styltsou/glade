@@ -28,6 +28,8 @@ export interface VaultEntry {
   tags: string[];
   /** A Kanban board. Missing on an entry added since the folder was last read. */
   board?: boolean;
+  /** The `date` property as it is written, which puts the note on the calendar. */
+  date?: string | null;
 }
 
 /** Full note data including parsed frontmatter and body. */

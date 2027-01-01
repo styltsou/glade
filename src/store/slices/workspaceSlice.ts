@@ -292,6 +292,7 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       sync: before.sync && { ...before.sync, folder: null },
       daily: null,
       dailySetup: null,
+      calendarAt: null,
       focusBodyPath: null,
     });
     void get().loadSync();

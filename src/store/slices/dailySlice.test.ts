@@ -120,7 +120,7 @@ describe("asking where they go", () => {
   it("asks the first time, and makes nothing until it is answered", async () => {
     info.own = none;
     await open();
-    expect(setup()).toEqual({ day: { year: 2027, month: 1, day: 5 }, missingTemplate: null });
+    expect(setup()).toEqual({ day: { year: 2027, month: 1, day: 5 }, missingTemplate: null, mode: "active" });
     expect(calls("create_daily_note")).toEqual([]);
   });
 

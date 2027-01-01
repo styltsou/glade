@@ -15,6 +15,7 @@ import { useAssistant } from "@/store/assistant";
 
 const Editor = lazy(() => import("@/components/Editor").then((m) => ({ default: m.Editor })));
 const PdfViewer = lazy(() => import("@/components/PdfViewer").then((m) => ({ default: m.PdfViewer })));
+const CalendarView = lazy(() => import("@/components/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
 const GraphView = lazy(() => import("@/components/GraphView").then((m) => ({ default: m.GraphView })));
 
 /** One page per editor group, with a draggable gap of frame between two. */
@@ -105,6 +106,10 @@ export function PaneArea() {
             ) : pane.graph && targetKind === "folder" && rootPath ? (
               <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">Loading graph…</div>}>
                 <GraphView key={rootPath} root={rootPath} />
+              </Suspense>
+            ) : pane.calendar && targetKind === "folder" && rootPath ? (
+              <Suspense fallback={null}>
+                <CalendarView key={rootPath} root={rootPath} />
               </Suspense>
             ) : pane.path && isPdfPath(pane.path) ? (
               // The same loading state the viewer shows until its document opens.

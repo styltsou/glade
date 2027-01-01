@@ -39,6 +39,82 @@ function renderPanel() {
   };
 }
 
+/** Pick a type for the property being edited from its menu. */
+async function pickType(host: HTMLElement, label: string) {
+  await act(async () => void host.querySelector('button[aria-label^="Type: "]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent === label)!;
+  await act(async () => item.click());
+  await act(async () => new Promise((done) => setTimeout(done)));
+}
+
+const noteWith = (key: string, value: unknown): NoteData => ({ ...note, properties: { status: "ok", yaml: "", entries: [{ key, value, raw: "", editable: true }] } });
+const day = (key: string) => document.querySelector<HTMLElement>(`[data-day="${key}"]`)!;
+
+it("shows a date as one, and changes only its day", async () => {
+  const { host, cleanup } = renderPanel();
+  const setProperty = vi.fn(async () => {});
+  try {
+    act(() => useStore.setState({ setProperty, noteCache: { [note.path]: noteWith("due", "2027-01-05T10:30:00") } }));
+    const value = host.querySelector<HTMLButtonElement>('button[aria-label="Change due, January 5, 2027"]')!;
+    expect(value.textContent).toBe("January 5, 202710:30");
+    await act(async () => value.click());
+    expect(document.activeElement).toBe(day("2027-01-05"));
+    await act(async () => day("2027-01-20").click());
+    expect(setProperty).toHaveBeenCalledExactlyOnceWith("due", { kind: "scalar", value: "2027-01-20T10:30:00" }, note.path, "update");
+    expect(day("2027-01-20")).toBeNull();
+  } finally {
+    cleanup();
+  }
+});
+
+it("leaves text that only looks like a date as text", () => {
+  const { host, cleanup } = renderPanel();
+  try {
+    act(() => useStore.setState({ noteCache: { [note.path]: noteWith("due", "05/01/2027") } }));
+    expect(host.querySelector('button[aria-label^="Change due"]')).toBeNull();
+    expect(host.textContent).toContain("05/01/2027");
+  } finally {
+    cleanup();
+  }
+});
+
+it("starts a new property named date as a date, and checks what is typed", async () => {
+  const { host, cleanup } = renderPanel();
+  const setProperty = vi.fn(async () => {});
+  try {
+    act(() => useStore.setState({ setProperty }));
+    act(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Add property"))!.click());
+    expect(host.querySelector('button[aria-label="Type: Text"]')).not.toBeNull();
+    await type(host.querySelector<HTMLInputElement>('input[placeholder="Name"]')!, "date");
+    expect(host.querySelector('button[aria-label="Type: Date"]')).not.toBeNull();
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Value"]')!;
+    await type(input, "next Friday");
+    await press(input, "Enter");
+    expect(setProperty).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Use a date such as 2027-01-05.");
+    await type(input, "2027-01-05");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    // The type menu loses its focus to nothing as it goes away: that isn't leaving either.
+    await act(async () => void host.querySelector('button[aria-label^="Type: "]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) => el.textContent === "Date")!;
+    await act(async () => {
+      choice.click();
+    });
+    await act(async () => void (choice.isConnected && choice.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }))));
+    await act(async () => new Promise((done) => setTimeout(done)));
+    expect(host.querySelector('input[aria-label="Value"]')).toBe(input);
+    // The month opens from the field, and going into it isn't leaving the property.
+    await press(input, "ArrowDown");
+    await act(async () => day("2027-01-06").click());
+    expect(input.value).toBe("2027-01-06");
+    expect(setProperty).not.toHaveBeenCalled();
+    await press(input, "Enter");
+    expect(setProperty).toHaveBeenCalledExactlyOnceWith("date", { kind: "scalar", value: "2027-01-06" }, note.path, "create");
+  } finally {
+    cleanup();
+  }
+});
+
 it("displays labeled links in scalar and list properties, resolves them from the pane, and exposes the original text for editing", () => {
   const { host, cleanup } = renderPanel();
   try {
@@ -62,7 +138,7 @@ it("converts a property between text and list in the shared editor", async () =>
   try {
     act(() => useStore.setState({ setProperty }));
     act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Edit related"]')!.click());
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Use a list property"]')!.click());
+    await pickType(host, "List");
     expect(host.querySelector('button[aria-label^="Remove See"]')).not.toBeNull();
     await press(host.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!, "Enter");
     expect(setProperty).toHaveBeenCalledExactlyOnceWith("related", { kind: "list", value: ["See [[../reference/api.md|API Reference]]"] }, note.path, "update");
@@ -186,7 +262,7 @@ it.each([false, true])("creates a list property from Add property with a first i
     act(() => useStore.setState({ setProperty, target: { kind: "folder", path: "/notes" }, entries: [noteEntry("reference/api.md")] }));
     act(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Add property"))!.click());
     await type(host.querySelector<HTMLInputElement>('input[placeholder="Name"]')!, "references");
-    act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Use a list property"]')!.click());
+    await pickType(host, "List");
     const input = host.querySelector<HTMLInputElement>('input[placeholder="Add an item (Enter to save)"]')!;
     expect(document.activeElement).toBe(input);
     if (withFirstItem) {

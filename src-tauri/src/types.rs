@@ -40,6 +40,9 @@ pub struct VaultEntry {
     /// A Kanban board: a note whose frontmatter says so.
     #[serde(default)]
     pub board: bool,
+    /// The `date` property's text, for the calendar. What it means is worked out by the frontend.
+    #[serde(default)]
+    pub date: Option<String>,
 }
 
 /// Full note data including parsed frontmatter and body.

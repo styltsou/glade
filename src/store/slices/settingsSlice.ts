@@ -1,4 +1,5 @@
 import { StateCreator } from "zustand";
+import type { WeekStart } from "@/lib/calendarDates";
 import type { StoreState } from "../index";
 
 /** What names a note across the app: its title (first H1) or its file name. */
@@ -15,6 +16,9 @@ export interface SettingsSlice {
   /** Whether PDFs are listed. Hidden ones still open from links, pins and tabs. */
   showPdfs: boolean;
   setShowPdfs: (showPdfs: boolean) => void;
+  /** The first day of a week; null follows the system's language. */
+  weekStart: WeekStart | null;
+  setWeekStart: (weekStart: WeekStart) => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
 }
@@ -26,6 +30,8 @@ export const createSettingsSlice: StateCreator<StoreState, [], [], SettingsSlice
   setIconStyle: (iconStyle) => set({ iconStyle }),
   showPdfs: true,
   setShowPdfs: (showPdfs) => set({ showPdfs }),
+  weekStart: null,
+  setWeekStart: (weekStart) => set({ weekStart }),
   settingsOpen: false,
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
 });

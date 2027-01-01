@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { ChevronRight, List, Plus, Type, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, List, Plus, Type, X } from "lucide-react";
 import MarkdownIt from "markdown-it";
+import { toast } from "sonner";
 import { useStore } from "@/store";
 import { usePaneNote } from "./PaneContext";
 import { cn } from "@/lib/utils";
 import { openLink } from "@/lib/openLink";
 import { Tip } from "@/components/ui/tooltip";
+import { DatePicker, DATE_HINT, DATE_POPOVER } from "@/components/calendar/DatePicker";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DATE_KEY } from "@/lib/calendar";
+import { dayLabel, isoDay, readDate, withDay } from "@/lib/calendarDates";
 import type { PropertyEntry, PropertyValue } from "@/types";
 import { parseWikiLinks } from "./extensions/wikiLinks";
 import { PropertyValueInput } from "./PropertyValueInput";
@@ -54,6 +60,35 @@ function ScalarValue({ entry, notePath }: { entry: PropertyEntry; notePath?: str
   );
 }
 
+/** A value that is a date, whatever its property is called. The file keeps it as `2027-01-05`. */
+function DateValue({ entry, notePath }: { entry: PropertyEntry; notePath?: string }) {
+  const setProperty = useStore((s) => s.setProperty);
+  const [open, setOpen] = useState(false);
+  const text = asText(entry.value);
+  const { day, time } = readDate(text)!;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={`Change ${entry.key}, ${dayLabel(day)}`} className="flex min-h-8 items-center gap-2 rounded px-2 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-accent/50">
+          {dayLabel(day)}
+          {time && <span className="text-muted-foreground tabular-nums">{time}</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" collisionPadding={8} className={DATE_POPOVER} aria-label={`Change ${entry.key}`} onOpenAutoFocus={(event) => event.preventDefault()}>
+        <DatePicker
+          field
+          value={day}
+          onPick={(next) => {
+            setOpen(false);
+            const value = withDay(text, next);
+            if (value !== text) setProperty(entry.key, { kind: "scalar", value }, notePath, "update").catch((e) => toast.error("Couldn't change the date", { description: String(e) }));
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function ListValue({ entry, notePath }: { entry: PropertyEntry; notePath?: string }) {
   const setProperty = useStore((s) => s.setProperty);
   const items = (Array.isArray(entry.value) ? entry.value : []).map(asText);
@@ -91,6 +126,7 @@ function ReadOnlyValue({ entry }: { entry: PropertyEntry }) {
   );
 }
 
+const DATE_ERROR = `${DATE_HINT}.`;
 const propertyInputClass = "h-8 min-w-0 rounded bg-transparent px-2 text-sm outline-none focus:bg-accent/50";
 
 function propertyNameError(name: string, names: Set<string>) {
@@ -100,19 +136,37 @@ function propertyNameError(name: string, names: Set<string>) {
   return "";
 }
 
+type Kind = PropertyValue["kind"] | "date";
+
+const KINDS: Record<Kind, { label: string; icon: typeof Type }> = {
+  scalar: { label: "Text", icon: Type },
+  list: { label: "List", icon: List },
+  date: { label: "Date", icon: CalendarDays },
+};
+
+/** Nothing in the file says what a property is: its value does. */
+const kindOf = (value: unknown): Kind => (Array.isArray(value) ? "list" : readDate(value) ? "date" : "scalar");
+
 /** The one property editor, for a new property or an existing one: name, type, value. */
 function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEntry; notePath: string; names: Set<string>; onDone: () => void }) {
   const setProperty = useStore((s) => s.setProperty);
   const renameProperty = useStore((s) => s.renameProperty);
   const [key, setKey] = useState(entry?.key ?? "");
-  const [kind, setKind] = useState<PropertyValue["kind"]>(entry && Array.isArray(entry.value) ? "list" : "scalar");
+  const [picked, setKind] = useState<Kind | null>(entry ? kindOf(entry.value) : null);
+  // Until a type is picked, a new property called `date` is one.
+  const kind = picked ?? (key.trim() === DATE_KEY ? "date" : "scalar");
   const [value, setValue] = useState(entry && !Array.isArray(entry.value) ? asText(entry.value) : "");
   const [items, setItems] = useState<string[]>(entry && Array.isArray(entry.value) ? entry.value.map(asText) : []);
   const [error, setError] = useState("");
+  // What is typed for a date is wrong, rather than the name.
+  const valueError = !!error && error === DATE_ERROR;
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const valueRef = useRef<HTMLInputElement>(null);
   const focusValue = useRef(false);
+  // The type menu and the month are outside the form: going into them isn't leaving it.
+  const [popup, setPopup] = useState<"kind" | "month" | null>(null);
+  const day = kind === "date" ? readDate(value)?.day ?? null : null;
   const openedOnEntry = useRef(!!entry);
 
   // Editing an existing property starts at its value; a new one starts at its name.
@@ -136,16 +190,17 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
   };
 
   // Switching keeps the value: text becomes the first chip, chips become text.
-  const switchKind = () => {
+  const switchKind = (to: Kind) => {
     focusValue.current = true;
+    setError("");
+    setKind(to);
+    if (to === kind) return;
     if (kind === "list") {
       const next = list;
-      setKind("scalar");
       setItems([]);
       setValue(next.join(", "));
-    } else {
+    } else if (to === "list") {
       const next = value.trim();
-      setKind("list");
       setValue("");
       if (next) setItems((current) => current.includes(next) ? current : [...current, next]);
     }
@@ -157,7 +212,8 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
     const taken = new Set([...names].filter((existing) => existing !== entry?.key));
     const problem = propertyNameError(name, taken);
     if (problem) return setError(problem);
-    const property: PropertyValue = kind === "list" ? { kind, value: list } : { kind, value };
+    if (kind === "date" && value.trim() && !readDate(value)) return setError(DATE_ERROR);
+    const property: PropertyValue = kind === "list" ? { kind, value: list } : { kind: "scalar", value: kind === "date" ? value.trim() : value };
     const original: PropertyValue | null = entry
       ? Array.isArray(entry.value)
         ? { kind: "list", value: entry.value.map(asText) }
@@ -182,23 +238,25 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
     }
   };
 
+  const KindMark = KINDS[kind].icon;
   return (
     <form
       className="py-0.5"
       onSubmit={(e) => { e.preventDefault(); void submit(); }}
       onBlur={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget) || busy.current) return;
+        // The type menu's own focus bubbles here too, also its last as it goes away.
+        if (popup || !e.currentTarget.contains(e.target) || e.currentTarget.contains(e.relatedTarget) || busy.current) return;
         if (!key.trim()) return onDone();
         // Leaving a barely started new property abandons it instead of saving an empty one.
-        if (!entry && kind === "scalar" && !value.trim() && items.length === 0) return onDone();
+        if (!entry && kind !== "list" && !value.trim() && items.length === 0) return onDone();
         void submit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !saving) {
+        if (e.key === "Escape" && !saving && !popup) {
           e.preventDefault();
           e.stopPropagation();
           // Keep what was typed: a whole unsaved property is worse to lose than a surprising Esc.
-          if (!key.trim() || (!entry && kind === "scalar" && !value.trim() && items.length === 0)) return onDone();
+          if (!key.trim() || (!entry && kind !== "list" && !value.trim() && items.length === 0)) return onDone();
           void submit();
         }
       }}
@@ -210,7 +268,7 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
             value={key}
             placeholder="Name"
             aria-label="Name"
-            aria-invalid={!!error}
+            aria-invalid={!!error && !valueError}
             readOnly={saving}
             onFocus={(e) => { if (entry) e.currentTarget.select(); }}
             onChange={(e) => { setKey(e.currentTarget.value); setError(""); }}
@@ -220,20 +278,32 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
                 if (key.trim()) valueRef.current?.focus();
               }
             }}
-            className={cn(propertyInputClass, "w-32 text-muted-foreground placeholder:text-muted-foreground/50", error && "ring-1 ring-destructive")}
+            className={cn(propertyInputClass, "w-32 text-muted-foreground placeholder:text-muted-foreground/50", error && !valueError && "ring-1 ring-destructive")}
           />
-          <Tip label={kind === "list" ? "List property. Switch to text" : "Text property. Switch to list"}>
-            <button
-              type="button"
-              aria-label={kind === "list" ? "Use a text property" : "Use a list property"}
-              aria-pressed={kind === "list"}
-              disabled={saving}
-              onClick={switchKind}
-              className={cn("rounded p-1.5 text-muted-foreground hover:bg-accent/50 hover:text-foreground", kind === "list" && "text-foreground")}
+          <DropdownMenu open={popup === "kind"} onOpenChange={(open) => setPopup(open ? "kind" : null)}>
+            <Tip label={`${KINDS[kind].label} property`}>
+              <DropdownMenuTrigger
+                aria-label={`Type: ${KINDS[kind].label}`}
+                disabled={saving}
+                className="rounded p-1.5 text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent/50 data-[state=open]:text-foreground"
+              >
+                <KindMark className="size-4" />
+              </DropdownMenuTrigger>
+            </Tip>
+            <DropdownMenuContent
+              align="start"
+              className="min-w-32"
+              onCloseAutoFocus={(event) => {
+                // On to the value, as after picking a type.
+                event.preventDefault();
+                valueRef.current?.focus();
+              }}
             >
-              {kind === "list" ? <List className="size-4" /> : <Type className="size-4" />}
-            </button>
-          </Tip>
+              <DropdownMenuRadioGroup value={kind} onValueChange={(to) => switchKind(to as Kind)}>
+                {(Object.keys(KINDS) as Kind[]).map((id) => <DropdownMenuRadioItem key={id} value={id}>{KINDS[id].label}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         <div className="flex min-w-48 flex-1 flex-wrap items-center gap-1">
           {kind === "list" && items.map((item) => (
@@ -254,10 +324,10 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
             notePath={notePath}
             ref={valueRef}
             value={value}
-            placeholder={kind === "list" ? (items.length ? "Add another (Enter to save)" : "Add an item (Enter to save)") : "Value"}
+            placeholder={kind === "list" ? (items.length ? "Add another (Enter to save)" : "Add an item (Enter to save)") : kind === "date" ? "YYYY-MM-DD" : "Value"}
             aria-label={kind === "list" ? "Add a list item" : "Value"}
             readOnly={saving}
-            onValueChange={setValue}
+            onValueChange={(next) => { setValue(next); setError(""); }}
             onKeyDown={(e) => {
               if (kind === "list") {
                 if (e.key === "Enter") {
@@ -273,13 +343,48 @@ function PropertyEditor({ entry, notePath, names, onDone }: { entry?: PropertyEn
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 void submit();
+              } else if (kind === "date" && e.key === "ArrowDown") {
+                e.preventDefault();
+                setPopup("month");
               }
             }}
-            className={cn(propertyInputClass, "min-w-16 flex-1 placeholder:text-muted-foreground/50")}
+            aria-invalid={valueError}
+            className={cn(propertyInputClass, "min-w-16 flex-1 placeholder:text-muted-foreground/50", valueError && "ring-1 ring-destructive")}
           />
+          {kind === "date" && (
+            <Popover open={popup === "month"} onOpenChange={(open) => setPopup(open ? "month" : null)}>
+              <Tip label="Pick a day">
+                <PopoverTrigger aria-label="Pick a day" disabled={saving} className="rounded p-1.5 text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-accent/50 aria-expanded:text-foreground">
+                  <ChevronDown className="size-4" />
+                </PopoverTrigger>
+              </Tip>
+              <PopoverContent
+                align="end"
+                collisionPadding={8}
+                className={DATE_POPOVER}
+                aria-label="Pick a day"
+                onOpenAutoFocus={(event) => event.preventDefault()}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  valueRef.current?.focus();
+                }}
+              >
+                <DatePicker
+                  value={day}
+                  onPick={(next) => {
+                    setValue(day ? withDay(value, next) : isoDay(next));
+                    setError("");
+                    setPopup(null);
+                    // Not only once the month has gone: Enter may follow at once.
+                    valueRef.current?.focus();
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          )}
         </div>
       </div>
-      {error && <p role="alert" className="mt-1 px-2 text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className={cn("mt-1 px-2 text-xs text-destructive", valueError && "pl-44")}>{error}</p>}
     </form>
   );
 }
@@ -316,6 +421,8 @@ function PropertyRow({ entry, notePath, names }: { entry: PropertyEntry; notePat
           <ReadOnlyValue entry={entry} />
         ) : Array.isArray(entry.value) ? (
           <ListValue entry={entry} notePath={notePath} />
+        ) : readDate(entry.value) ? (
+          <DateValue entry={entry} notePath={notePath} />
         ) : (
           <ScalarValue entry={entry} notePath={notePath} />
         )}

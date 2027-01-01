@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayOf, formatMoment, isRealDay, parseDayFormat, type Day } from "./calendarDates";
+import { addDays, addMonths, dayOf, formatMoment, isoDay, isRealDay, longDayLabel, monthDays, parseDayFormat, readDate, systemWeekStart, weekdayNames, withDay, type Day } from "./calendarDates";
 
 const day = (year: number, month: number, d: number): Day => ({ year, month, day: d });
 const time = new Date(2027, 0, 5, 9, 7, 3);
@@ -89,4 +89,49 @@ it("writes times, and nothing for letters it doesn't know", () => {
   expect(formatMoment("h A", day(2027, 1, 5), new Date(2027, 0, 5, 0, 0))).toBe("12 AM");
   expect(formatMoment("h a", day(2027, 1, 5), new Date(2027, 0, 5, 12, 0))).toBe("12 pm");
   expect(formatMoment("gggg-[W]ww", day(2027, 1, 5), time)).toBeNull();
+});
+
+describe("days on a calendar", () => {
+  const d = (text: string) => readDate(text)!.day;
+
+  it("moves over the ends of months and years", () => {
+    expect(isoDay(addDays(d("2027-12-31"), 1))).toBe("2028-01-01");
+    expect(isoDay(addDays(d("2028-03-01"), -1))).toBe("2028-02-29");
+    expect(isoDay(addMonths(d("2027-01-31"), 1))).toBe("2027-02-28");
+    expect(isoDay(addMonths(d("2027-01-31"), -2))).toBe("2026-11-30");
+    expect(isoDay(addMonths(d("2027-11-15"), 14))).toBe("2029-01-15");
+  });
+
+  it("shows six whole weeks from either day", () => {
+    for (let month = 1; month <= 12; month++) {
+      for (const [start, weekday] of [["monday", "Monday"], ["sunday", "Sunday"]] as const) {
+        const days = monthDays({ year: 2027, month, day: 20 }, start);
+        expect(days).toHaveLength(42);
+        expect(longDayLabel(days[0]).split(",")[0]).toBe(weekday);
+        expect(days.slice(0, 7).some((day) => day.month === month && day.day === 1)).toBe(true);
+      }
+    }
+    // February 2027 starts on a Monday and has four weeks.
+    expect(isoDay(monthDays(d("2027-02-10"), "monday")[0])).toBe("2027-02-01");
+    expect(isoDay(monthDays(d("2027-02-10"), "sunday")[0])).toBe("2027-01-31");
+    expect([weekdayNames("monday")[0], weekdayNames("monday")[6], weekdayNames("sunday")[0]]).toEqual(["Monday", "Sunday", "Sunday"]);
+  });
+
+  it("follows the language for the first day of the week", () => {
+    expect([systemWeekStart("en-US"), systemWeekStart("en-GB"), systemWeekStart("el"), systemWeekStart("not a language")]).toEqual(["sunday", "monday", "monday", "monday"]);
+  });
+
+  it("reads the day as it is written", () => {
+    for (const [text, time] of [
+      ["2027-01-05", null], [" 2027-01-05 ", null], ["2027-01-05T10:30:00", "10:30"], ["2027-01-05 10:30", "10:30"],
+      ["2027-01-05T23:30:00Z", "23:30"], ["2027-01-05T00:15:00.123-08:00", "00:15"], ["2027-01-05 23:30 +0200", "23:30"],
+    ]) expect(readDate(text), text!).toEqual({ day: { year: 2027, month: 1, day: 5 }, time });
+    for (const text of ["05/01/2027", "next Friday", "2027-1-5", "2027-02-30", "2027-01-05T", "2027-01-05 25:00", "2027-01-05 to 2027-01-09", "", null, 20270105, ["2027-01-05"]])
+      expect(readDate(text), String(text)).toBeNull();
+  });
+
+  it("changes only the day", () => {
+    expect(withDay("2027-01-05T10:30:00+02:00", d("2027-12-01"))).toBe("2027-12-01T10:30:00+02:00");
+    expect(withDay(" 2027-01-05", d("2027-12-01"))).toBe("2027-12-01");
+  });
 });

@@ -27,7 +27,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 - **[Note Export](./specs/note-export.md)** — Export to PDF and Markdown. Removed.
 - **[Folder sync](./specs/folder-sync.md)** — Keeping a folder the same on several computers through Google Drive or Dropbox; adding other services.
 - **[Kanban boards](./specs/kanban-boards.md)** — Markdown files shown as boards you can drag, in the Obsidian Kanban plugin's format; what is left to check.
-- **[Daily notes and calendar](./specs/daily-notes-and-calendar.md)** — A note for each day (built), and a month view of the notes that have a date (proposed).
+- **[Daily notes and calendar](./specs/daily-notes-and-calendar.md)** — A note for each day, and a month view of the notes that have a date.
 - **[AI assistance through ACP](./specs/ai-assistance-acp.md)** — Current Linux agent integrations, setup, inline writing and side chat, architecture and future proposals.
 - **[Changed since you last read](./specs/change-review.md)** — Proposed: mark and show what others changed in your notes.
 - **[Hand a card to an agent](./specs/board-agent-handoff.md)** — Proposed: send a board card to an agent.

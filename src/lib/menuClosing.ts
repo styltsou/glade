@@ -8,7 +8,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
  * than fading out and back in under the pointer.
  */
 export function markMenuClosing(): void {
-  document.documentElement.dataset.menuClosing = "";
+  const { dataset } = document.documentElement;
+  dataset.menuClosing = "";
   clearTimeout(timer);
-  timer = setTimeout(() => delete document.documentElement.dataset.menuClosing, CLOSING_MS);
+  timer = setTimeout(() => delete dataset.menuClosing, CLOSING_MS);
 }

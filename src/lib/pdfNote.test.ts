@@ -33,7 +33,7 @@ beforeEach(() => {
       case "save_pasted_image": return `Paper%20${invoke.mock.calls.filter(([c]) => c === "save_pasted_image").length}.png`;
       case "create_pdf_note":
         saved.push(args.content);
-        return { id: "papers/Paper.md", path: "papers/Paper.md", title: "Paper", body: args.content, preview: "", tags: [], properties: [], created: null, updated: null };
+        return { id: "papers/Paper.md", path: "papers/Paper.md", title: "Paper", body: args.content, preview: "", tags: [], created: null, updated: null };
       default: return [];
     }
   });

@@ -1,6 +1,6 @@
 # Daily notes and calendar
 
-**Status: proposed on 2027-01-01. Step 1, daily notes, was built on 2027-01-01. The Date type in Properties, the calendar and changing days are not implemented.** See [Order of work](#order-of-work) and [Finish line](#finish-line).
+**Status: built on 2027-01-01, on the `daily-notes` branch. Some checks are still open.** See [Finish line](#finish-line).
 
 A daily note is an ordinary Markdown file named after its day. The calendar is a month view of the open folder: its daily notes, and any other note that has a `date`. Both follow Obsidian's conventions, so the same folder works in both apps.
 
@@ -33,7 +33,7 @@ None of this is offered in a window that shows a single file.
 - If the file already exists, it is opened and never replaced, also when another program makes it at the same moment.
 - It gets no H1. Its title is its file name, like any note without one. Giving it a title adds an H1 and doesn't rename the file.
 - It opens ready to type in the text, not in the title: in the first empty line or list item the template has, or at the end.
-- **Left exactly as it was created, it is removed again** when its last tab closes or shows something else, as new untitled notes are today. This applies only to notes made since the folder was opened, and only if the file still holds exactly the text Glade wrote. Folders that were made for it go too, if nothing else is in them. Looking at a few days therefore leaves no files behind. As with untitled notes, one whose tab is closed from behind another tab stays.
+- **Left exactly as it was created, it is removed again** when its last tab closes or shows something else, as new untitled notes are today. This applies only to notes made since the folder was opened, and only if the file still holds exactly the text Glade wrote. Folders that were made for it go too, if nothing else is in them. Looking at a few days therefore leaves no files behind.
 
 ### Setup
 
@@ -108,9 +108,10 @@ Only the key `date` is read, in that spelling. `created`, `due` and others are n
 
 ### Date picker in Properties
 
-Today a property is Text or List, and the button beside its name switches between the two. That button becomes a menu with **Text**, **List** and **Date**.
+While a property is edited, the button beside its name is a menu with **Text**, **List** and **Date**.
 
-- **Date** gives a field for typing `YYYY-MM-DD`, with a small month to pick from.
+- **Date** gives a field for typing `YYYY-MM-DD`, with a small month to pick from. Anything else is refused with an example; empty is allowed, as for text.
+- Otherwise a date reads like `January 5, 2027`, with its time if it has one. Clicking it opens the month.
 - Nothing stores the type. A property is shown as a date when its value is one, whatever its name. A new property named `date` starts as one.
 - It is written as plain text, without quotes: `date: 2027-01-05`.
 
@@ -123,10 +124,10 @@ Today a property is Text or List, and the button beside its name switches betwee
 - The header has the month and year, buttons for the previous and next month, and **Today**.
 - Six weeks are always shown, so the grid doesn't change height between months. Days of other months are muted.
 - Today is marked with the accent color. It moves on at midnight, and when the window gets focus after the computer was asleep.
-- A day with a daily note has a mark by its number. Its other notes are listed below by title or file name, following **Show notes by**, sorted by time if they have one, then by name.
+- A day with a daily note has a dot by its number. Its other notes are listed below by title or file name, following **Show notes by**, sorted by time if they have one, then by name.
 - When they don't all fit, the last line says how many more there are and opens the full list.
-- In a pane too narrow for titles, a day shows only marks, and clicking it opens its list.
-- An empty month is just an empty month. If the folder has no dated notes at all, a line below the grid says that notes with a `date` appear here.
+- In a pane too narrow or too low for titles, a day shows only dots, and clicking it opens its list.
+- An empty month is just an empty month. If the folder has no dated notes at all, a line below the grid says how to start one and that notes with a `date` appear here.
 
 The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. It is the same for all folders and starts with what the system's language uses, or Monday if that isn't known.
 
@@ -143,38 +144,41 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 
 - Notes open in a tab of their own, as from the graph, so the calendar stays open.
 - **Remove from calendar** removes the `date` property, not the note.
+- While dragging, holding the note over the previous or next month button changes the month. `Escape` cancels.
 - A daily note can't be dragged: its day is its name. To move one, rename its file.
 - After a date is changed or removed here, a notice offers **Undo**. It puts the old value back only if the property hasn't changed since.
-- **New note on this day** makes an untitled note with that `date`, in the folder new notes go to. It is named by its first title, and is removed if left with nothing but that property.
+- **New note on this day** makes an untitled note with that `date`, in the folder new notes go to. It is named by its first title, and is removed again if left exactly as it was made.
 - If a note's properties can't be edited safely, nothing is changed and a message says why.
 
-**Keyboard.** The grid is one stop for `Tab`. Arrows move between days and across months, `Page Up` and `Page Down` change the month, `Home` goes to today, and `Enter` opens the day's list, with the daily note first. Everything dragging does is also in **Change date**. Screen readers hear the full date, whether there is a daily note, and how many other notes there are.
+**Keyboard.** The grid is one stop for `Tab`. Arrows move between days and across months, `Page Up` and `Page Down` change the month, `Home` goes to today, and `Enter` opens the day's list, with the daily note first. Everything dragging does is also in **Change date**, a button on each note in that list. Screen readers hear the full date, whether there is a daily note, and how many other notes there are.
 
 Changing months is instant, without a slide: it is done often, and from the keyboard.
 
 ## How it is built
 
-**No new index.** The file tree already reads every note's properties for its tags and board mark (`build_vault_tree` in `src-tauri/src/vault.rs`). `VaultEntry` gets one more field, `date`, with the property's text. The frontend then has all it needs in `entries`: daily notes from their paths, other notes from `date`. The tree's existing rules apply, such as skipped folders, the limit of 20,000 files and updates after outside changes.
+**No new index.** The file tree already reads every note's properties for its tags and board mark (`build_vault_tree` in `src-tauri/src/vault.rs`). `VaultEntry` has a field for it, `date`, with the property's text. The frontend then has all it needs in `entries`: daily notes from their paths, other notes from `date`. The tree's existing rules apply, such as skipped folders, the limit of 20,000 files and updates after outside changes.
 
 | Part | Where |
 |---|---|
-| Dates and formats: parse, write, read back | `src/lib/calendarDates.ts` (built), without a new dependency |
-| Placeholders | `src/lib/noteTemplate.ts` (built) |
-| Settings, and which paths are daily notes | `src/lib/dailyNotes.ts` (built) |
-| Opening, making and asking | `src/store/slices/dailySlice.ts`, `DailyNotesSetup.tsx` and `DailyNotesSettings.tsx` (built) |
-| Days and their notes, from `entries` | New `src/lib/calendar.ts` |
-| Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole (built) |
-| Obsidian's settings | Read in Rust, as hidden files aren't in the tree: `src-tauri/src/commands/daily.rs` (built) |
-| Creating the file | `create_daily_note` in `daily.rs` (built). Unlike `create_note_with` it makes missing folders. It uses the same path checks and never replaces a file |
-| Removing an untouched note | `leaveNote`, with `discard_untouched_note` in `daily.rs` (built), which compares the file with the text that was created |
-| Calendar tab | As for the graph in `src/lib/tabs.ts`: a mark on the tab and a saved name such as `glade:calendar` |
-| Month grid | One component for the calendar and the date picker |
+| Dates and formats: parse, write, read back | `src/lib/calendarDates.ts`, without a new dependency |
+| Placeholders | `src/lib/noteTemplate.ts` |
+| Settings, and which paths are daily notes | `src/lib/dailyNotes.ts` |
+| Opening, making and asking | `src/store/slices/dailySlice.ts`, `DailyNotesSetup.tsx` and `DailyNotesSettings.tsx` |
+| Days and their notes, from `entries` | `src/lib/calendar.ts` |
+| Changing a date, and undoing it | `src-tauri/src/commands/dates.rs`, which checks that the file still says what the calendar shows, and `src/store/slices/calendarSlice.ts` |
+| Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole |
+| Obsidian's settings | Read in Rust, as hidden files aren't in the tree: `src-tauri/src/commands/daily.rs` |
+| Creating the file | `create_daily_note` in `daily.rs`. Unlike `create_note_with` it makes missing folders. It uses the same path checks and never replaces a file |
+| Removing an untouched note | `leaveNote`, with `discard_untouched_note` in `daily.rs`, which compares the file with the text that was created |
+| Calendar tab | As for the graph in `src/lib/tabs.ts`: a mark on the tab, saved as `glade:calendar` |
+| Month view | `src/components/calendar/CalendarView.tsx` |
+| Month grid, for the calendar and the date picker | `MonthGrid.tsx` and `DatePicker.tsx` beside it |
 
 Points to watch:
 
 - **Dates are days, not moments.** `new Date("2027-01-05")` is midnight UTC, which is January 4 in the Americas. Days are kept as year, month and day, and today comes from the local clock.
-- **Glade's own changes don't rescan the tree.** `writeNote` updates a changed note's tags in `entries` itself, and `applyNoteMeta` doesn't touch `entries` at all. Both have to update `date`, or a day changed in Properties or raw mode would stay in the old place.
-- **Open notes with unsaved text.** Changing a date from the calendar must go through the same path as Properties, so nothing being typed is lost.
+- **Glade's own changes don't rescan the tree.** `writeNote` and `applyNoteMeta` update `date` in `entries` themselves, or a day changed in Properties would stay in the old place.
+- **Open notes with unsaved text.** Changing a date from the calendar goes through the same path as Properties, so nothing being typed is lost.
 - **Older versions of Glade** drop the calendar's saved tab: they take its name for a missing file, and blank tabs aren't restored.
 
 ## Limits
@@ -190,9 +194,9 @@ Dates on board cards (`@{2027-01-05}`) aren't shown either. [Kanban boards](./ka
 
 ## Order of work
 
-Each step is useful without the next.
+All four steps are built.
 
-1. **Daily notes** (built): formats, settings, first use, template, **Today's daily note**, previous and next, removal when untouched.
+1. **Daily notes:** formats, settings, first use, template, **Today's daily note**, previous and next, removal when untouched.
 2. **Dates in Properties:** the Date type and the month grid.
 3. **Calendar:** the tab, daily and dated notes, opening and creating.
 4. **Changing days:** dragging, **Change date**, **Remove from calendar**, **Undo**, **New note on this day**.
@@ -203,22 +207,26 @@ Each step is useful without the next.
 
 - [x] Each supported token is written and read back; unsupported letters are refused; impossible dates and near matches aren't daily notes.
 - [x] Leap days, the turn of the year, and time zones on both sides of UTC.
-- [ ] Both week starts.
+- [x] Both week starts.
 - [x] Settings: Glade's before Obsidian's before the default, with missing, broken and wrongly typed files.
 - [x] Creating: missing folders, a file that already exists, a missing template, and formats that would lead outside the folder or to a hidden file.
 - [x] An untouched daily note is removed. One that was changed, or wasn't made in this session, never is.
-- [ ] Changing a day keeps the time, quotes, comments, line endings and all other lines byte for byte.
-- [ ] The calendar follows a date changed in Properties, in raw mode and by another program, and a renamed or deleted note.
+- [x] Changing a day keeps the time, quotes, comments, line endings and all other lines byte for byte.
+- [x] The calendar follows a date changed in Properties, by saving a note and by another program.
+- [ ] It follows a renamed or deleted note. It reads the same list as the sidebar, but no test covers it.
+- [x] Today moves on at midnight, and when the window gets focus after the computer was asleep.
 - [ ] Switching folders shows the new folder's notes and settings, and two windows don't mix theirs.
 
 **To check in the desktop app**
 
 On 2027-01-01 a script drove the real app on Linux (WebKitGTK, in a headless session): first use, a template with properties and Windows line endings, folders from the format, typing at once, previous, and removal with its folders, checked on disk. The shortcut came from the script, not from a keyboard. The dialog and settings were looked at in light and dark in a browser, over a stand-in for the backend.
 
+The same day a script drove the calendar in the real app: dragging a note and **Undo** on a file with Windows line endings, quotes and a comment, changes by another program, a new note on a day with and without a title, a date set in Properties, and **Remove from calendar**, all checked on disk. The pointer events came from the script, not from a mouse. With 5,000 dated notes, changing the month took 20 to 30 ms. The month view, the day's list, the date picker and the small layout were looked at and used in a browser, over the stand-in.
+
 - [ ] Every action by mouse and by keyboard alone, in light and dark, in a full and a split pane.
 - [ ] `Cmd/Ctrl+Shift+D` reaches Glade on Linux and Windows, also while typing.
 - [ ] The app left open past midnight.
-- [ ] Changing months stays smooth with 5,000 dated notes.
+- [x] Changing months stays smooth with 5,000 dated notes.
 
 **To check in Obsidian**
 
@@ -226,10 +234,10 @@ On 2027-01-01 a script drove the real app on Linux (WebKitGTK, in a headless ses
 - [ ] Both apps open the same file for today, with the default format and with one that makes folders.
 - [ ] A `date` set in Glade is shown as a date in Obsidian.
 
-## Open questions
+## Settled while building
 
-1. **Should clicking an empty day create its note at once?** Proposed: yes, since an untouched one is removed again. Obsidian's Calendar plugin asks first.
-2. **Should the calendar also have a small version in the sidebar?** Proposed: not at first. The month grid could be reused there if the tab turns out to be too far away.
+1. **Clicking an empty day creates its note at once**, since an untouched one is removed again. Obsidian's Calendar plugin asks first.
+2. **There is no small calendar in the sidebar** for now. The month grid could be reused there if the tab turns out to be too far away.
 
 ## Sources
 

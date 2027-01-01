@@ -18,6 +18,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
+import { useWeekStart } from "@/components/calendar/useToday";
+import type { WeekStart } from "@/lib/calendarDates";
 import { DailyNotesSettings } from "@/components/DailyNotesSettings";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
@@ -48,6 +50,11 @@ const NOTE_LABELS: { id: NoteLabel; label: string }[] = [
   { id: "filename", label: "File name" },
 ];
 
+const WEEK_STARTS: { id: WeekStart; label: string }[] = [
+  { id: "monday", label: "Monday" },
+  { id: "sunday", label: "Sunday" },
+];
+
 const STYLES: { id: IconStyle; label: string }[] = [
   { id: "rich", label: "Rich" },
   { id: "minimal", label: "Minimal" },
@@ -76,6 +83,8 @@ export function SettingsDialog() {
   const setLayout = useAssistant((s) => s.setLayout);
   const noteLabel = useStore((s) => s.noteLabel);
   const setNoteLabel = useStore((s) => s.setNoteLabel);
+  const weekStart = useWeekStart();
+  const setWeekStart = useStore((s) => s.setWeekStart);
   const showPdfs = useStore((s) => s.showPdfs);
   const setShowPdfs = useStore((s) => s.setShowPdfs);
   const iconStyle = useStore((s) => s.iconStyle);
@@ -172,6 +181,11 @@ export function SettingsDialog() {
                     <Section heading="Files">
                       <Row label="Show PDFs" hint="Lists PDFs in the sidebar, folder overviews, search and recent files. Links to them open either way.">
                         <Switch aria-label="Show PDFs" checked={showPdfs} onCheckedChange={setShowPdfs} />
+                      </Row>
+                    </Section>
+                    <Section heading="Calendar">
+                      <Row label="Week starts on">
+                        <Segmented label="Week starts on" value={weekStart} onChange={setWeekStart} options={WEEK_STARTS} />
                       </Row>
                     </Section>
                     <DailyNotesSettings />

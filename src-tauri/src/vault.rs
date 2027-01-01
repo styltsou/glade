@@ -210,6 +210,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                     created_at: None,
                     tags: vec![],
                     board: false,
+                    date: None,
                 });
             } else {
                 let full = root.join(&rel);
@@ -234,6 +235,7 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
                     created_at: created,
                     tags: meta.tags,
                     board: is_board(&content),
+                    date: frontmatter::get_scalar_string(&content, &["date"]),
                 });
             }
         }
@@ -444,6 +446,24 @@ mod tests {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, "x").unwrap();
+    }
+
+    #[test]
+    fn the_tree_has_each_notes_date_as_it_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            ("a.md", "---\ndate: 2027-01-05\n---\n"),
+            ("b.md", "---\ndate: \"2027-01-05T10:30\" # call\n---\n"),
+            ("c.md", "---\ndate: [2027-01-05]\n---\n"),
+            ("d.md", "---\nDate: 2027-01-05\ncreated: 2027-01-05\n---\n"),
+            ("e.md", "date: 2027-01-05\n"),
+            ("f.md", "---\ndate: {\n---\n"),
+        ] {
+            fs::write(dir.path().join(name), text).unwrap();
+        }
+        let tree = build_vault_tree_inner(dir.path()).unwrap();
+        let dates: Vec<_> = tree.iter().map(|entry| entry.date.as_deref()).collect();
+        assert_eq!(dates, [Some("2027-01-05"), Some("2027-01-05T10:30"), None, None, None, None]);
     }
 
     #[test]

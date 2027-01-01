@@ -1,0 +1,166 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { VaultEntry } from "@/types";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
+
+import { useStore } from "@/store";
+import { CalendarView } from "./CalendarView";
+
+const initial = useStore.getState();
+const actions = { openDaily: vi.fn(async () => {}), openNote: vi.fn(async () => {}), changeNoteDate: vi.fn(async () => {}), newNoteOn: vi.fn(async () => {}), loadDaily: vi.fn(async () => null) };
+let host: HTMLElement;
+let root: Root;
+
+const note = (path: string, date: string | null = null): VaultEntry => ({ id: path, name: path.split("/").pop()!.replace(".md", ""), path, is_dir: false, children: [], modified: null, created_at: null, tags: [], date });
+const entries = [
+  { ...note("daily"), is_dir: true, children: [note("daily/2027-01-05.md")] },
+  ...["Alpha", "Beta", "Gamma", "Delta"].map((name) => note(`${name}.md`, "2027-01-05")),
+  note("Trip.md", "2027-01-08T09:30"),
+];
+const cell = (key: string) => host.querySelector<HTMLElement>(`[data-day="${key}"]`)!;
+const text = (key: string) => [...cell(key).querySelectorAll("button")].map((button) => button.textContent);
+const press = (key: string, init: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })));
+const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+const title = () => host.querySelector("h1")!.textContent;
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+const today = { year: 2027, month: 1, day: 12 };
+
+beforeEach(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers({ now: new Date(2027, 0, 12, 10), toFake: ["Date"] });
+  Object.values(actions).forEach((action) => action.mockClear());
+  const none = { folder: null, format: null, template: null };
+  useStore.setState({
+    ...initial, ...actions, target: { kind: "folder", path: "/notes" }, isVaultLoaded: true, entries, weekStart: "monday",
+    daily: { own: { folder: "daily", format: null, template: null }, obsidian: none, obsidian_folder: false },
+  }, true);
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root.render(<TooltipProvider><CalendarView root="/notes" /></TooltipProvider>));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+  useStore.setState(initial, true);
+});
+
+it("shows the month with its notes, and today", () => {
+  expect(title()).toBe("January 2027");
+  expect(cell("2027-01-12").getAttribute("aria-current")).toBe("date");
+  expect(text("2027-01-05")).toEqual(["Alpha", "Beta", "2 more"]);
+  expect(text("2027-01-08")).toEqual(["Trip09:30"]);
+  expect(cell("2027-01-05").getAttribute("aria-label")).toBe("Tuesday, January 5, 2027, daily note, 4 other notes");
+  expect(cell("2027-01-08").getAttribute("aria-label")).toBe("Friday, January 8, 2027, 1 note");
+});
+
+it("opens a day's daily note and its notes, to the side with Alt", async () => {
+  await act(async () => cell("2027-01-06").click());
+  expect(actions.openDaily).toHaveBeenLastCalledWith({ year: 2027, month: 1, day: 6 }, "tab");
+  await act(async () => cell("2027-01-08").querySelector("button")!.click());
+  expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "tab");
+  await act(async () => void cell("2027-01-08").querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true })));
+  expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "side");
+  expect(actions.openDaily).toHaveBeenCalledTimes(1);
+});
+
+it("goes to other months and back to today", async () => {
+  await act(async () => button("Next month").click());
+  await act(async () => button("Next month").click());
+  expect(title()).toBe("March 2027");
+  await act(async () => button("Today").click());
+  expect(title()).toBe("January 2027");
+  await act(async () => button("Previous month").click());
+  expect(title()).toBe("December 2026");
+});
+
+it("is used from the keyboard", async () => {
+  act(() => cell("2027-01-12").focus());
+  for (const [key, init, day] of [
+    ["ArrowLeft", {}, "2027-01-11"], ["ArrowUp", {}, "2027-01-04"], ["ArrowUp", {}, "2026-12-28"],
+    ["PageDown", {}, "2027-01-28"], ["PageDown", { shiftKey: true }, "2028-01-28"], ["Home", {}, "2027-01-12"],
+  ] as const) {
+    await press(key, init);
+    expect((document.activeElement as HTMLElement).dataset.day, key).toBe(day);
+  }
+  expect(host.querySelectorAll('[data-day][tabindex="0"]')).toHaveLength(1);
+});
+
+it("lists a whole day, and changes a note's date from it", async () => {
+  useStore.setState({ calendarAt: { day: { ...today, day: 5 }, month: today } });
+  await act(async () => cell("2027-01-05").focus());
+  await press("Enter");
+  const list = document.querySelector('[role="dialog"]')!;
+  expect([...list.querySelectorAll("[data-row]")].map((row) => row.textContent)).toEqual(["Daily note", "Alpha", "Beta", "Delta", "Gamma", "New note on this day"]);
+  expect(document.activeElement!.textContent).toBe("Daily note");
+  await press("ArrowDown");
+  expect(document.activeElement!.textContent).toBe("Alpha");
+  await act(async () => button("Change the date of Alpha").click());
+  expect(document.querySelector<HTMLInputElement>('input[aria-label="Date"]')!.value).toBe("2027-01-05");
+  const picker = document.querySelector('[role="dialog"][aria-label="Change the date of Alpha"]')!;
+  await act(async () => picker.querySelector<HTMLElement>('[data-day="2027-01-20"]')!.click());
+  expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Alpha.md", "2027-01-05", { year: 2027, month: 1, day: 20 });
+});
+
+it("offers what a day and a note can do", async () => {
+  const menu = async (target: Element) => {
+    await act(async () => void target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  };
+  let items = await menu(cell("2027-01-06"));
+  expect(items.map((item) => item.textContent)).toEqual(["Create daily note", "New note on this day"]);
+  await act(async () => items[1].click());
+  expect(actions.newNoteOn).toHaveBeenCalledWith({ year: 2027, month: 1, day: 6 });
+  items = await menu(cell("2027-01-08").querySelector("button")!);
+  expect(items.map((item) => item.textContent)).toEqual(["Open", "Open to the sideAlt+Click", "Change date", "Remove from calendar"]);
+  await act(async () => items[3].click());
+  expect(actions.changeNoteDate).toHaveBeenCalledWith("Trip.md", "2027-01-08T09:30", null);
+});
+
+it("drags a note to another day, unless Escape is pressed", async () => {
+  const row = () => cell("2027-01-08").querySelector("button")!;
+  const pointer = (type: string, target: EventTarget, x: number) => act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0, button: 0 })));
+  const under = vi.fn(() => cell("2027-01-15"));
+  document.elementFromPoint = under as never;
+  await pointer("pointerdown", row(), 0);
+  await pointer("pointermove", window, 50);
+  await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  await pointer("pointerup", window, 50);
+  expect(actions.changeNoteDate).not.toHaveBeenCalled();
+  await pointer("pointerdown", row(), 0);
+  await pointer("pointermove", window, 50);
+  await pointer("pointerup", window, 50);
+  expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Trip.md", "2027-01-08T09:30", { year: 2027, month: 1, day: 15 });
+});
+
+it("says what appears here while there is nothing", async () => {
+  expect(host.textContent).not.toContain("Click a day");
+  await act(async () => useStore.setState({ entries: [note("plain.md")] }));
+  expect(host.textContent).toContain("Click a day to start its daily note.");
+});
+
+it("moves on to the next day at midnight, and on waking up", async () => {
+  vi.useRealTimers();
+  act(() => root.unmount());
+  vi.useFakeTimers({ now: new Date(2027, 0, 31, 23, 59, 58) });
+  root = createRoot(host);
+  const marked = () => host.querySelector('[aria-current="date"]')!.getAttribute("data-day");
+  await act(async () => root.render(<TooltipProvider><CalendarView root="/notes" /></TooltipProvider>));
+  expect(marked()).toBe("2027-01-31");
+  await act(async () => void vi.advanceTimersByTime(3000));
+  expect([marked(), title()]).toEqual(["2027-02-01", "February 2027"]);
+  // The computer slept through the next one: no timer ran.
+  vi.setSystemTime(new Date(2027, 1, 3, 8));
+  await act(async () => void window.dispatchEvent(new Event("focus")));
+  expect(marked()).toBe("2027-02-03");
+});
+
+it("starts weeks on either day", async () => {
+  const first = () => host.querySelector('[role="columnheader"]')!.getAttribute("aria-label");
+  expect(first()).toBe("Monday");
+  await act(async () => useStore.setState({ weekStart: "sunday" }));
+  expect([first(), host.querySelector("[data-day]")!.getAttribute("data-day")]).toEqual(["Sunday", "2026-12-27"]);
+});

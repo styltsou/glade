@@ -44,7 +44,7 @@ const MENUS: { label: string; groups: Entry[][] }[] = [
     label: "Go",
     groups: [
       ["go-back", "go-forward"],
-      [["toggle-home", "Home"], "folder-overview", ["open-graph", "Graph"]],
+      [["toggle-home", "Home"], "folder-overview", ["open-graph", "Graph"], ["open-calendar", "Calendar"]],
       ["daily-note", "previous-daily-note", "next-daily-note"],
     ],
   },

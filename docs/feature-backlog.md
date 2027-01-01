@@ -16,6 +16,7 @@
 - [x] Links to sections (`#heading`, `note.md#heading`)
 - [x] Light/dark themes, local Linux install with launcher icon
 - [x] Kanban boards compatible with the Obsidian Kanban plugin — [details](./specs/kanban-boards.md)
+- [x] Daily notes and a calendar — [details](./specs/daily-notes-and-calendar.md)
 
 ## Next
 
@@ -23,7 +24,6 @@
 - [ ] Word count & reading time
 - [ ] Focus mode — hide sidebar, center editor
 - [ ] Note templates
-- [ ] Daily notes and a calendar — [spec](./specs/daily-notes-and-calendar.md): daily notes are built; dates in Properties and the calendar are not
 - [ ] Read-only git info (branch, dirty files in the tree)
 
 ## Later / exploratory
