@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::note::{create_note_at, note_data, relative_of, NOTE_EDIT_LOCK};
 use crate::error::AppError;
 use crate::types::NoteData;
-use crate::workspace_state::{self, DailyNotes};
+use crate::workspace_state::{self, obsidian_settings, DailyNotes};
 use crate::{naming, vault};
 
 #[derive(Debug, Serialize)]
@@ -17,17 +17,6 @@ pub struct DailyNotesInfo {
     own: DailyNotes,
     obsidian: DailyNotes,
     obsidian_folder: bool,
-}
-
-/// The settings of Obsidian's daily notes plugin. Read only: a file that can't be read, and a value
-/// that isn't text, count as not set.
-fn obsidian_settings(root: &Path) -> DailyNotes {
-    let json = fs::read_to_string(root.join(".obsidian/daily-notes.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).ok())
-        .unwrap_or_default();
-    let text = |key: &str| json.get(key).and_then(|value| value.as_str()).map(str::to_string);
-    DailyNotes { folder: text("folder"), format: text("format"), template: text("template") }
 }
 
 #[tauri::command]

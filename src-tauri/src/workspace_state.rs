@@ -241,19 +241,58 @@ pub fn unpin(root: &Path, path: &str) -> Result<WorkspaceState, AppError> {
     update(root, |state| state.pinned.retain(|p| p != path))
 }
 
-/// Rewrite a pinned path after a rename/move (used for notes and for folders:
-/// any pinned path under `from` follows).
-pub fn rename_path(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
-    let prefix = format!("{}/", from.trim_end_matches('/'));
-    update(root, |state| {
-        for p in state.pinned.iter_mut() {
-            if p == from {
-                *p = to.to_string();
-            } else if let Some(rest) = p.strip_prefix(&prefix) {
-                *p = format!("{}/{}", to.trim_end_matches('/'), rest);
+/// The settings of Obsidian's daily notes plugin. Read only: a file that can't be read, and a value
+/// that isn't text, count as not set.
+pub fn obsidian_settings(root: &Path) -> DailyNotes {
+    let json = fs::read_to_string(root.join(".obsidian/daily-notes.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default();
+    let text = |key: &str| json.get(key).and_then(|value| value.as_str()).map(str::to_string);
+    DailyNotes { folder: text("folder"), format: text("format"), template: text("template") }
+}
+
+/// Where `path` is after `from` (a note or folder) moved to `to`; None when that leaves it alone.
+fn moved(path: &str, from: &str, to: &str) -> Option<String> {
+    let rest = path.strip_prefix(from.trim_end_matches('/'))?;
+    (rest.is_empty() || rest.starts_with('/')).then(|| format!("{}{rest}", to.trim_end_matches('/')))
+}
+
+impl WorkspaceState {
+    /// What is kept about a note or folder follows it: its pin, and being the daily notes folder or
+    /// their template. Obsidian's own settings are never written, so a place that comes from there
+    /// becomes a value of Glade's.
+    fn follow(&mut self, obsidian: &DailyNotes, from: &str, to: &str) {
+        for pin in &mut self.pinned {
+            if let Some(path) = moved(pin, from, to) {
+                *pin = path;
             }
         }
-    })?;
+        let used = |own: &Option<String>, theirs: &Option<String>| {
+            own.as_deref().or(theirs.as_deref()).map(|path| path.trim().trim_matches('/').to_string())
+        };
+        let daily = &mut self.daily_notes;
+        if let Some(folder) = used(&daily.folder, &obsidian.folder).and_then(|folder| moved(&folder, from, to)) {
+            daily.folder = Some(folder);
+        }
+        if let Some(template) = used(&daily.template, &obsidian.template).filter(|template| !template.is_empty()) {
+            // It can be written without its extension, as Obsidian does, and stays that way.
+            let path = if crate::vault::is_markdown(Path::new(&template)) {
+                moved(&template, from, to)
+            } else {
+                moved(&format!("{template}.md"), from, to).map(|path| path.strip_suffix(".md").unwrap_or(&path).to_string())
+            };
+            if path.is_some() {
+                daily.template = path;
+            }
+        }
+    }
+}
+
+/// After a rename or move of a note or folder: pins and the daily note settings follow.
+pub fn rename_path(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
+    let obsidian = obsidian_settings(root);
+    update(root, |state| state.follow(&obsidian, from, to))?;
     Ok(())
 }
 
@@ -279,6 +318,49 @@ mod tests {
         assert_eq!(load_in(base.path(), root.path()).pinned, vec!["a.md"]);
         // Nothing was created inside the user's folder.
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    fn daily(folder: Option<&str>, template: Option<&str>) -> DailyNotes {
+        DailyNotes { folder: folder.map(Into::into), format: None, template: template.map(Into::into) }
+    }
+
+    fn after(own: DailyNotes, obsidian: DailyNotes, from: &str, to: &str) -> DailyNotes {
+        let mut state = WorkspaceState { daily_notes: own, ..Default::default() };
+        state.follow(&obsidian, from, to);
+        state.daily_notes
+    }
+
+    #[test]
+    fn daily_note_settings_follow_a_move() {
+        let none = DailyNotes::default;
+        // The folder itself, moved, and with the one it is in.
+        assert_eq!(after(daily(Some("daily"), None), none(), "daily", "journal"), daily(Some("journal"), None));
+        assert_eq!(after(daily(Some("/daily/"), None), none(), "daily", "notes/daily"), daily(Some("notes/daily"), None));
+        assert_eq!(after(daily(Some("me/daily"), Some("me/t/day.md")), none(), "me", "I"), daily(Some("I/daily"), Some("I/t/day.md")));
+        // The template, written with its extension or without.
+        assert_eq!(after(daily(None, Some("t/day")), none(), "t/day.md", "t/today.md"), daily(None, Some("t/today")));
+        assert_eq!(after(daily(None, Some("t/day.md")), none(), "t/day.md", "day.md"), daily(None, Some("day.md")));
+        assert_eq!(after(daily(None, Some("t/day")), none(), "t", "templates"), daily(None, Some("templates/day")));
+    }
+
+    #[test]
+    fn daily_note_settings_stay_when_something_else_moves() {
+        let own = || daily(Some("daily"), Some("t/day"));
+        for (from, to) in [("daily2", "x"), ("dail", "x"), ("daily/2027", "daily/old"), ("daily/2027-01-05.md", "a.md"), ("t/day", "x"), ("t/day.md.md", "x.md")] {
+            assert_eq!(after(own(), DailyNotes::default(), from, to), own(), "{from}");
+        }
+        // The root folder and no template are no places to follow.
+        assert_eq!(after(daily(Some(""), Some("")), DailyNotes::default(), "a", "b"), daily(Some(""), Some("")));
+        assert_eq!(after(DailyNotes::default(), DailyNotes::default(), "a", "b"), DailyNotes::default());
+    }
+
+    #[test]
+    fn a_place_from_obsidian_becomes_glades_own_when_it_moves() {
+        let obsidian = || daily(Some("daily"), Some("t/day"));
+        assert_eq!(after(DailyNotes::default(), obsidian(), "daily", "journal"), daily(Some("journal"), None));
+        // Glade's own value is the one in use.
+        assert_eq!(after(daily(Some("log"), None), obsidian(), "daily", "journal"), daily(Some("log"), None));
+        assert_eq!(after(daily(None, Some("")), obsidian(), "t", "x"), daily(None, Some("")));
     }
 
     #[test]

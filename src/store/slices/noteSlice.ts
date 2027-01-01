@@ -280,7 +280,10 @@ function createFileOps(set: SetState, get: GetState) {
           }
           return { ...(moved ? movedState(state, scope, to) : {}), noteCache, activeNote };
         });
-        if (scope !== null && to !== null && to !== scope) moveFresh(scope, to);
+        if (scope !== null && to !== null && to !== scope) {
+          moveFresh(scope, to);
+          void get().followDailyMove();
+        }
         if (scope !== null && to !== null) notifyNoteMove({ scope: assistantScope, from: scope, to });
       },
     });
@@ -641,7 +644,10 @@ const noteActions = (
 
   followExternalMove: async (from: string, to: string) => {
     try {
-      await changeOpenFiles(from, async () => to, true);
+      await changeOpenFiles(from, async () => {
+        await invoke("follow_external_move", { from, to }).catch(() => {});
+        return to;
+      }, true);
     } finally {
       await get().refreshTree();
     }

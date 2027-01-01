@@ -43,7 +43,7 @@ use commands::{
     get_sidebar_state, initialize_app, list_tags, list_vault, pin_note, read_note,
     read_note_raw, record_note_opened, rename_folder, set_note_title, name_untitled_note, discard_empty_note, rename_note_file, title_file_name, save_sidebar_state, set_property, rename_property, remove_property, set_frontmatter_text,
     search_notes, unpin_note, update_tags, rename_tag, write_note,
-    move_entry, get_notes_in_folder, };
+    move_entry, follow_external_move, get_notes_in_folder, };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -205,6 +205,7 @@ pub fn run() {
             read_note_raw,
             write_file,
             move_entry,
+            follow_external_move,
             set_property,
             rename_property,
             watch::check_external,

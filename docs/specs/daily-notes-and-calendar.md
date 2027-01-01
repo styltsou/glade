@@ -57,6 +57,8 @@ A value from Obsidian is read each time, so a change made there is followed unti
 
 **Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. Each of Glade's own values can be reset. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
 
+**Renaming the folder or the template.** The setting follows, also when a folder around it is renamed or moved, when another program does it while Glade is open, and with `glade mv`. A setting stands for a place, not for its name, and the next daily note would otherwise bring the old folder back. If the value came from Obsidian, Glade keeps the new path as its own and says that Obsidian still has the old one, since Obsidian doesn't follow renames and Glade never writes its files. Deleting the folder changes nothing: the next daily note makes it again. Nor does renaming a folder that the date format makes, such as `2027/01`.
+
 ### Date format
 
 The format uses the Moment.js tokens Obsidian uses. Glade supports:
@@ -167,7 +169,8 @@ Changing months is instant, without a slide: it is done often, and from the keyb
 | Days and their notes, from `entries` | `src/lib/calendar.ts` |
 | Changing a date, and undoing it | `src-tauri/src/commands/dates.rs`, which checks that the file still says what the calendar shows, and `src/store/slices/calendarSlice.ts` |
 | Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole |
-| Obsidian's settings | Read in Rust, as hidden files aren't in the tree: `src-tauri/src/commands/daily.rs` |
+| Obsidian's settings | Read in Rust, as hidden files aren't in the tree: `obsidian_settings` in `src-tauri/src/workspace_state.rs` |
+| Following a rename | `rename_path` in `workspace_state.rs`, with the pins. `follow_external_move` calls it for other programs and windows |
 | Creating the file | `create_daily_note` in `daily.rs`. Unlike `create_note_with` it makes missing folders. It uses the same path checks and never replaces a file |
 | Removing an untouched note | `leaveNote`, with `discard_untouched_note` in `daily.rs`, which compares the file with the text that was created |
 | Calendar tab | As for the graph in `src/lib/tabs.ts`: a mark on the tab, saved as `glade:calendar` |
@@ -219,6 +222,7 @@ All four steps are built.
 - [x] It follows notes and folders that are renamed, moved or deleted, in Glade or by another program. **Undo** finds a renamed note, and a deleted day can be made again at once.
 - [x] Today moves on at midnight, and after the computer was asleep, with or without the window getting focus. The keyboard stays in the grid.
 - [x] Switching folders shows the new folder's notes and settings, and two windows don't mix theirs.
+- [x] The folder and template settings follow a rename or move, and nothing else does.
 - [x] A window hears what another one writes or renames in the same folder, and takes over its settings.
 
 **To check in the desktop app**
@@ -228,6 +232,8 @@ On 2027-01-01 a script drove the real app on Linux (WebKitGTK, in a headless ses
 The same day a script drove the calendar in the real app: dragging a note and **Undo** on a file with Windows line endings, quotes and a comment, changes by another program, a new note on a day with and without a title, a date set in Properties, and **Remove from calendar**, all checked on disk. The pointer events came from the script, not from a mouse. With 5,000 dated notes, changing the month took 20 to 30 ms. The month view, the day's list, the date picker and the small layout were looked at and used in a browser, over the stand-in.
 
 On 2027-01-02 a script drove three windows of the real app on Linux at once: a folder, a folder inside it, and another folder. Each showed its own notes and settings. A changed date, typing, a rename, a new note and a deletion in one reached the other in about half a second, without a false warning in either. **Week starts on** was followed and kept.
+
+The same day a script renamed the folder of a setup that came from Obsidian: in Glade, from outside and with `glade mv`. The calendar kept its days, the next daily note went to the new place with its renamed template, and Obsidian's file stayed as it was.
 
 - [ ] Every action by mouse and by keyboard alone, in light and dark, in a full and a split pane.
 - [ ] `Cmd/Ctrl+Shift+D` reaches Glade on Linux and Windows, also while typing.

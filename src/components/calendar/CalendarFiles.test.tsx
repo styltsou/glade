@@ -57,6 +57,8 @@ const move = (from: string, to: string) => {
     files()[to + path.slice(from.length)] = files()[path];
     delete files()[path];
   }
+  // The backend lets the setting follow.
+  if (disks[open].daily === from) disks[open].daily = to;
   return to;
 };
 
@@ -156,6 +158,18 @@ describe("renamed and moved", () => {
     await act(async () => void (await state().renameFolder("trips", "travel")));
     await settle();
     expect(cell("2027-01-08").querySelector('[data-note="travel/Rome.md"]')).not.toBeNull();
+  });
+
+  it("keeps the daily notes when their folder gets another name", async () => {
+    await act(async () => void (await state().renameFolder("daily", "journal")));
+    await settle();
+    expect([on("2027-01-05"), on("2027-01-06")]).toEqual([["•"], ["•"]]);
+    move("journal", "log");
+    await act(async () => void (await state().followExternalMove("journal", "log")));
+    await settle();
+    expect(on("2027-01-05")).toEqual(["•"]);
+    await act(async () => void (await state().openDaily({ year: 2027, month: 1, day: 14 })));
+    expect(state().activeNote?.path).toBe("log/2027-01-14.md");
   });
 
   it("undoes a changed day where the note is now", async () => {

@@ -22,6 +22,7 @@
 - The first time, Glade asks which folder, date format and template to use. Each folder has its own answer, which you can change in Settings → Notes. If the folder is set up for daily notes in Obsidian, Glade uses that.
 - A template can have `{{date}}`, `{{time}}` and `{{title}}` in it, also with a format, as in `{{date:dddd}}`.
 - A daily note you leave just as it was made is removed again, so looking at a day leaves no empty files.
+- Rename or move the daily notes folder or the template, and Glade goes on using it.
 
 ### Find and organize notes
 

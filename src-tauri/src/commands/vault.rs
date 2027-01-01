@@ -209,7 +209,7 @@ fn move_at(root: &Path, from: &str, to: &str) -> Result<(), AppError> {
     // The move has happened: report it as done whatever follows, or the window
     // would go on saving to the old path.
     if let Err(e) = workspace_state::rename_path(root, from, to) {
-        eprintln!("glade: could not update pins after moving {from}: {e}");
+        eprintln!("glade: could not update pins and settings after moving {from}: {e}");
     }
     if let Err(e) = crate::links::rewrite_moved(root, &full_from, &full_to) {
         eprintln!("glade: could not update links after moving {from}: {e}");
@@ -228,6 +228,12 @@ pub async fn move_entry(window: tauri::Window, from_path: String, to_path: Strin
     vault::invalidate_vault_cache();
     
     Ok(())
+}
+
+/// Another program or window renamed or moved something: what Glade keeps about it follows.
+#[tauri::command]
+pub async fn follow_external_move(window: tauri::Window, from: String, to: String) -> Result<(), AppError> {
+    workspace_state::rename_path(&crate::workspace::root_for(&window)?, &from, &to)
 }
 
 /// One-time upgrade from app-owned vaults; afterwards just returns the config.

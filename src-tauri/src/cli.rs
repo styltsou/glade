@@ -278,7 +278,7 @@ impl Cli {
         Ok(done)
     }
 
-    /// Pins follow, in every folder that Glade has had open and that holds both places.
+    /// Pins and the daily note settings follow, in every folder that Glade has had open and that holds both places.
     fn move_pins(&self, old: &Path, new: &Path) {
         for root in &self.opened {
             let (Ok(from), Ok(to)) = (old.strip_prefix(root), new.strip_prefix(root)) else { continue };
@@ -286,7 +286,7 @@ impl Cli {
                 continue;
             }
             if let Err(e) = workspace_state::rename_path(root, &from.to_string_lossy(), &to.to_string_lossy()) {
-                eprintln!("glade: pins weren't updated: {e}");
+                eprintln!("glade: pins and settings weren't updated: {e}");
             }
         }
     }

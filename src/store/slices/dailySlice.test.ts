@@ -4,9 +4,10 @@ import type { DailyNotesInfo, VaultEntry } from "@/types";
 
 const invoke = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: toastError }) }));
+vi.mock("sonner", () => ({ toast: Object.assign(toast, { error: toastError }) }));
 
 import { useStore } from "@/store";
 import { resetNoteSession } from "./noteSlice";
@@ -231,4 +232,42 @@ it("leaves a folder's settings behind with the folder", async () => {
   expect(useStore.getState().daily?.own.folder).toBe("other");
   await useStore.getState().applyTarget(null);
   expect(useStore.getState().daily).toBeNull();
+});
+
+describe("after a move", () => {
+  /** What the backend makes of it. */
+  const follow = (own: Partial<DailyNotesInfo["own"]>) => { info = { ...info, own: { ...info.own, ...own } }; };
+  beforeEach(async () => {
+    toast.mockReset();
+    info = { own: none, obsidian: { ...none, folder: "daily", template: "t/day" }, obsidian_folder: true };
+    await useStore.getState().loadDaily();
+  });
+
+  it("uses the new place, and says that Obsidian still has the old one", async () => {
+    follow({ folder: "journal" });
+    await useStore.getState().followDailyMove();
+    expect(useStore.getState().daily?.own.folder).toBe("journal");
+    expect(toast.mock.calls.map(([title, { description }]) => [title, description])).toEqual([
+      ['Obsidian still looks for daily notes in "daily"', 'Glade now uses "journal". Change it in Obsidian\'s daily notes settings too.'],
+    ]);
+    // Said once: from now on it is Glade's own.
+    follow({ folder: "log" });
+    await useStore.getState().followDailyMove();
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when the move has nothing to do with them, or the value was Glade's own", async () => {
+    await useStore.getState().followDailyMove();
+    info.obsidian = none;
+    follow({ folder: "daily" });
+    await useStore.getState().loadDaily();
+    follow({ folder: "journal" });
+    await useStore.getState().followDailyMove();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("lets the backend know of a move by another program", async () => {
+    await useStore.getState().followExternalMove("daily", "journal");
+    expect(calls("follow_external_move")).toEqual([{ from: "daily", to: "journal" }]);
+  });
 });

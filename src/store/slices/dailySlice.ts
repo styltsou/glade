@@ -20,6 +20,11 @@ export interface DailySlice {
   loadDaily: () => Promise<DailyNotesInfo | null>;
   /** Rejects when they can't be saved. */
   saveDaily: (values: DailyNotesValues) => Promise<void>;
+  /**
+   * After a rename or move: the folder and template have followed in the backend. Says so when
+   * Obsidian has one of them too, which Glade doesn't change there.
+   */
+  followDailyMove: () => Promise<void>;
   /** The day whose note waits for settings that work, and the template that wasn't found, if that is why. */
   dailySetup: { day: Day; missingTemplate: string | null; mode?: OpenMode } | null;
   closeDailySetup: () => void;
@@ -53,6 +58,20 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
   saveDaily: async (values) => {
     await invoke("set_daily_notes", { values });
     await get().loadDaily();
+  },
+
+  followDailyMove: async () => {
+    const before = get().daily;
+    const now = await get().loadDaily();
+    if (!before || !now) return;
+    for (const key of ["folder", "template"] as const) {
+      const theirs = now.obsidian[key];
+      if (before.own[key] !== null || now.own[key] === null || !theirs) continue;
+      toast(key === "folder" ? `Obsidian still looks for daily notes in "${theirs}"` : `Obsidian still uses "${theirs}" as the daily note template`, {
+        description: `Glade now uses "${now.own[key]}". Change it in Obsidian's daily notes settings too.`,
+        duration: 12_000,
+      });
+    }
   },
 
   dailySetup: null,
