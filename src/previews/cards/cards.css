@@ -1,0 +1,30 @@
+html,body,#root { height:auto!important; min-height:100%; overflow:visible!important; user-select:auto }
+html { scroll-padding-top:16px; scroll-behavior:smooth }
+body { background:color-mix(in oklab,hsl(var(--background)) 94%,hsl(var(--foreground)))!important; color:hsl(var(--foreground)) }
+main { max-width:1240px; margin:auto; padding:28px 24px 80px; font-size:14px; line-height:1.5 }
+main>header p,main>section>p,.head p { color:hsl(var(--muted-foreground)) }
+main>header { display:grid; grid-template-columns:1fr auto; gap:12px 24px }
+main>header>div>p { max-width:76ch }
+main>header h1 { font-size:22px; font-weight:650 }
+main>section>h2 { font-size:18px; font-weight:650 }
+main>section { margin-top:52px }main>section>p { max-width:76ch }
+main>header>nav { display:flex; flex-wrap:wrap; gap:4px 18px; grid-row:2 }
+main>header>nav a { text-decoration:underline; text-underline-offset:3px }
+main>header>button,.acts button { border:1px solid hsl(var(--border)); border-radius:8px; padding:5px 11px; background:hsl(var(--background)); align-self:start; white-space:nowrap; font-size:13px }
+main>header>button:hover,.acts button:hover { background:color-mix(in oklab,hsl(var(--background)) 92%,hsl(var(--foreground))) }
+.acts .reset { border-color:transparent; background:transparent; color:hsl(var(--muted-foreground)) }
+.case { margin-top:28px }
+.head { display:flex; align-items:end; justify-content:space-between; gap:8px 24px; margin-bottom:10px; flex-wrap:wrap }
+.head h3 { font-weight:600; font-size:15px }
+.acts { display:flex; gap:6px; flex-wrap:wrap }
+.pair { display:grid; grid-template-columns:314px minmax(0,1fr); gap:16px; align-items:start }
+.card-side,.view-side { position:relative; border:1px solid hsl(var(--border)); border-radius:12px; background:hsl(var(--background)); overflow:hidden }
+.view-side [data-board] { padding-top:12px }
+.view-side>div.absolute.inset-0 { padding-top:16px }
+.card-side { padding:12px }
+.card-side [data-board] { padding:0; height:auto; overflow:visible }
+.card-side [data-board]>button,.card-side [data-board]>div.relative.shrink-0 { display:none }
+.card-side section:not(:has([data-drag-id]:not([data-drag-id^="c:"]),textarea)) { display:none }
+.file { margin-top:10px; font-size:12px; color:hsl(var(--muted-foreground)) }
+.file pre { margin-top:4px; padding:8px 10px; border-radius:8px; background:color-mix(in oklab,hsl(var(--background)) 90%,hsl(var(--foreground))); color:hsl(var(--foreground)); font-family:var(--font-mono,monospace); font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere }
+@media(max-width:860px) { .pair { grid-template-columns:minmax(0,1fr) }.card-side { max-width:314px } }
