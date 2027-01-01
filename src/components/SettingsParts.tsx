@@ -110,11 +110,11 @@ export function ActionButton({ busy, disabled, children, ...props }: React.Compo
   );
 }
 
-/** Does over what failed. */
-export const AgainButton = ({ label, busy, disabled, ...props }: React.ComponentProps<typeof Button> & { label: string; busy?: boolean }) => (
+/** Does over what failed, or what `children` shows as its icon. */
+export const AgainButton = ({ label, busy, disabled, children, ...props }: React.ComponentProps<typeof Button> & { label: string; busy?: boolean }) => (
   <Tip label={label}>
     <Button variant="outline" size="icon-sm" {...props} aria-label={label} aria-busy={busy || undefined} disabled={busy || disabled}>
-      {busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <ActionIcon action="sync-now" line={RefreshCw} />}
+      {busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : children ?? <ActionIcon action="sync-now" line={RefreshCw} />}
     </Button>
   </Tip>
 );

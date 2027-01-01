@@ -50,7 +50,7 @@ it.each([
     { codex: ["Install secondary"], claude: ["Sign in default"] }],
   ["an install never leads", null, true,
     [agent("codex", missing), agent("antigravity", { ...missing, installable: false })],
-    { codex: ["Install secondary"], antigravity: ["Install instructions secondary"] }],
+    { codex: ["Install secondary"], antigravity: ["Install instructions link"] }],
   ["an update waits, unless there is nothing else to do", "codex", true,
     [agent("codex", { update: "2.0.0" }), agent("claude", { update: "2.0.0" })],
     { codex: ["Options ghost", "Update secondary"], claude: ["Update ghost", "Use secondary"] }],

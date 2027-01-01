@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AppWindow, KeyRound, LoaderCircle, SquareTerminal } from "lucide-react";
+import { AppWindow, KeyRound, Link, LoaderCircle, RefreshCw, SquareTerminal } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
@@ -92,10 +92,10 @@ export function AgentList({ selected, onSelect, lead, options }: AgentListProps)
   );
 }
 
-/** Looks for agents that were installed or signed in outside Glade. */
+/** Looks for agents that were installed or signed in outside Glade. A line icon in every icon style: it is a small tool beside a heading. */
 export function LookAgain() {
   const { busy, attempt } = useAttempt();
-  return <AgainButton variant="ghost" label="Look for agents again" busy={busy} onClick={() => void attempt(rescanAgents)} />;
+  return <AgainButton variant="ghost" label="Look for agents again" busy={busy} onClick={() => void attempt(rescanAgents)}><RefreshCw /></AgainButton>;
 }
 
 const AgentTile = ({ agent }: { agent: AgentId }) =>
@@ -167,7 +167,7 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
   const showState = !installing && !away && ((selected && ready) || (!canUse && !action && !byHand));
   const hasOptions = !!options && (selected || (!!agent.installed && !agent.runtime && !action && !byHand));
   const canUpdate = !!agent.update && !action;
-  // One button of a row has a body, at its right end: filled for what the agent needs next, outlined once it needs nothing.
+  // One button of a row has a body, at its right end: filled for what the agent needs next, outlined once it needs nothing. A link has none.
   const next = action ?? byHand ?? "";
   const needs = canUse ? "use" : next && !(selected && ready) ? next : canUpdate ? "update" : hasOptions && !ready ? "options" : null;
   const filled = lead ? "default" : "secondary";
@@ -202,7 +202,8 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
             {/* An update can wait, unless there is nothing else to do. */}
             {canUpdate && needs !== "update" && <UpdateButton version={agent.update!} variant="ghost" onClick={install} />}
             {hasOptions && <Button ref={setEdit} variant={!needs && !byHand ? "outline" : look("options")} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
-            {byHand === "install" && <Button variant={look("install")} size="sm" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}>Install instructions</Button>}
+            {/* A page on the web, so a link and not a button. */}
+            {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}><Link aria-hidden className="size-3.5" />Install instructions</Button>}
             {byHand === "sign-in" && <Button variant={needs ? look("sign-in") : "outline"} size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
             {action === "install" && <Button variant={look("install")} size="sm" onClick={install}>Install</Button>}
             {action === "sign-in" && <Button variant={look("sign-in")} size="sm" onClick={() => void signIn()}>Sign in</Button>}

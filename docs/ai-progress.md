@@ -192,10 +192,11 @@ Current limits: attached external files are reference-only; only attached notes 
 
 ### 2027-01-02 — One clear button per agent
 
-- **Changed:** the buttons of an agent's row follow the rules of the Sync rows. The one at the right end has a body: **filled** for what the agent needs next (Use, Sign in, Install, Done, or Options when Glade can't set it up), **outlined** once it needs nothing (Options on the agent in use). Anything beside it is plain. An update is filled only when there is nothing else to do.
-- **Changed:** the **primary** color marks the shortest way to a working agent, and only while the one in use doesn't work: its own sign-in, else Use on those that are ready, else Sign in on the others. An install never gets it. Onboarding doesn't use it for agents, as it has a primary button of its own.
+- **Changed:** the buttons of an agent's row follow the rules of the Sync rows. The one at the right end has a body: **filled** for what the agent needs next (Use, Sign in, Install, Done, or Options when Glade can't set it up), **outlined** once it needs nothing (Options on the agent in use). Anything beside it is plain. Antigravity's **Install instructions** open a web page, so they are a link: the `link` variant, in the accent color, with a link icon. An update is filled only when there is nothing else to do.
+- **Changed:** the button that looks for agents again always has a line icon, also with Rich icons.
+- **Changed:** the **primary** color on a button marks the shortest way to a working agent, and only while the one in use doesn't work: its own sign-in, else Use on those that are ready, else Sign in on the others. An install never gets it. Onboarding doesn't use it for agents, as it has a primary button of its own.
 - **Automated verification:** TypeScript and the full frontend suite (1,550 tests), with new tests for the buttons of each state.
-- **Browser preview, mocked backend** (`src/test-assistant.html?settings`, with `&agents=` `signed-out`, `missing`, `none` or `update` for the other states): the normal state in dark and light, `signed-out` and `missing` in dark. `update` was seen only while the page was changing colors, and `none` not at all.
+- **Browser preview, mocked backend** (`src/test-assistant.html?settings`, with `&agents=` `signed-out`, `missing`, `none` or `update` for the other states): the normal state in dark and light, `signed-out` and `missing` in dark. `none` in dark and light. `update` was seen only while the page was changing colors.
 - **Not run:** the desktop app or a real agent.
 
 ### 2027-01-01 — Settings → AI matches Settings → Sync
