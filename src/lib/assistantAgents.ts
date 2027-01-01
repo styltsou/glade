@@ -82,13 +82,50 @@ export function describeProgress(progress: InstallProgress | null): string {
   }
 }
 
+// What was found last, also before a restart, to show at once while it is looked up afresh.
+function remembered<T>(key: string, valid: (value: T) => boolean) {
+  let value: T | null = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? "null") as T | null;
+    if (saved && valid(saved)) value = saved;
+  } catch { /* nothing usable was saved */ }
+  return {
+    get: () => value,
+    set(next: T) {
+      value = next;
+      try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* it is looked up again next time */ }
+    },
+  };
+}
+const known = (id: string) => id in AGENT_NAMES;
+const agentsFound = remembered<AgentInfo[]>("glade-agents-v1", (agents) => Array.isArray(agents) && agents.length > 0 && agents.every((agent) => known(agent?.id)));
+const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent) && typeof config.executable === "string");
+
+/** The agents as they were last found, or null before the first time. They may have changed since: `getAgents` tells. */
+export const lastAgents = agentsFound.get;
+/** The configuration as it was last read or saved. */
+export const lastConfig = configRead.get;
+
+export async function getConfig(): Promise<AssistantConfig> {
+  const config = await invoke<AssistantConfig>("assistant_get_config");
+  configRead.set(config);
+  return config;
+}
+
+export async function saveConfig(config: AssistantConfig): Promise<void> {
+  await invoke("assistant_save_config", { config });
+  configRead.set(config);
+}
+
 // Probing starts a few short processes per agent, so one result is shared until something changes.
 let cached: Promise<AgentInfo[]> | null = null;
 
 export function getAgents(refresh = false): Promise<AgentInfo[]> {
   if (refresh || !cached) {
-    cached = invoke<AgentInfo[]>("assistant_agents");
-    cached.catch(() => { cached = null; });
+    const found = invoke<AgentInfo[]>("assistant_agents");
+    cached = found;
+    // An earlier look that ends later is out of date.
+    found.then((agents) => { if (cached === found) agentsFound.set(agents); }, () => { if (cached === found) cached = null; });
   }
   return cached;
 }
@@ -104,8 +141,8 @@ export async function rescanAgents(): Promise<void> {
 
 /** Switches the assistant to another agent. Its runtime override starts empty. */
 export async function selectAgent(id: AgentId): Promise<void> {
-  const config = await invoke<AssistantConfig>("assistant_get_config");
+  const config = await getConfig();
   if (config.agent === id) return;
-  await invoke("assistant_save_config", { config: { agent: id, executable: "" } });
+  await saveConfig({ agent: id, executable: "" });
   window.dispatchEvent(new Event(AGENTS_CHANGED));
 }

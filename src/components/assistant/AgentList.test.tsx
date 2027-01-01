@@ -80,3 +80,32 @@ it.each([
     await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
   }
 });
+
+it("shows the last known agents while it looks again, and a skeleton when there are none", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  vi.resetModules();
+  const { AgentList: Fresh } = await import("./AgentList");
+  const { TooltipProvider: Tips } = await import("@/components/ui/tooltip");
+  const { getAgents: look } = await import("@/lib/assistantAgents");
+  let found = (_: unknown) => {};
+  vi.mocked(invoke).mockImplementation((command) => command === "assistant_agents" ? new Promise((resolve) => { found = resolve; }) : Promise.resolve(null) as never);
+  const host = document.body.appendChild(document.createElement("div"));
+  const show = async () => { const root = createRoot(host); await act(async () => root.render(<Tips><Fresh selected={null} /></Tips>)); return root; };
+  let root = await show();
+  try {
+    expect(host.querySelector("[aria-busy=true]")).not.toBeNull();
+    expect(host.querySelectorAll(".assistant-agent-row")).toHaveLength(4);
+    expect(host.querySelector("button")).toBeNull();
+    await act(async () => found([agent("codex", missing)]));
+    expect(host.querySelector("[aria-busy=true]")).toBeNull();
+    await act(async () => root.unmount());
+
+    void look(true);
+    root = await show();
+    expect(host.querySelector("[aria-busy=true]")).toBeNull();
+    expect(host.querySelector("button")!.textContent).toBe("Install");
+  } finally {
+    await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
+  }
+});

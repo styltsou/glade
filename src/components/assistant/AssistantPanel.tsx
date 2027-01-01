@@ -16,7 +16,7 @@ import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import type { NoteData } from "@/types";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, selectAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, lastAgents, selectAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
@@ -79,7 +79,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
     catch (cause) { if (alive.current && request === optionRequest.current) setError(String(cause)); }
     finally { if (alive.current && request === optionRequest.current) setSettingOption(false); }
   }
-  const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(null);
+  const [readyAgents, setReadyAgents] = useState<AgentInfo[] | null>(() => lastAgents()?.filter((agent) => describeAgent(agent).ready) ?? null);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   const [chatsOpen, setChatsOpen] = useState(false);
   const lookup = useNoteLookup();

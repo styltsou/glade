@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AppWindow, KeyRound, Link, LoaderCircle, RefreshCw, SquareTerminal } from "lucide-react";
+import { AppWindow, ExternalLink, KeyRound, LoaderCircle, RefreshCw, SquareTerminal } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tooltip";
 import { ActionButton, Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, Row, RowActions, useAttempt } from "@/components/SettingsParts";
 import { AgentIcon } from "@/components/assistant/AgentIcon";
 import { Fade, Swap } from "@/components/sync/Morph";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, lastAgents, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
 import { clearInstallError, installAgent, useAgentInstalls } from "@/lib/agentInstalls";
 
 type SignIn =
@@ -49,7 +50,7 @@ function leading(agents: AgentInfo[], selected: AgentId | null): AgentId[] {
 
 /** Every agent Glade knows, with what each needs next: install, sign in, or nothing. */
 export function AgentList({ selected, onSelect, lead, options }: AgentListProps) {
-  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  const [agents, setAgents] = useState(lastAgents);
   const [failure, setFailure] = useState("");
   const alive = useRef(true);
 
@@ -83,12 +84,14 @@ export function AgentList({ selected, onSelect, lead, options }: AgentListProps)
   const known = selected === undefined ? null : agents;
   const leads = lead && known ? leading(known, selected ?? null) : [];
   return (
+    <>
     <div className="assistant-agent-list" aria-busy={!known}>
       {known
         ? known.map((agent) => <AgentRow key={agent.id} agent={agent} selected={agent.id === selected} lead={leads.includes(agent.id)} onSelect={onSelect} options={options} rescan={scan} />)
-        // The same rows from the start, so nothing below them moves.
-        : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <Item key={id} icon={<AgentTile agent={id} />} name={AGENT_NAMES[id]} detail="Looking for it…" />)}
+        : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <AgentSkeleton key={id} agent={id} />)}
     </div>
+    <ErrorLine className="pt-2">{failure && `Couldn't look for your agents: ${failure}`}</ErrorLine>
+    </>
   );
 }
 
@@ -97,6 +100,21 @@ export function LookAgain() {
   const { busy, attempt } = useAttempt();
   return <AgainButton variant="ghost" label="Look for agents again" busy={busy} onClick={() => void attempt(rescanAgents)}><RefreshCw /></AgainButton>;
 }
+
+/** A row before anything was ever found: as tall as the real one, with what is known already. A quick look ends before it shows. */
+const AgentSkeleton = ({ agent }: { agent: AgentId }) => (
+  <Item
+    icon={<AgentTile agent={agent} />}
+    name={AGENT_NAMES[agent]}
+    detail={<Pending className="my-0.5 h-3 w-44" />}
+    actions={<Pending className="h-8 w-16" />}
+  />
+);
+const Pending = ({ className }: { className: string }) => (
+  <div aria-hidden className="animate-in fade-in delay-200 fill-mode-backwards">
+    <Skeleton className={`bg-foreground/10 motion-reduce:animate-none ${className}`} />
+  </div>
+);
 
 const AgentTile = ({ agent }: { agent: AgentId }) =>
   <span className="assistant-agent-icon"><AgentIcon agent={agent} className="size-[18px]" /></span>;
@@ -203,7 +221,7 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
             {canUpdate && needs !== "update" && <UpdateButton version={agent.update!} variant="ghost" onClick={install} />}
             {hasOptions && <Button ref={setEdit} variant={!needs && !byHand ? "outline" : look("options")} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
             {/* A page on the web, so a link and not a button. */}
-            {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}><Link aria-hidden className="size-3.5" />Install instructions</Button>}
+            {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}><ExternalLink aria-hidden className="size-3.5" />Install instructions</Button>}
             {byHand === "sign-in" && <Button variant={needs ? look("sign-in") : "outline"} size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
             {action === "install" && <Button variant={look("install")} size="sm" onClick={install}>Install</Button>}
             {action === "sign-in" && <Button variant={look("sign-in")} size="sm" onClick={() => void signIn()}>Sign in</Button>}

@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import { describeAgent, describeMode, type AgentInfo } from "./assistantAgents";
+
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 
 const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
   id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in",
@@ -54,4 +57,41 @@ it("uses plain Codex mode names while preserving permission ids and unfamiliar m
   const other = { id: "write", name: "Custom write mode", description: "Agent's own policy" };
   expect(describeMode("opencode", other)).toEqual(other);
   expect(describeMode("codex", other)).toEqual(other);
+});
+
+describe("the agents found last", () => {
+  // Each import is a new start of the app; the window's storage stays.
+  const start = async () => { vi.resetModules(); return import("./assistantAgents"); };
+  beforeEach(() => localStorage.clear());
+
+  it("are there at once after a restart, until a look finds something else", async () => {
+    const first = await start();
+    expect(first.lastAgents()).toBeNull();
+    vi.mocked(invoke).mockResolvedValue([agent({})]);
+    await first.getAgents();
+
+    const second = await start();
+    expect(second.lastAgents()).toEqual([agent({})]);
+    vi.mocked(invoke).mockResolvedValue([agent({ version: "2.0.0" })]);
+    await second.getAgents();
+    expect(second.lastAgents()![0].version).toBe("2.0.0");
+  });
+
+  it("are not replaced by an earlier look that ends later", async () => {
+    const agents = await start();
+    let endFirst = (_: AgentInfo[]) => {};
+    vi.mocked(invoke).mockReturnValueOnce(new Promise((resolve) => { endFirst = resolve; })).mockResolvedValueOnce([agent({ version: "2.0.0" })]);
+    const early = agents.getAgents();
+    await agents.getAgents(true);
+    endFirst([agent({ version: "1.0.0" })]);
+    await early;
+    expect(agents.lastAgents()![0].version).toBe("2.0.0");
+  });
+
+  it("are ignored when what was saved is not usable", async () => {
+    for (const saved of ["{", "{}", "[]", '[{"id":"gone"}]', "[null]"]) {
+      localStorage.setItem("glade-agents-v1", saved);
+      expect((await start()).lastAgents()).toBeNull();
+    }
+  });
 });

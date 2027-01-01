@@ -8,19 +8,19 @@ import { Label } from "@/components/ui/label";
 import { Tip } from "@/components/ui/tooltip";
 import { ActionButton, ErrorLine, PANEL_ACTIONS, PanelError, Row, Section, useAttempt } from "@/components/SettingsParts";
 import { Swap } from "@/components/sync/Morph";
-import { AGENTS_CHANGED, rescanAgents, type AgentInfo, type AssistantConfig } from "@/lib/assistantAgents";
+import { AGENTS_CHANGED, getConfig, lastConfig, rescanAgents, saveConfig, type AgentInfo, type AssistantConfig } from "@/lib/assistantAgents";
 import { AgentList, LookAgain } from "@/components/assistant/AgentList";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { useAssistant } from "@/store/assistant";
 
 /** Settings → AI: the agents and the saved chats. What an agent may do is its mode, picked in the chat. */
 export function AssistantSettings() {
-  const [config, setConfig] = useState<AssistantConfig>();
+  const [config, setConfig] = useState(lastConfig);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    const load = () => void invoke<AssistantConfig>("assistant_get_config")
+    const load = () => void getConfig()
       .then((value) => { if (active) { setConfig(value); setError(""); } })
       .catch((cause) => { if (active) setError(String(cause)); });
     load();
@@ -29,7 +29,7 @@ export function AssistantSettings() {
   }, []);
 
   async function save(next: AssistantConfig) {
-    await invoke("assistant_save_config", { config: next });
+    await saveConfig(next);
     setConfig(next);
     // Whether an agent is found depends on the runtime chosen for it.
     void rescanAgents().catch(() => {});
@@ -79,7 +79,7 @@ function SavedChats() {
 }
 
 /** What is rarely needed about an agent. Saving starts it once, to see that it still answers. */
-function AgentOptions({ agent, config, onSave, onDone }: { agent: AgentInfo; config?: AssistantConfig; onSave: (next: AssistantConfig) => Promise<void>; onDone: () => void }) {
+function AgentOptions({ agent, config, onSave, onDone }: { agent: AgentInfo; config: AssistantConfig | null; onSave: (next: AssistantConfig) => Promise<void>; onDone: () => void }) {
   const { id, name } = agent;
   const saved = config?.agent === id ? config : { agent: id, executable: "" };
   const [executable, setExecutable] = useState(saved.executable);
