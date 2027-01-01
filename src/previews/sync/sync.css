@@ -1,0 +1,15 @@
+:root { --bg: #f1f1ef; --fg: #1b1b1a; --soft: #6b6b68; --line: #d9d9d5 }
+:root.dark { --bg: #050505; --fg: #ededeb; --soft: #9b9b97; --line: #2b2b2a }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif }
+main { max-width: 1240px; margin: auto; padding: 28px 24px 60px }
+header { display: flex; align-items: center; justify-content: space-between; gap: 24px }
+h1 { margin: 0; font-size: 20px }
+h2 { margin: 40px 0 2px; font-size: 17px }
+h3 { margin: 0; font-size: 13px; font-weight: 600 }
+p { max-width: 70ch; margin: 0; color: var(--soft) }
+#mode { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); align-items: start; gap: 24px; margin-top: 16px }
+figure { margin: 0 }
+figcaption { min-height: 62px; margin-bottom: 8px }
+figcaption p { font-size: 13px }
+iframe { display: block; width: 100%; height: 120px; border: 1px solid var(--line); border-radius: 10px }

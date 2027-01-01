@@ -57,6 +57,9 @@ connected account, but it has to be signed in to again.
 
 ## Behaviour
 
+While `bun run tauri dev` runs, <http://localhost:1420/previews/sync.html> shows every screen of Settings → Sync with
+sample data. It uses the real code and follows changes to it.
+
 - **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then turn on "Sync this folder". The switch
   is only there once a service is connected. It asks which folder there to sync with: the one it had before or the one
   of its name first, a new one, or any other. Nothing syncs until one is picked. With none there yet, it makes one.

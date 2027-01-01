@@ -6,27 +6,15 @@
 import ReactDOM from "react-dom/client";
 import "@/index.css";
 import "./cards.css";
+import { standInForDesktop } from "../desktop";
 import { addPicture, addressOf, servePictures } from "./pictures";
 
-// What the desktop side answers. Not with Tauri's own mocks: a library the app doesn't
-// use would have the dev server reload the app when this page is first opened.
-const answer = async (command: string, args: any) => {
-  if (command === "plugin:event|listen") return 0;
+standInForDesktop(async (command, args) => {
   if (command === "plugin:clipboard-manager|write_text") return void (await navigator.clipboard?.writeText(args?.text ?? "").catch(() => {}));
   if (command === "save_pasted_image") return addPicture(args);
   if (command === "plugin:dialog|open") return ["/home/me/Notes/files/dunes.png"];
   return /search|list|recent|notes/.test(command) ? [] : null;
-};
-Object.assign(window, {
-  __TAURI_INTERNALS__: {
-    invoke: answer,
-    convertFileSrc: addressOf,
-    transformCallback: () => 0,
-    unregisterCallback: () => {},
-    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
-  },
-  __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
-});
+}, addressOf);
 servePictures();
 
 // Only now: the app talks to the desktop side as it loads.

@@ -1,0 +1,5 @@
+html, body { height: auto !important; min-height: 0 !important; overflow: hidden }
+#box { padding: 0 24px 20px; background: hsl(var(--background)); color: hsl(var(--foreground)) }
+#box.whole { padding-top: 20px }
+#box:not(.whole) [aria-label="Sync settings"] > :is(section, div):first-child { display: none }
+#opened:not(:empty) { margin-top: 12px; padding: 8px 12px; border: 1px dashed hsl(var(--border)); border-radius: 8px; color: hsl(var(--muted-foreground)); font-size: 12px }
