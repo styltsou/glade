@@ -19,9 +19,9 @@ export function useCover(address: string | null, notePath: string): { missing: b
   const key = sizeKey(src);
   const size = covers.get(key);
   const measured = (next: { width: number; height: number } | null) => {
-    const known = covers.get(key);
-    if (known === next || (known && next && known.width === next.width && known.height === next.height)) return;
     covers.set(key, next);
+    // Another card with the same picture can have measured it first, which this one wasn't drawn with.
+    if (size === next || (size && next && size.width === next.width && size.height === next.height)) return;
     redraw();
   };
   const missing = size === null;
