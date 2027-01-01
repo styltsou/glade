@@ -179,7 +179,7 @@ pub async fn sync_preview(
 }
 
 /// Null `remote_id` makes a new folder there, named as the local one. A folder that synced with another
-/// service moves over: its files there stay.
+/// service moves over, under the name it had there: its files there stay.
 #[tauri::command]
 pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Option<String>) -> Result<(), AppError> {
     blocking(move || {
@@ -191,7 +191,8 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
         check_root(&base, app.path().home_dir().ok().as_deref(), &root)?;
         let linked = state::is_linked(&base, &root);
         // Also from a record that can't be read.
-        let moves = linked && state::peek(&base, &root).is_none_or(|link| link.provider != provider);
+        let before = linked.then(|| state::peek(&base, &root)).flatten();
+        let moves = linked && before.as_ref().is_none_or(|link| link.provider != provider);
         if linked && !moves {
             return Err(SyncError::Local("This folder already syncs".into()));
         }
@@ -201,7 +202,7 @@ pub async fn sync_enable(window: Window, provider: ProviderKind, remote_id: Opti
         let (account, service) = connected(&manager, provider)?;
         let remote = match remote_id {
             Some(id) => find_folder(service.as_ref(), &id)?,
-            None => service.create_folder(&root.file_name().unwrap_or_default().to_string_lossy())?,
+            None => service.create_folder(&new_name(&root, before.as_ref()))?,
         };
         let link = new_link(&root, provider, account, remote);
         if moves {
@@ -328,6 +329,13 @@ fn connected(manager: &SyncManager, kind: ProviderKind) -> SyncResult<(Account, 
 
 fn find_folder(service: &dyn SyncProvider, id: &str) -> SyncResult<RemoteFolder> {
     service.list_folders()?.into_iter().find(|folder| folder.id == id).ok_or(SyncError::RemoteFolderMissing)
+}
+
+/// What a new folder there is called. One that moves from another service keeps its name from there, so the
+/// other computers that sync with it find it when they move.
+fn new_name(root: &Path, before: Option<&Link>) -> String {
+    let kept = before.map(|link| link.remote_name.as_str()).filter(|name| !name.is_empty() && !name.contains(['/', '\\']));
+    kept.map_or_else(|| root.file_name().unwrap_or_default().to_string_lossy().into_owned(), str::to_string)
 }
 
 fn new_link(root: &Path, provider: ProviderKind, account: Account, remote: RemoteFolder) -> Link {
@@ -466,6 +474,11 @@ mod tests {
         assert!(fill(&home, "g").is_err());
         assert_eq!(existing_folder(&empty.to_string_lossy()).unwrap(), empty);
         assert!(existing_folder(&home.join("gone").to_string_lossy()).is_err());
-        assert_eq!(state::peek(base.path(), &notes).unwrap().account_name, "Me");
+        let link = state::peek(base.path(), &notes).unwrap();
+        assert_eq!(link.account_name, "Me");
+        // A new folder is named as the local one, or as it was at the service it moves from.
+        assert_eq!(new_name(&home.join("Food"), None), "Food");
+        assert_eq!(new_name(&home.join("Food"), Some(&link)), "Notes");
+        assert_eq!(new_name(&home.join("Food"), Some(&Link { remote_name: "a/b".into(), ..link })), "Food");
     }
 }

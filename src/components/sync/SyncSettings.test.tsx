@@ -39,6 +39,10 @@ async function show(path: string | null = "/home/me/Notes") {
 const panel = () => document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')!;
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll("button")];
 const button = (name: string, scope?: ParentNode) => buttons(scope).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+const setup = () => panel().querySelector('[aria-label="Choose the folder to sync with"]:not([inert])');
+/** One of the folders to pick from, or its texts. */
+const choices = () => buttons(setup()!).map((b) => b.textContent);
+const choose = (name: string) => act(async () => buttons(setup()!).find((b) => b.textContent!.startsWith(name))!.click());
 const sync = () => button("Sync this folder", panel())!;
 const click = (name: string, scope?: ParentNode) => act(async () => button(name, scope)!.click());
 const calls = (command: string) => invoke.mock.calls.filter(([c]) => c === command).map(([, args]) => args);
@@ -189,7 +193,19 @@ describe("accounts", () => {
 });
 
 describe("the open folder", () => {
-  it("makes a new folder there when none has its name", async () => {
+  it("can't be turned on before a service is connected", async () => {
+    setUp({});
+    await show();
+    expect(panel().textContent).toContain("Not connected");
+    expect(sync()).toBeUndefined();
+    // Nor right after it was turned off while signed out.
+    await act(async () => useStore.getState().setSyncFolder({ ...synced, state: "signed_out" }));
+    expect(sync().getAttribute("aria-checked")).toBe("true");
+    await act(async () => useStore.getState().setSyncFolder(null));
+    expect([...panel().querySelectorAll('[role="switch"]')].filter((s) => !s.closest("[inert]"))).toEqual([]);
+  });
+
+  it("just makes a folder there when there is none to choose", async () => {
     setUp({ account });
     await show();
     expect(panel().textContent).toContain("Keeps its files the same in Google Drive, except hidden ones.");
@@ -197,17 +213,36 @@ describe("the open folder", () => {
     expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: null }]);
   });
 
-  it("takes the one of the same name, and just syncs when there is nothing to mix", async () => {
+  it("shows the setup only once turned on, and syncs nothing before a folder is picked", async () => {
     setUp({ account });
     remotes = [{ id: "r0", name: "Recipes" }, { id: "r1", name: "Notes" }];
     await show();
-    // It isn't one to download as well.
-    expect(button("Download Notes")).toBeUndefined();
-    expect(button("Download Recipes")).toBeDefined();
-    preview.only_there = 4;
+    expect(setup()).toBeNull();
+    expect(panel().textContent).not.toContain("Recipes");
     await click("Sync this folder");
-    expect(calls("sync_preview")).toEqual([{ provider: "google_drive", remoteId: "r1" }]);
-    expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: "r1" }]);
+    expect(sync().getAttribute("aria-checked")).toBe("true");
+    expect(choices()).toEqual(["NotesHas the same name as this folder", "A new folderMakes “Notes” in Google Drive", "Recipes", "Cancel"]);
+    await click("Cancel");
+    expect(setup()).toBeNull();
+    expect(sync().getAttribute("aria-checked")).toBe("false");
+    await click("Sync this folder");
+    await click("Sync this folder");
+    expect(setup()).toBeNull();
+    expect([...calls("sync_enable"), ...calls("sync_preview"), ...calls("sync_disable")]).toEqual([]);
+
+    await click("Sync this folder");
+    preview.only_there = 4;
+    await choose("Recipes");
+    expect(calls("sync_preview")).toEqual([{ provider: "google_drive", remoteId: "r0" }]);
+    expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: "r0" }]);
+  });
+
+  it("says which folder there it is when that has another name", async () => {
+    setUp({ account }, { remote_name: "Recipes" });
+    await show();
+    expect(panel().textContent).toContain("Syncs with “Recipes” in Google Drive");
+    await act(async () => useStore.getState().setSyncFolder(synced));
+    expect([...panel().querySelectorAll("p")].filter((p) => !p.closest("[inert]") && p.textContent!.startsWith("Syncs with"))).toEqual([]);
   });
 
   it("says what a merge does and waits for a yes when both sides have files", async () => {
@@ -216,6 +251,7 @@ describe("the open folder", () => {
     preview = { same: 5, only_here: 1, only_there: 30, newer_here: 2, newer_there: 1, differing: ["a.md", "b.md", "c.md"] };
     await show();
     await click("Sync this folder");
+    await choose("Notes");
     const lines = () => [...panel().querySelectorAll('[aria-label="Merge the folders"] li')].map((li) => li.textContent);
     expect(lines()).toEqual([
       "30 files only in Google Drive: copied to this computer.",
@@ -224,9 +260,9 @@ describe("the open folder", () => {
     ]);
     await click("Show the files that differ");
     expect(lines().slice(3)).toEqual(["a.md", "b.md", "c.md"]);
-    await click("Don't sync", panel());
+    await click("Back", panel());
     expect(calls("sync_enable")).toEqual([]);
-    await click("Sync this folder");
+    await choose("Notes");
     await click("Merge and sync");
     expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: "r1" }]);
   });
@@ -241,22 +277,12 @@ describe("the open folder", () => {
       return answer(command);
     });
     await click("Sync this folder");
-    expect(panel().querySelector('[role="alert"]')?.textContent).toBe("Couldn't reach the service (timeout)");
+    await choose("Notes");
+    expect(setup()!.querySelector('[role="alert"]')?.textContent).toBe("Couldn't reach the service (timeout)");
     expect(calls("sync_enable")).toEqual([]);
   });
 
-  it("waits for the folders there before it can make another", async () => {
-    setUp({ account });
-    const answer = invoke.getMockImplementation()!;
-    let found = (_: SyncRemoteFolder[]) => {};
-    invoke.mockImplementation((command: string) => (command === "sync_remote_folders" ? new Promise((resolve) => { found = resolve; }) : answer(command)));
-    await show();
-    expect(button("Sync this folder")?.disabled).toBe(true);
-    await act(async () => found([]));
-    expect(button("Sync this folder")?.disabled).toBe(false);
-  });
-
-  it("shows why it couldn't look the folders up, and tries again", async () => {
+  it("doesn't make a folder there when it can't tell which there are", async () => {
     setUp({ account });
     const answer = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (command: string) => {
@@ -264,11 +290,14 @@ describe("the open folder", () => {
       return answer(command);
     });
     await show();
+    await click("Sync this folder");
     expect(panel().querySelector('[role="alert"]')?.textContent).toBe("Couldn't reach the service (timeout)");
+    expect(sync().getAttribute("aria-checked")).toBe("false");
+    expect(calls("sync_enable")).toEqual([]);
+    remotes = [{ id: "r1", name: "Notes" }];
     invoke.mockImplementation(answer);
-    await click("Try again");
-    expect(panel().querySelector('[role="alert"]:not([inert] *)')).toBeNull();
-    expect(button("Sync this folder")?.disabled).toBe(false);
+    await click("Sync this folder");
+    expect(setup()).not.toBeNull();
   });
 
   it("syncs by hand only after a failure, and lists what was left out", async () => {
@@ -294,7 +323,7 @@ describe("the open folder", () => {
     expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: null }]);
   });
 
-  it("turns off with the switch, and on again with the same folder there", async () => {
+  it("turns off with the switch, and knows later which folder there it was", async () => {
     setUp({ account }, { remote_id: "r7" });
     remotes = [{ id: "r7", name: "Other name" }];
     await show();
@@ -305,7 +334,12 @@ describe("the open folder", () => {
     await click("Sync this folder");
     expect(calls("sync_disable")).toHaveLength(1);
     expect(sync().getAttribute("aria-checked")).toBe("false");
+    // Also once Settings were closed.
+    await act(async () => useStore.getState().setSettingsOpen(false));
+    await act(async () => openSyncSettings());
     await click("Sync this folder");
+    expect(choices()[0]).toBe("Other nameSynced with this folder before");
+    await choose("Other name");
     expect(calls("sync_enable")).toEqual([{ provider: "google_drive", remoteId: "r7" }]);
   });
 
@@ -423,8 +457,6 @@ describe("folders from another computer", () => {
   it("downloads one into a new folder where asked, then opens it", async () => {
     await list(null);
     await click("Download Recipes");
-    // Nothing is open to be filled.
-    expect(where()!.textContent).not.toContain("The folder that's open");
     openDialog.mockResolvedValueOnce(null);
     await pick("A new folder");
     expect(calls("sync_download")).toHaveLength(0);
@@ -464,23 +496,6 @@ describe("folders from another computer", () => {
     expect(openPath).toHaveBeenCalledWith("/home/me/Food");
   });
 
-  it("can fill the open folder, and stays to show how that goes", async () => {
-    await list("/home/me/Notes");
-    preview.only_there = 4;
-    await click("Download Work");
-    await pick("The folder that's open");
-    expect(calls("sync_fill")).toEqual([{ provider: "google_drive", remoteId: "r2", path: "/home/me/Notes" }]);
-    expect(openPath).not.toHaveBeenCalled();
-    expect(useStore.getState().settingsOpen).toBe(true);
-    expect(where()).toBeNull();
-  });
-
-  it("doesn't offer the open folder when it already syncs", async () => {
-    await list("/home/me/Notes", {});
-    await click("Download Work");
-    expect(where()!.textContent).not.toContain("The folder that's open");
-  });
-
   it("shows why it didn't work, beside the choice", async () => {
     await list(null);
     const answer = invoke.getMockImplementation()!;
@@ -495,6 +510,20 @@ describe("folders from another computer", () => {
     // One at a time.
     await click("Download Work");
     expect(where()!.getAttribute("aria-label")).toBe("Where to put Work");
+  });
+
+  it("shows why it couldn't look the folders up, and tries again", async () => {
+    setUp({ account });
+    const answer = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "sync_remote_folders") throw "Couldn't reach the service (timeout)";
+      return answer(command);
+    });
+    await show(null);
+    expect(panel().querySelector('[role="alert"]')?.textContent).toBe("Couldn't reach the service (timeout)");
+    invoke.mockImplementation(answer);
+    await click("Try again");
+    expect(panel().querySelector('[role="alert"]:not([inert] *)')).toBeNull();
   });
 
   it("leaves out the one this folder syncs with", async () => {

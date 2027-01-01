@@ -57,10 +57,14 @@ connected account, but it has to be signed in to again.
 
 ## Behaviour
 
-- **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then turn on "Sync this folder". On another
-  computer: Connect, then pick the folder from the list ("Get a folder from …") and where it goes: a
-  new folder, one that is already on this computer, or the open one. An empty folder is just filled. If it has files of
-  its own, Glade first shows what a merge does.
+- **Set up:** Settings → Sync → Add keys, once, then Connect (browser sign-in), then turn on "Sync this folder". The switch
+  is only there once a service is connected. It asks which folder there to sync with: the one it had before or the one
+  of its name first, a new one, or any other. Nothing syncs until one is picked. With none there yet, it makes one.
+  On another computer: do the same with a folder that is open, also an empty one. Or, with none open or one that already
+  syncs, pick from the list ("Get a folder from …") and where it goes: a new folder, or one that is already on this
+  computer. An empty folder is just filled. If it has files of its own, Glade first shows what a merge does.
+- **Names:** the two folders can have different names. Settings then says which one it is. Neither is renamed.
+- **Keys** stay until they are removed or changed by hand: not with a sign-out, a disconnect or a switch.
 - **There:** `My Drive/Glade/<folder name>/…` or `Dropbox/Apps/<app name>/<folder name>/…`, ordinary files.
 - **One service at a time:** see [Switching services](#switching-services).
 - **When it runs:** when a synced folder opens, a few seconds after a change in it, when the window
@@ -74,8 +78,7 @@ connected account, but it has to be signed in to again.
   of a file, and lasts across restarts. The baseline stays, so resuming is as after being closed for long, and a
   large upload goes on where it was.
 - **Turn off:** the "Sync this folder" switch in Settings. It forgets the link, the baseline and unfinished uploads. The
-  files stay on both sides. Turned on it is a first setup, with the folder of its name there or a new one (within the
-  same session with the one it had, also under another name).
+  files stay on both sides. Turned on it is a first setup, which lists the one it had first.
 - **Set up again:** only where trying again is no help (`stuck`: the folder is gone from the service, belongs to another
   account of it, or Glade's record is damaged). It turns the sync off and on again in one go.
 
@@ -112,7 +115,7 @@ only once the new sign-in worked; one that fails or is given up on changes nothi
 
 - **The old account** is signed out on this computer. The keys of both services stay, so switching back is one sign-in.
 - **A pass that still runs** with the old service ends at its next request, and a question about deletions goes away undecided.
-- **Folders move by themselves, each when it is open** (`useSyncMove`, `moveSync`): to the folder of its name at the new
+- **Folders move by themselves, each when it is open** (`useSyncMove`, `moveSync`): to the folder of the name it had at the old service, at the new
   service, or a new one. It shows as syncing with the new service from the start (`onItsWay`). It only asks when both
   sides have files that differ: Settings then shows what merging does. After an error it tries again every two
   minutes and when the window regains focus.
@@ -223,7 +226,7 @@ Types are in `src/types.ts` (`Sync…`), snake_case as elsewhere. Commands act o
 | `sync_remove_keys({ provider })` | Back to the build's, if it has any |
 | `sync_remote_folders({ provider }) → SyncRemoteFolder[]` | |
 | `sync_preview({ provider, remoteId }) → SyncPreview` | What `sync_enable` with that folder would do first. Changes nothing |
-| `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one. Moves a folder linked to another service over |
+| `sync_enable({ provider, remoteId })` | `remoteId: null` makes a new folder there, named as the local one. Moves a folder linked to another service over, under the name it had there |
 | `sync_disable()` | Forgets the link, to set the folder up again. Files stay on both sides |
 | `sync_now()` | |
 | `sync_review({ apply })` | Answers `needs_review`: delete them, or keep and bring back |

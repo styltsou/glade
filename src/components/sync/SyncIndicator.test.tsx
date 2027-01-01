@@ -227,7 +227,7 @@ describe("after switching to another service", () => {
   });
 
   it("asks when a different folder of its name is there", async () => {
-    there = () => [{ id: "id:1", name: "notes" }];
+    there = () => [{ id: "id:1", name: "Notes" }];
     await set({ state: "signed_out" });
     await act(async () => vi.advanceTimersByTime(1000));
     expect([label(), enabled()]).toEqual(["Dropbox: needs review", []]);

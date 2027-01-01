@@ -673,4 +673,37 @@ mod tests {
         assert_eq!(accounts.provider(KIND).err(), Some(SyncError::NotConfigured("Google Drive")));
         assert!(!open().is_configured(KIND));
     }
+
+    #[test]
+    fn a_users_own_keys_outlast_every_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, secrets) = (Arc::new(FakeAuth::default()), Arc::new(MemoryStore::default()));
+        let id = "1.apps.googleusercontent.com";
+        let open = || {
+            let auth = auth.clone();
+            let make: Services = Box::new(move |_, own| own.map(|_| service(&auth)));
+            Accounts::with(dir.path(), secrets.clone(), make).unwrap()
+        };
+        let accounts = open();
+        accounts.set_key(KIND, Some((id, "hush"))).unwrap();
+        accounts.set_key(ProviderKind::Dropbox, Some(("abc123", ""))).unwrap();
+        let kept = |accounts: &Accounts| {
+            assert_eq!(accounts.own_key(KIND).as_deref(), Some(id));
+            assert_eq!(secrets.get("google_drive:client secret").unwrap().as_deref(), Some("hush"));
+            assert_eq!(accounts.own_key(ProviderKind::Dropbox).as_deref(), Some("abc123"));
+            assert!(accounts.is_configured(KIND) && accounts.is_configured(ProviderKind::Dropbox));
+        };
+        connect(&accounts).unwrap();
+        // Another service takes over.
+        let cancel = AtomicBool::new(false);
+        accounts.connect(ProviderKind::Dropbox, &browser, &cancel, Duration::from_secs(10)).unwrap();
+        assert!(accounts.account(KIND).is_none());
+        kept(&accounts);
+        // None is connected any more, also after a restart.
+        accounts.disconnect(ProviderKind::Dropbox).unwrap();
+        kept(&accounts);
+        let accounts = open();
+        kept(&accounts);
+        connect(&accounts).unwrap();
+    }
 }

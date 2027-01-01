@@ -62,6 +62,7 @@ export const useStore = create<StoreState>()(
         pinnedHeight: state.pinnedHeight,
         pinnedNotePaths: state.pinnedNotePaths,
         propertiesCollapsed: state.propertiesCollapsed,
+        syncedBefore: state.syncedBefore,
       }),
     }
   )

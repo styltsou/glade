@@ -24,7 +24,7 @@
 
 ### Sync folders
 
-- Keep a folder the same on your computers through Google Drive or Dropbox. Add your own free keys and connect in Settings → Sync; Settings links to a guide you can also hand to an AI agent. Glade uses one of the two at a time, and you can switch. Then turn on **Sync this folder**; on another computer, get the folder from the list. It syncs when you open the folder, as you work, and when you come back to Glade. An icon at the bottom of the sidebar shows how it stands.
+- Keep a folder the same on your computers through Google Drive or Dropbox. Add your own free keys and connect in Settings → Sync; Settings links to a guide you can also hand to an AI agent. Glade uses one of the two at a time, and you can switch. Then turn on **Sync this folder** and pick which folder there it syncs with, or a new one; on another computer, do the same or download the folder from the list. The two folders can have different names. It syncs when you open the folder, as you work, and when you come back to Glade. An icon at the bottom of the sidebar shows how it stands.
 - If a file changed in two places, the later change wins, and the replaced version can still be recovered. Deleted files go to the trash, and Glade lists the files and asks before a sync deletes more than 10 at once. Before it merges two folders that both have files, it shows what will happen.
 
 ### Use Glade from the terminal

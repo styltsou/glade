@@ -166,11 +166,12 @@ About five minutes.
    person's own: **Advanced → Go to Glade**.
 4. **Done when:** Settings → Sync shows the person's name and email under the service.
 
-Then open a folder and turn on **Sync this folder**. **Done when** it says *Synced*, and the files are in
+Then open a folder, turn on **Sync this folder** and pick which folder there it syncs with, or a new one. (With
+none there yet, it just starts.) **Done when** it says *Synced*, and the files are in
 `My Drive/Glade/<folder>` or `Dropbox/Apps/<app name>/<folder>`.
 
 **Keep the keys** in the person's password manager. On another computer, enter the *same* ones, connect, and
-use **Get a folder from …** there. With keys from another app Glade can't see the folders already synced.
+use **Get a folder from …** there, or turn on **Sync this folder** for an open one and pick the folder. With keys from another app Glade can't see the folders already synced.
 
 Glade keeps the client secret in the system keyring. The client ID and app key are not secret.
 

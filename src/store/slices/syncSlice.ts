@@ -13,6 +13,8 @@ export interface SyncSlice {
   /** Why the last sign-in failed. Kept here: it can end long after the window that started it closed. */
   syncSignInError: { provider: SyncProviderId; message: string } | null;
   /** How `moveSync` ended where it didn't get through: with a question, as both sides have files and they differ, or an error. */
+  /** The folder at the service each local one synced with until it was turned off, by path. */
+  syncedBefore: Record<string, string>;
   syncMove: { root: string; merge?: { remoteId: string; preview: SyncPreview }; error?: string } | null;
   loadSync: () => Promise<void>;
   setSyncFolder: (folder: SyncFolder | null) => void;
@@ -68,6 +70,7 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
     sync: null,
     syncSignInError: null,
     syncMove: null,
+    syncedBefore: {},
 
     loadSync: async () => {
       const load = ++loads;
@@ -138,7 +141,7 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
         const { folder, providers } = await invoke<SyncOverview>("sync_overview");
         const next = folder && syncsElsewhere(folder, providers);
         if (!next || !wanted()) return;
-        const there = (await get().listSyncFolders(next.id)).find(({ name }) => name === baseName(root));
+        const there = (await get().listSyncFolders(next.id)).find(({ name }) => name === (folder.remote_name || baseName(root)));
         const preview = there && await get().previewSync(next.id, there.id);
         if (!wanted()) return;
         if (there && preview && mergesFolders(preview)) set({ syncMove: { root, merge: { remoteId: there.id, preview } } });
@@ -150,17 +153,17 @@ export const createSyncSlice: StateCreator<StoreState, [], [], SyncSlice> = (set
       }
     },
     disableSync: async () => {
+      const { target, sync } = get();
       await run("sync_disable");
-      set({ syncMove: null });
+      const remote = sync?.folder?.remote_id;
+      set((s) => ({
+        syncMove: null,
+        ...(target?.kind === "folder" && remote && { syncedBefore: { ...s.syncedBefore, [target.path]: remote } }),
+      }));
     },
     reviewSync: (apply) => run("sync_review", { apply }),
     downloadSync: (provider, remote, parent) =>
       invoke<string>("sync_download", { provider, remoteId: remote.id, name: remote.name, parent }),
-    fillSync: async (provider, remoteId, path) => {
-      const filled = await invoke<string>("sync_fill", { provider, remoteId, path });
-      // It can be the one that is open.
-      await get().loadSync();
-      return filled;
-    },
+    fillSync: (provider, remoteId, path) => invoke<string>("sync_fill", { provider, remoteId, path }),
   };
 };

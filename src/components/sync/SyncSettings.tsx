@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, FolderPlus, LoaderCircle } from "lucide-react";
+import { ChevronRight, FolderPlus, LoaderCircle, RefreshCw } from "lucide-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Tip } from "@/components/ui/tooltip";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { ActionIcon } from "@/components/ActionIcon";
 import { KindIcon } from "@/components/KindIcon";
@@ -108,6 +109,15 @@ function ActionButton({ busy, disabled, children, ...props }: React.ComponentPro
   );
 }
 
+/** Does over what failed. */
+const AgainButton = ({ label, busy, disabled, onClick }: { label: string; busy?: boolean; disabled?: boolean; onClick: () => void }) => (
+  <Tip label={label}>
+    <Button variant="outline" size="icon-sm" aria-label={label} aria-busy={busy || undefined} disabled={busy || disabled} onClick={onClick}>
+      {busy ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <ActionIcon action="sync-now" line={RefreshCw} />}
+    </Button>
+  </Tip>
+);
+
 /** Files behind a line that says how many, each with a word about it if there is one. */
 function FileList({ label, files }: { label: string; files: { path: string; note?: string }[] }) {
   return (
@@ -191,8 +201,9 @@ export function SyncSettings() {
             <div className="pt-8"><CurrentFolder root={root} folder={settled} provider={connected} own={providers.find((p) => p.id === settled?.provider)} folders={kept.folders} /></div>
           </Reveal>
         )}
-        {connected && (
-          <Reveal key={`${connected.id} ${connected.account!.id}`}><KeptFolders provider={connected} root={root} own={synced?.remote_id} kept={kept} /></Reveal>
+        {/* A folder that doesn't sync yet first chooses among the same ones, once it is turned on. */}
+        {connected && (!root || settled) && (
+          <Reveal key={`${connected.id} ${connected.account!.id}`}><KeptFolders provider={connected} own={settled?.remote_id} kept={kept} /></Reveal>
         )}
       </AnimatePresence>
     </div>
@@ -321,8 +332,8 @@ function KeysForm({ provider, onDone }: { provider: SyncProvider; onDone: () => 
 /**
  * Whether the open folder syncs, and how that stands. `provider` is the service connected now, `own` the one it
  * syncs with: the same, unless that is signed out. Off means forgotten: the files stay on both sides, and turned on
- * again it is set up afresh, with the folder of its name there or a new one. To stop for a while there is the pause,
- * in the sidebar.
+ * again it is set up afresh: it asks which folder there to sync with, and nothing syncs before that is answered.
+ * With none there yet it just makes one. To stop for a while there is the pause, in the sidebar.
  */
 function CurrentFolder({ root, folder, provider, own, folders }: {
   root: string; folder: SyncFolder | null; provider?: SyncProvider; own?: SyncProvider; folders?: SyncRemoteFolder[];
@@ -331,8 +342,10 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
   const now = useMinuteClock();
   const { busy, error, attempt } = useAttempt();
   // Where it synced until it was turned off, also under another name.
-  const [before, setBefore] = useState<string | null>(null);
-  const there = folders?.find((f) => f.id === before) ?? folders?.find((f) => f.name === name);
+  const before = useStore((s) => s.syncedBefore[root]);
+  // The folders there, while one is to be picked, and the one that was: null for a new one.
+  const [choices, setChoices] = useState<SyncRemoteFolder[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   // Asked once both sides turn out to have files that aren't all the same.
   const [merge, setMerge] = useState<{ remoteId: string; preview: SyncPreview } | null>(null);
   // Found while it moved here from another service.
@@ -345,6 +358,7 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
   const enable = async (remoteId: string | null) => {
     await enableSync(provider!.id, remoteId);
     setMerge(null);
+    setChoices(null);
   };
   const turnOn = async (remoteId: string | null) => {
     if (remoteId) {
@@ -353,17 +367,32 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
     }
     await enable(remoteId);
   };
+  const setUp = async (all: SyncRemoteFolder[]) => {
+    if (!all.length) return enable(null);
+    setPicked(null);
+    setChoices(all);
+  };
+  const pick = (remoteId: string | null) => {
+    setPicked(remoteId);
+    void attempt(() => turnOn(remoteId));
+  };
   const turnOff = async () => {
     if (folder || found) await disableSync();
     setMerge(null);
-    if (folder) setBefore(folder.remote_id);
+    setChoices(null);
   };
   const setUpAgain = async () => {
+    const { remote_id, remote_name } = folder!;
     await disableSync();
-    await turnOn((await listSyncFolders(provider!.id)).find((f) => f.name === name)?.id ?? null);
+    const all = await listSyncFolders(provider!.id);
+    const there = all.find((f) => f.id === remote_id) ?? all.find((f) => f.name === (remote_name || name));
+    await (there ? turnOn(there.id) : setUp(all));
   };
 
   const asks = folder ? null : merge;
+  const chooses = folder || asks ? null : choices;
+  // Most likely the one, so it comes first.
+  const likely = chooses?.find((f) => f.id === before) ?? chooses?.find((f) => f.name === name);
   const state = folder?.state;
   const last = folder && lastSynced(folder, now);
   const progress = folder && syncProgress(folder);
@@ -371,11 +400,11 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
   const byHand = state && syncByHand(state);
   const service = own?.name ?? "your cloud storage";
   // The one thing there is to do about its state.
-  const todo = !folder ? null
+  const todo: { label: string; act: () => void; icon?: boolean } | null | undefined = !folder ? null
     : folder.stuck ? provider && { label: "Set up again", act: () => void attempt(setUpAgain) }
     : state === "signed_out" ? { label: "Connect again", act: () => void useStore.getState().connectSync(folder.provider) }
     : state === "paused" ? { label: "Resume", act: () => void useStore.getState().pauseSync(false) }
-    : byHand ? { label: byHand, act: () => void useStore.getState().syncNow() }
+    : byHand ? { label: byHand, icon: true, act: () => void useStore.getState().syncNow() }
     : null;
 
   return (
@@ -390,6 +419,7 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
         hint={
           <>
             <AnimatePresence initial={false}>
+              {folder?.remote_name && folder.remote_name !== name && own && <Reveal key="where"><p className="truncate pb-0.5">Syncs with “{folder.remote_name}” in {own.name}</p></Reveal>}
               {note && <Reveal key={state}><p className={cn("pb-0.5 break-words", state === "error" && "text-control-danger")}>{note}</p></Reveal>}
             </AnimatePresence>
             <Swap id={!folder ? "off" : progress ? "progress" : "last"} className="block tabular-nums" inner="block">
@@ -402,18 +432,18 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
           <Actions>
             {todo && (
               <Fade key={todo.label}>
-                <Button variant="outline" size="sm" disabled={busy || own?.connecting} onClick={todo.act}>{todo.label}</Button>
+                {todo.icon
+                  ? <AgainButton label={todo.label} disabled={busy} onClick={todo.act} />
+                  : <Button variant="outline" size="sm" disabled={busy || own?.connecting} onClick={todo.act}>{todo.label}</Button>}
               </Fade>
             )}
           </Actions>
           <Switch
             aria-label="Sync this folder"
-            checked={!!folder || !!asks || busy}
-            // Not before the folders are known: it could make a second one for a folder already there.
-            disabled={!folder && !folders && !busy}
+            checked={!!folder || !!asks || !!chooses || busy}
             // While it works it stays as it looks: dimmed for that moment it would flicker.
             aria-busy={busy || undefined}
-            onCheckedChange={(on) => { if (!busy) void attempt(() => (on ? turnOn(there?.id ?? null) : turnOff())); }}
+            onCheckedChange={(on) => { if (!busy) void attempt(() => (on ? (folders ? Promise.resolve(folders) : listSyncFolders(provider!.id)).then(setUp) : turnOff())); }}
           />
         </div>
       </Row>
@@ -423,7 +453,7 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
           {folder && progress && <Fade key="progress"><SyncProgress folder={folder} side="bottom" className="inset-x-0 -bottom-1" /></Fade>}
         </AnimatePresence>
       </div>
-      <ErrorLine className="pb-2">{error}</ErrorLine>
+      <ErrorLine className="pb-2">{chooses || asks ? "" : error}</ErrorLine>
       <AnimatePresence initial={false}>
         {folder && state === "needs_review" && (
           <Panel key="review" className="mx-0">
@@ -446,11 +476,26 @@ function CurrentFolder({ root, folder, provider, own, folders }: {
             </div>
           </Panel>
         )}
+        {chooses && (
+          <Panel key="choose" role="group" aria-label="Choose the folder to sync with" className="mx-0">
+            <p className="text-[12px] leading-[1.5]">Which folder in {provider!.name} should it sync with? Syncing starts once you pick one.</p>
+            <div className="-mx-2 mt-1.5 max-h-64 overflow-y-auto">
+              {likely && <Choice kind="here" hint={likely.id === before ? "Synced with this folder before" : "Has the same name as this folder"} busy={busy && picked === likely.id} disabled={busy} onClick={() => pick(likely.id)}>{likely.name}</Choice>}
+              <Choice kind="new" hint={`Makes “${name}” in ${provider!.name}`} busy={busy && picked === null} disabled={busy} onClick={() => pick(null)}>A new folder</Choice>
+              {chooses.filter((f) => f !== likely).map((f) => <Choice key={f.id} kind="here" busy={busy && picked === f.id} disabled={busy} onClick={() => pick(f.id)}>{f.name}</Choice>)}
+            </div>
+            <PanelError>{error}</PanelError>
+            <div className={cn(PANEL_ACTIONS, "mt-2")}><Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Cancel</Button></div>
+          </Panel>
+        )}
         {asks && (
           <Panel key="merge" role="group" aria-label="Merge the folders" className="mx-0">
-            <MergeText preview={asks.preview} service={provider!.name}>This folder and the one in {provider!.name} both have files. Merging them deletes nothing:</MergeText>
+            <MergeText preview={asks.preview} service={provider!.name}>This folder and {choices?.find((f) => f.id === asks.remoteId) ? `“${choices.find((f) => f.id === asks.remoteId)!.name}”` : "the one"} in {provider!.name} both have files. Merging them deletes nothing:</MergeText>
+            <PanelError>{error}</PanelError>
             <div className={PANEL_ACTIONS}>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Don't sync</Button>
+              {choices
+                ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => setMerge(null)}>Back</Button>
+                : <Button variant="ghost" size="sm" disabled={busy} onClick={() => void attempt(turnOff)}>Don't sync</Button>}
               <ActionButton variant="default" busy={busy} onClick={() => void attempt(() => enable(asks.remoteId))}>Merge and sync</ActionButton>
             </div>
           </Panel>
@@ -489,24 +534,21 @@ function useKeptFolders(provider: SyncProvider | undefined, own?: string): Kept 
 }
 
 /** The other folders the connected service keeps, to bring here. */
-function KeptFolders({ provider, root, own, kept: { folders, error, busy, reload } }: { provider: SyncProvider; root: string | null; own?: string; kept: Kept }) {
+function KeptFolders({ provider, own, kept: { folders, error, busy, reload } }: { provider: SyncProvider; own?: string; kept: Kept }) {
   const [getting, setGetting] = useState<string | null>(null);
-  // Nor the one that the open folder would sync with once turned on.
-  const others = folders?.filter((folder) => (own ? folder.id !== own : !root || folder.name !== baseName(root)));
+  const others = folders?.filter((folder) => folder.id !== own);
   return (
     <AnimatePresence initial={false}>
-      {(!!others?.length || error || (others && !root)) && (
+      {(!!others?.length || error || (others && !own)) && (
         <Reveal key="others"><div className="pt-8"><Section heading={`Get a folder from ${provider.name}`}>
           {error ? (
             <Row label="Couldn't look up your folders" hint={<span role="alert" className="text-destructive">{error}</span>}>
-              <ActionButton busy={busy} onClick={reload}>Try again</ActionButton>
+              <AgainButton label="Try again" busy={busy} onClick={reload} />
             </Row>
           ) : others!.length ? (
             <div className="assistant-agent-list mt-2">{others!.map((folder) => (
               <RemoteRow
                 key={folder.id} provider={provider} folder={folder}
-                // One that already syncs isn't there to be filled.
-                fillable={own ? null : root}
                 getting={getting === folder.id} setGetting={(on) => setGetting(on ? folder.id : null)}
               />
             ))}</div>
@@ -520,15 +562,15 @@ function KeptFolders({ provider, root, own, kept: { folders, error, busy, reload
 }
 
 /**
- * A folder kept there, and where it goes on this computer: a new folder, one that is already here, or the open one
- * (`fillable`). Picking is all it takes, unless the one picked has files of its own: then it says first what mixes.
+ * A folder kept there, and where it goes on this computer: a new folder, or one that is already here. Picking is all
+ * it takes, unless the one picked has files of its own: then it says first what mixes.
  */
-function RemoteRow({ provider, folder, fillable, getting, setGetting }: {
-  provider: SyncProvider; folder: SyncRemoteFolder; fillable: string | null; getting: boolean; setGetting: (on: boolean) => void;
+function RemoteRow({ provider, folder, getting, setGetting }: {
+  provider: SyncProvider; folder: SyncRemoteFolder; getting: boolean; setGetting: (on: boolean) => void;
 }) {
   const home = useStore((s) => s.homeDir);
   const { busy, error, attempt } = useAttempt();
-  const [picked, setPicked] = useState<"new" | "here" | "open" | null>(null);
+  const [picked, setPicked] = useState<"new" | "here" | null>(null);
   const [merge, setMerge] = useState<{ path: string; preview: SyncPreview } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const { downloadSync, fillSync, previewSync } = useStore.getState();
@@ -547,8 +589,6 @@ function RemoteRow({ provider, folder, fillable, getting, setGetting }: {
     setMerge(null);
     setGetting(false);
     const store = useStore.getState();
-    // The open one shows how it goes right here, above.
-    if (store.target?.kind === "folder" && store.target.path === path) return;
     store.setSettingsOpen(false);
     await store.openPath(path);
   };
@@ -583,7 +623,6 @@ function RemoteRow({ provider, folder, fillable, getting, setGetting }: {
           <Panel key="where" role="group" aria-label={`Where to put ${folder.name}`}>
             <p className="text-[12px] leading-[1.5]">Where should it go on this computer?</p>
             <div className="-mx-2 mt-1.5">
-              {fillable && <Choice kind="open" hint={shortenPath(fillable, home)} busy={busy && picked === "open"} disabled={busy} onClick={() => pick("open", () => fill(fillable))}>The folder that's open</Choice>}
               <Choice kind="new" hint={`Makes “${folder.name}” in a place you choose`} busy={busy && picked === "new"} disabled={busy} onClick={() => pick("new", make)}>A new folder</Choice>
               <Choice kind="here" hint="Empty, or with files to merge" busy={busy && picked === "here"} disabled={busy} onClick={() => pick("here", async () => fill(await choose(`Choose the folder to sync with “${folder.name}”`)))}>A folder you already have</Choice>
             </div>
@@ -625,13 +664,13 @@ const MergeText = ({ preview, service, children }: { preview: SyncPreview; servi
 );
 
 /** One of a few to pick from. Picking is all it takes. */
-function Choice({ kind, hint, busy, children, ...props }: React.ComponentProps<"button"> & { kind: "new" | "here" | "open"; hint: string; busy: boolean }) {
+function Choice({ kind, hint, busy, children, ...props }: React.ComponentProps<"button"> & { kind: "new" | "here"; hint?: string; busy: boolean }) {
   return (
     <button type="button" {...props} aria-busy={busy || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
-      {kind === "new" ? <ActionIcon action="new-folder" line={FolderPlus} className="size-5 shrink-0" /> : <KindIcon kind="folder" open={kind === "open"} className="size-5 shrink-0 text-muted-foreground" />}
+      {kind === "new" ? <ActionIcon action="new-folder" line={FolderPlus} className="size-5 shrink-0" /> : <KindIcon kind="folder" className="size-5 shrink-0 text-muted-foreground" />}
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px]">{children}</span>
-        <span className="block truncate text-[12px] text-muted-foreground">{hint}</span>
+        <span className="block truncate text-[13px]">{children}</span>
+        {hint && <span className="block truncate text-[12px] text-muted-foreground">{hint}</span>}
       </span>
       {busy ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" /> : <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
     </button>
