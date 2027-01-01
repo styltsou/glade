@@ -24,6 +24,8 @@ kanban-plugin: board
 
 ## Todo
 
+- [ ] add support for asci diagrams
+- [ ] work on math blocks UX
 - [ ] work on the theme color tokens to make the themes looking better
 - [ ] work on the toasts a lot, especially on close, undo, styles and transitions and positioning
 - [ ] breadcrumbs in folder view make it not to much in layout alignement with the workspace overview
@@ -111,6 +113,14 @@ kanban-plugin: board
     - [ ] Doesn't fight with dragging a picture into a grid
 
 ## Doing
+
+- [ ] i had a plain text code block with 2 lines. when i tried to copy a single line, it also coppied backticks and list item
+- [ ] fix the toc rail card not hiding immediatelly after hover end
+- [ ] the button ui placement etc needs polishing here
+    ![](Kanban%202026-12-31%20212127.png)
+- [ ] refine the sync settings so i have a simpler section for "Synced folder" that also allows to turn off sync alltogether
+- [ ] improve mention pills and also pdf previews and make sure pdf mention pills show only their cards on hover and no links cards like extenral links do
+- [ ] we could have a nice feature where hovering a tab shows a small preview of it like browsers do
 
 ## Test
 
