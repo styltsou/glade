@@ -106,6 +106,22 @@ export interface NoteSearchResult {
   board?: boolean;
 }
 
+/** Settings for a folder's daily notes, null where nothing is set. "" is the root folder, or no template. */
+export interface DailyNotesValues {
+  folder: string | null;
+  format: string | null;
+  template: string | null;
+}
+
+export interface DailyNotesInfo {
+  /** Set in Glade, kept outside the folder. */
+  own: DailyNotesValues;
+  /** From `.obsidian/daily-notes.json`, which Glade only reads. */
+  obsidian: DailyNotesValues;
+  /** The folder is an Obsidian vault. */
+  obsidian_folder: boolean;
+}
+
 /** What a window shows: an opened folder or a single loose file (null = Home). */
 export interface Target {
   kind: "folder" | "file";

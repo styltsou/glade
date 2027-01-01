@@ -18,6 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { ActionIcon, type Action } from "@/components/ActionIcon";
 import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
+import { DailyNotesSettings } from "@/components/DailyNotesSettings";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
 type SectionId = "appearance" | "notes" | "sync" | "ai";
@@ -173,6 +174,7 @@ export function SettingsDialog() {
                         <Switch aria-label="Show PDFs" checked={showPdfs} onCheckedChange={setShowPdfs} />
                       </Row>
                     </Section>
+                    <DailyNotesSettings />
                   </>}
                   {id === "sync" && <SyncSettings />}
                   {id === "ai" && <AssistantSettings />}

@@ -25,6 +25,7 @@ const LABELS: Record<ListedCommand, string> = {
   "open-mode-picker": "Light, dark or system",
   "new-note": "New note",
   "new-folder": "New folder",
+  "daily-note": "Today's daily note",
   "rename-file": "Rename file or folder",
   delete: "Delete note or folder",
   "toggle-edit-mode": "Switch between reading and editing",
@@ -49,7 +50,7 @@ type Row = { label: string; shortcuts: Shortcut[]; keys?: string[][] };
 
 const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
   { heading: "General", rows: ["toggle-command-palette", "show-shortcuts", "open-settings", "open-mode-picker", ...(AI_ENABLED ? ["toggle-assistant" as const, { label: "Ask AI in the editor", shortcuts: [{ code: "KeyJ", mod: true }] }] : [])] },
-  { heading: "Notes", rows: ["new-note", "new-folder", "rename-file", "delete", "toggle-edit-mode", "toggle-raw-mode", "toggle-toc"] },
+  { heading: "Notes", rows: ["new-note", "new-folder", "daily-note", "rename-file", "delete", "toggle-edit-mode", "toggle-raw-mode", "toggle-toc"] },
   {
     heading: "Tabs and panes",
     rows: [

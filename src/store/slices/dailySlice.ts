@@ -1,0 +1,114 @@
+import { StateCreator } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
+import { dayOf, type Day } from "@/lib/calendarDates";
+import { dailyPath, dailySettings, isSetUp, nearestDaily, templatePath } from "@/lib/dailyNotes";
+import { fillTemplate } from "@/lib/noteTemplate";
+import { splitExtension } from "@/lib/paths";
+import * as T from "@/lib/tabs";
+import type { DailyNotesInfo, DailyNotesValues, NoteData } from "@/types";
+import type { StoreState } from "../index";
+import { discardsDone, keepFresh } from "./noteSlice";
+
+/** Daily notes of the open folder (docs/specs/daily-notes-and-calendar.md). */
+export interface DailySlice {
+  /** Null until it is read, and without a folder. */
+  daily: DailyNotesInfo | null;
+  /** Read it again: Obsidian may have changed its part. Resolves to null when it can't be read. */
+  loadDaily: () => Promise<DailyNotesInfo | null>;
+  /** Rejects when they can't be saved. */
+  saveDaily: (values: DailyNotesValues) => Promise<void>;
+  /** The day whose note waits for settings that work, and the template that wasn't found, if that is why. */
+  dailySetup: { day: Day; missingTemplate: string | null } | null;
+  closeDailySetup: () => void;
+  /** Open a day's note (today's), and make it if needed. Asks for the settings when it has to. */
+  openDaily: (day?: Day) => Promise<void>;
+  /** Go to the nearest daily note there is, from the one that is shown. */
+  openNearestDaily: (direction: "previous" | "next") => Promise<void>;
+}
+
+const errorText = (e: unknown) => String(e).replace(/^(Error|Invalid path|Not found): /, "");
+
+/** The template's text; "" without one. Rejects when it can't be read. */
+export const readTemplate = (template: string): Promise<string> =>
+  template ? invoke<string>("read_note_raw", { path: templatePath(template) }) : Promise.resolve("");
+
+export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (set, get) => ({
+  daily: null,
+  loadDaily: async () => {
+    const target = get().target;
+    if (target?.kind !== "folder") return null;
+    try {
+      const daily = await invoke<DailyNotesInfo>("get_daily_notes");
+      if (get().target !== target) return null;
+      set({ daily });
+      return daily;
+    } catch {
+      return null;
+    }
+  },
+
+  saveDaily: async (values) => {
+    await invoke("set_daily_notes", { values });
+    await get().loadDaily();
+  },
+
+  dailySetup: null,
+  closeDailySetup: () => set({ dailySetup: null }),
+
+  openDaily: async (day = dayOf(new Date())) => {
+    const target = get().target;
+    if (target?.kind !== "folder") return;
+    try {
+      // The same note may just have been closed, and be on its way out.
+      await discardsDone();
+      const info = await get().loadDaily();
+      if (get().target !== target) return;
+      if (!info) throw new Error("The settings for daily notes can't be read.");
+
+      const settings = dailySettings(info);
+      const path = dailyPath(settings, day);
+      if (!isSetUp(info) || !path) return set({ dailySetup: { day, missingTemplate: null } });
+
+      if (get().idToPath[path]) {
+        get().hideHome();
+        return await get().openNote(path);
+      }
+
+      const template = await readTemplate(settings.template).catch((e) => {
+        if (String(e).startsWith("Not found")) return null;
+        throw e;
+      });
+      if (get().target !== target) return;
+      if (template === null) return set({ dailySetup: { day, missingTemplate: settings.template } });
+
+      const content = fillTemplate(template, { day, title: splitExtension(path).stem, now: new Date() });
+      const { note, created, folders } = await invoke<{ note: NoteData; created: boolean; folders: string[] }>("create_daily_note", { path, content });
+      if (get().target !== target) return;
+      if (created) {
+        keepFresh(path, content, folders);
+        if (folders.length) await get().loadVault();
+        else get().addCreatedNote(note);
+        if (get().target !== target) return;
+        // Ready to type in the text: its name is its title.
+        set((s) => ({
+          focusBodyPath: path,
+          noteEditMode: { ...s.noteEditMode, [path]: true },
+          isRawMode: { ...s.isRawMode, [path]: false },
+        }));
+      }
+      set((s) => ({ noteCache: { ...s.noteCache, [path]: note } }));
+      get().hideHome();
+      await get().openNote(path, "active", note);
+    } catch (e) {
+      toast.error("Couldn't open the daily note", { description: errorText(e) });
+    }
+  },
+
+  openNearestDaily: async (direction) => {
+    const from = T.activeTab(get().tabsState).path;
+    const info = await get().loadDaily();
+    const path = info && from && nearestDaily(get().entries, dailySettings(info), from, direction);
+    if (path) await get().openNote(path);
+  },
+});

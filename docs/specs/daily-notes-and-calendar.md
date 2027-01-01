@@ -1,6 +1,6 @@
 # Daily notes and calendar
 
-**Status: proposed on 2027-01-01. Nothing here is implemented.**
+**Status: proposed on 2027-01-01. Step 1, daily notes, was built on 2027-01-01. The Date type in Properties, the calendar and changing days are not implemented.** See [Order of work](#order-of-work) and [Finish line](#finish-line).
 
 A daily note is an ordinary Markdown file named after its day. The calendar is a month view of the open folder: its daily notes, and any other note that has a `date`. Both follow Obsidian's conventions, so the same folder works in both apps.
 
@@ -21,9 +21,9 @@ A daily note is an ordinary Markdown file named after its day. The calendar is a
 
 ### Today
 
-**Today's note** opens the daily note for today and creates it if needed. It is in the command palette and the sidebar's folder menu, with the shortcut `Cmd/Ctrl+Shift+D`.
+**Today's daily note** opens the daily note for today and creates it if needed. It is in the command palette and the sidebar's folder menu, with the shortcut `Cmd/Ctrl+Shift+D`.
 
-**Previous daily note** and **Next daily note**, in the palette, go to the nearest daily note that exists before or after the one that is open. They are offered only on a daily note.
+**Previous daily note** and **Next daily note**, in the palette, go to the nearest daily note that exists before or after the one that is open. They are offered only on a daily note, and only when there is one to go to.
 
 None of this is offered in a window that shows a single file.
 
@@ -32,8 +32,8 @@ None of this is offered in a window that shows a single file.
 - The file is made in the daily notes folder, with missing folders created. It starts with the template's text, or empty.
 - If the file already exists, it is opened and never replaced, also when another program makes it at the same moment.
 - It gets no H1. Its title is its file name, like any note without one. Giving it a title adds an H1 and doesn't rename the file.
-- It opens ready to type in the text, not in the title.
-- **Left exactly as it was created, it is removed again** when its last tab closes or shows something else, as new untitled notes are today. This applies only to notes made since the folder was opened, and only if the file still holds exactly the text Glade wrote. Looking at a few days therefore leaves no files behind.
+- It opens ready to type in the text, not in the title: in the first empty line or list item the template has, or at the end.
+- **Left exactly as it was created, it is removed again** when its last tab closes or shows something else, as new untitled notes are today. This applies only to notes made since the folder was opened, and only if the file still holds exactly the text Glade wrote. Folders that were made for it go too, if nothing else is in them. Looking at a few days therefore leaves no files behind. As with untitled notes, one whose tab is closed from behind another tab stays.
 
 ### Setup
 
@@ -72,7 +72,8 @@ The format uses the Moment.js tokens Obsidian uses. Glade supports:
 - A `/` makes folders: `YYYY/MM/YYYY-MM-DD` gives `2027/01/2027-01-01.md`.
 - The format has to name the year, month and day, or a file couldn't be matched to one day.
 - Month and weekday names are English. Obsidian writes them in its own language, so a format with names may not match files from a translated Obsidian.
-- Any other letter outside brackets is an error in Settings. If Obsidian's format has one, Glade says which, and asks for a format of its own. It never guesses a name.
+- Any other letter from A to Z outside brackets is an error in Settings. If Obsidian's format has one, the setup dialog opens, says which, and asks for a format of its own. Glade never guesses a name. Letters of other scripts, as in `YYYY年MM月DD日`, are plain text.
+- Two days may not get the same name. `YYYYMD` is refused, as it writes January 11 and November 1 alike.
 - The result has to be a valid file name inside the folder, with no hidden parts.
 
 A file is a daily note only if reading its name gives a real date **and** writing that date in the format gives the same name back. So `2027-02-30.md` isn't one, and neither is `2027-1-1.md` with the default format. Only `.md` files count.
@@ -88,7 +89,7 @@ The template is a note in the same folder. Its whole text is copied, properties 
 | `{{title}}` | The file name without `.md` |
 | `{{date:FORMAT}}`, `{{time:FORMAT}}` | The same in another format. For times: `HH`, `H`, `hh`, `h`, `mm`, `ss`, `A`, `a` |
 
-`{{date}}` is the day of the note, not today, which matters when you make one for another day. Anything else in braces, and a format Glade doesn't know, stays as written. If the template is missing, the note isn't created and a message offers to open the settings.
+`{{date}}` is the day of the note, not today, which matters when you make one for another day. Anything else in braces, and a format Glade doesn't know, stays as written. Date and time parts can be mixed in one format. The template can be written without `.md`, as Obsidian does. If it is missing, the note isn't created and the setup dialog opens and says so.
 
 General note templates are a separate item in the [backlog](../feature-backlog.md). They should use the same placeholder code.
 
@@ -157,13 +158,15 @@ Changing months is instant, without a slide: it is done often, and from the keyb
 
 | Part | Where |
 |---|---|
-| Dates and formats: parse, write, match a path | New `src/lib/calendarDates.ts`, without a new dependency |
-| Placeholders | New `src/lib/noteTemplate.ts` |
+| Dates and formats: parse, write, read back | `src/lib/calendarDates.ts` (built), without a new dependency |
+| Placeholders | `src/lib/noteTemplate.ts` (built) |
+| Settings, and which paths are daily notes | `src/lib/dailyNotes.ts` (built) |
+| Opening, making and asking | `src/store/slices/dailySlice.ts`, `DailyNotesSetup.tsx` and `DailyNotesSettings.tsx` (built) |
 | Days and their notes, from `entries` | New `src/lib/calendar.ts` |
-| Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole |
-| Obsidian's settings | Read in Rust, as hidden files aren't in the tree |
-| Creating the file | A new command beside `create_note_with`, which refuses missing folders. It uses the same path checks and never replaces a file |
-| Removing an untouched note | `leaveNote` and `discard_empty_at` handle only empty, untitled notes today. They need a version that compares with the text that was created |
+| Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole (built) |
+| Obsidian's settings | Read in Rust, as hidden files aren't in the tree: `src-tauri/src/commands/daily.rs` (built) |
+| Creating the file | `create_daily_note` in `daily.rs` (built). Unlike `create_note_with` it makes missing folders. It uses the same path checks and never replaces a file |
+| Removing an untouched note | `leaveNote`, with `discard_untouched_note` in `daily.rs` (built), which compares the file with the text that was created |
 | Calendar tab | As for the graph in `src/lib/tabs.ts`: a mark on the tab and a saved name such as `glade:calendar` |
 | Month grid | One component for the calendar and the date picker |
 
@@ -189,7 +192,7 @@ Dates on board cards (`@{2027-01-05}`) aren't shown either. [Kanban boards](./ka
 
 Each step is useful without the next.
 
-1. **Daily notes:** formats, settings, first use, template, **Today's note**, previous and next, removal when untouched.
+1. **Daily notes** (built): formats, settings, first use, template, **Today's daily note**, previous and next, removal when untouched.
 2. **Dates in Properties:** the Date type and the month grid.
 3. **Calendar:** the tab, daily and dated notes, opening and creating.
 4. **Changing days:** dragging, **Change date**, **Remove from calendar**, **Undo**, **New note on this day**.
@@ -198,16 +201,19 @@ Each step is useful without the next.
 
 **Automated checks**
 
-- [ ] Each supported token is written and read back; unsupported letters are refused; impossible dates and near matches aren't daily notes.
-- [ ] Leap days, the turn of the year, both week starts, and time zones on both sides of UTC.
-- [ ] Settings: Glade's before Obsidian's before the default, with missing, broken and wrongly typed files.
-- [ ] Creating: missing folders, a file that already exists, a missing template, and formats that would lead outside the folder or to a hidden file.
-- [ ] An untouched daily note is removed. One that was changed, or wasn't made in this session, never is.
+- [x] Each supported token is written and read back; unsupported letters are refused; impossible dates and near matches aren't daily notes.
+- [x] Leap days, the turn of the year, and time zones on both sides of UTC.
+- [ ] Both week starts.
+- [x] Settings: Glade's before Obsidian's before the default, with missing, broken and wrongly typed files.
+- [x] Creating: missing folders, a file that already exists, a missing template, and formats that would lead outside the folder or to a hidden file.
+- [x] An untouched daily note is removed. One that was changed, or wasn't made in this session, never is.
 - [ ] Changing a day keeps the time, quotes, comments, line endings and all other lines byte for byte.
 - [ ] The calendar follows a date changed in Properties, in raw mode and by another program, and a renamed or deleted note.
 - [ ] Switching folders shows the new folder's notes and settings, and two windows don't mix theirs.
 
 **To check in the desktop app**
+
+On 2027-01-01 a script drove the real app on Linux (WebKitGTK, in a headless session): first use, a template with properties and Windows line endings, folders from the format, typing at once, previous, and removal with its folders, checked on disk. The shortcut came from the script, not from a keyboard. The dialog and settings were looked at in light and dark in a browser, over a stand-in for the backend.
 
 - [ ] Every action by mouse and by keyboard alone, in light and dark, in a full and a split pane.
 - [ ] `Cmd/Ctrl+Shift+D` reaches Glade on Linux and Windows, also while typing.

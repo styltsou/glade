@@ -57,6 +57,9 @@ export interface NoteSlice {
   /** A just created note whose title field should take the keyboard. */
   focusTitlePath: string | null;
   clearFocusTitle: () => void;
+  /** A just created note whose text should take the keyboard, as its name is its title already. */
+  focusBodyPath: string | null;
+  clearFocusBody: () => void;
   /**
    * Set a note's title (its H1; null leaves it as it is). An untitled note's
    * file is then named after it, that once. Resolves to whether it was saved.
@@ -65,8 +68,9 @@ export interface NoteSlice {
   /**
    * An editor stopped showing a note (its tab closed or went to another note),
    * once `saved` has written what it held. A note made in this session and left
-   * empty is removed, rather than left behind as an empty file. An untitled one
-   * that got a title in its body is named after it.
+   * empty is removed, rather than left behind as an empty file, and so is a daily
+   * note that still says just what it was made with. An untitled one that got a
+   * title in its body is named after it.
    */
   leaveNote: (path: string, content: string, saved?: Promise<unknown> | null) => Promise<void>;
   /** Rename and report the new path. Chat waits for link updates without a separate prompt. */
@@ -128,12 +132,28 @@ import type { StoreState } from "../index";
 /** Notes created while this root is open: only these are removed when left empty. */
 const freshNotes = new Set<string>();
 
+/** The same for notes that were made with a name: their paths, and the text they got. */
+const freshText = new Map<string, string>();
+/** Folders that were made for those notes. */
+const freshFolders = new Set<string>();
+
+export function keepFresh(path: string, text: string, folders: string[]): void {
+  freshText.set(path, text);
+  for (const folder of folders) freshFolders.add(folder);
+}
+
+/** Settles once no such note is being removed any more, so one can be made again under its name. */
+let discards: Promise<unknown> = Promise.resolve();
+export const discardsDone = () => discards;
+
 /** The most recently requested note; stale reads must not replace it. */
 let latestSelect = "";
 
 /** Relative note paths and pending selections belong to the root being left. */
 export function resetNoteSession(): void {
   freshNotes.clear();
+  freshText.clear();
+  freshFolders.clear();
   latestSelect = "";
 }
 
@@ -244,7 +264,38 @@ function createFileOps(set: SetState, get: GetState) {
     );
   };
 
-  return { writeNote, changeOpenFiles, afterMove };
+  /** Forget a note whose file has just been removed, having nothing in it. */
+  const dropNote = (path: string) => {
+    set((state: StoreState) => {
+      const noteCache = { ...state.noteCache };
+      delete noteCache[path];
+      const idToPath = Object.fromEntries(Object.entries(state.idToPath).filter(([, p]) => p !== path));
+      return {
+        entries: removeEntryFromTree(state.entries, path),
+        noteCache,
+        idToPath,
+        folderNotes: mapCards(state.folderNotes, (cards) => cards.filter((n) => n.path !== path)),
+        closedTabs: T.removeClosed(state.closedTabs, path),
+        // Not open anywhere, but tabs may still be able to go back to it.
+        tabsState: T.removePath(state.tabsState, path),
+      };
+    });
+  };
+
+  /** Remove a note that still says just what Glade made it with, and the folders made for it. */
+  const discardUntouched = async (path: string, text: string) => {
+    const folders = [...freshFolders].filter((folder) => isWithin(path, folder)).sort((a, b) => a.length - b.length);
+    try {
+      if (!(await invoke<boolean>("discard_untouched_note", { path, content: text, folders }))) return;
+    } catch {
+      return;
+    }
+    freshText.delete(path);
+    dropNote(path);
+    if (folders.length) await get().loadVault();
+  };
+
+  return { writeNote, changeOpenFiles, afterMove, dropNote, discardUntouched };
 }
 
 export const createNoteSlice: StateCreator<StoreState, [], [], NoteSlice> = (set, get) =>
@@ -253,7 +304,7 @@ export const createNoteSlice: StateCreator<StoreState, [], [], NoteSlice> = (set
 const noteActions = (
   set: SetState,
   get: GetState,
-  { writeNote, changeOpenFiles, afterMove }: ReturnType<typeof createFileOps>,
+  { writeNote, changeOpenFiles, afterMove, dropNote, discardUntouched }: ReturnType<typeof createFileOps>,
 ): NoteSlice => ({
   selectNote: async (path: string, partial?: Partial<NoteData>) => {
     await get().openNote(path, "active", partial);
@@ -489,6 +540,8 @@ const noteActions = (
 
   focusTitlePath: null,
   clearFocusTitle: () => set({ focusTitlePath: null }),
+  focusBodyPath: null,
+  clearFocusBody: () => set({ focusBodyPath: null }),
 
   commitTitle: async (path: string, title: string | null, onRenamed?: (to: string) => void) => {
     // A board's name is its file name: an H1 would be another column in Obsidian.
@@ -532,7 +585,7 @@ const noteActions = (
   },
 
   leaveNote: async (path: string, content: string, saved?: Promise<unknown> | null) => {
-    if (!isUntitled(path)) return;
+    if (!isUntitled(path) && !freshText.has(path)) return;
     try {
       await saved;
     } catch {
@@ -540,6 +593,13 @@ const noteActions = (
     }
     // Still shown somewhere else.
     if (T.findOpen(get().tabsState, path)) return;
+
+    const made = freshText.get(path);
+    if (made !== undefined) {
+      const discard = discardUntouched(path, made);
+      discards = Promise.all([discards, discard]);
+      return discard;
+    }
 
     if (!content.trim()) {
       if (!freshNotes.has(path)) return;
@@ -549,20 +609,7 @@ const noteActions = (
         return;
       }
       freshNotes.delete(path);
-      set((state: StoreState) => {
-        const noteCache = { ...state.noteCache };
-        delete noteCache[path];
-        const idToPath = Object.fromEntries(Object.entries(state.idToPath).filter(([, p]) => p !== path));
-        return {
-          entries: removeEntryFromTree(state.entries, path),
-          noteCache,
-          idToPath,
-          folderNotes: mapCards(state.folderNotes, (cards) => cards.filter((n) => n.path !== path)),
-          closedTabs: T.removeClosed(state.closedTabs, path),
-          // Not open anywhere, but tabs may still be able to go back to it.
-          tabsState: T.removePath(state.tabsState, path),
-        };
-      });
+      dropNote(path);
       return;
     }
 

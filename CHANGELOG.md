@@ -8,6 +8,13 @@
 - A plain-text code block holding a drawing made with `+`, `-` and `|` gets a **Draw with solid lines** button, and one drawn with box characters gets **Convert to ASCII**. While editing, the button switches back and forth.
 - Code blocks close `(`, `[` and `{` as you type. Typing over the closing one or deleting an empty pair works as in a code editor, and typing an opening one over a selection wraps it.
 
+### Daily notes
+
+- Open a note for today with **Today's daily note** in the command palette or the folder's menu, or with Ctrl/Cmd+Shift+D. Glade makes it if it isn't there. **Previous daily note** and **Next daily note** go to the nearest ones you have.
+- The first time, Glade asks which folder, date format and template to use. Each folder has its own answer, which you can change in Settings → Notes. If the folder is set up for daily notes in Obsidian, Glade uses that.
+- A template can have `{{date}}`, `{{time}}` and `{{title}}` in it, also with a format, as in `{{date:dddd}}`.
+- A daily note you leave just as it was made is removed again, so looking at a day leaves no empty files.
+
 ### Find and organize notes
 
 - Glade fits in half of a small screen: its window can be 480px wide instead of 800px. The sidebar closes by itself when the pages run out of room and comes back when there is space; you can still open it meanwhile.

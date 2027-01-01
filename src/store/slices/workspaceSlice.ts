@@ -290,8 +290,12 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
       folderNotes: {},
       isVaultLoaded: false,
       sync: before.sync && { ...before.sync, folder: null },
+      daily: null,
+      dailySetup: null,
+      focusBodyPath: null,
     });
     void get().loadSync();
+    void get().loadDaily();
 
     if (!target) {
       await get().loadHome();

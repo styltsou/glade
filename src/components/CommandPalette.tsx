@@ -13,6 +13,7 @@ import {
   Check as CheckIcon,
   Monitor as MonitorIcon,
   BookOpen as BookOpenIcon,
+  CalendarDays as CalendarDaysIcon,
   Link2 as Link2Icon,
   Code as CodeIcon,
   Cloud as CloudIcon,
@@ -59,6 +60,7 @@ import { AI_ENABLED } from "@/lib/features";
 import { useShallow } from "zustand/react/shallow";
 import { activeTab, focusedGroup, historyTarget } from "@/lib/tabs";
 import { flattenNotes } from "@/lib/notes";
+import { dailySettings, nearestDaily } from "@/lib/dailyNotes";
 import { rankFiles, searchTerms } from "@/lib/fileSearch";
 import { isTagQuery, matchesTagQuery, parseTagQuery, tagToken } from "@/lib/tagQuery";
 import { FILE_TYPES, parseTypeQuery, type FileType } from "@/lib/typeQuery";
@@ -92,6 +94,8 @@ export type CommandId =
   | "duplicate-note"
   | "save-web-page"
   | "new-board"
+  | "previous-daily-note"
+  | "next-daily-note"
   | "pdf-to-note"
   | "add-property"
   | "folder-overview"
@@ -153,6 +157,9 @@ const COMMAND_GROUPS: { heading: string; items: CommandDef[] }[] = [
       { id: "go-forward", label: "Forward", icon: ArrowRightIcon, searchOnly: true },
       { id: "folder-overview", label: "Folder overview", icon: LayoutGridIcon },
       { id: "open-graph", label: "Open graph", icon: NetworkIcon },
+      { id: "daily-note", label: "Today's daily note", icon: CalendarDaysIcon },
+      { id: "previous-daily-note", label: "Previous daily note", icon: ArrowLeftIcon, rich: "go-back" },
+      { id: "next-daily-note", label: "Next daily note", icon: ArrowRightIcon, rich: "go-forward" },
       { id: "toggle-home", label: "Go to Home", icon: HomeIcon },
       { id: "reopen-closed-tab", label: "Reopen closed tab", icon: HistoryIcon, searchOnly: true },
       { id: "open-recent", label: "Show recent folders and files", icon: HistoryIcon },
@@ -243,7 +250,11 @@ function isAvailable(id: CommandId): boolean {
       return inWorkspace && s.tabsState.groups.length < 2 && group.tabs.length > 0;
     case "folder-overview":
     case "open-graph":
+    case "daily-note":
       return inFolder;
+    case "previous-daily-note":
+    case "next-daily-note":
+      return !!note && !!s.daily && !!nearestDaily(s.entries, dailySettings(s.daily), note.path, id === "next-daily-note" ? "next" : "previous");
     case "sync-now":
       return inFolder && !!s.sync?.folder && s.sync.folder.state !== "paused";
     case "sync-pause":
@@ -410,6 +421,15 @@ export function runCommand(id: CommandId): boolean {
     case "open-graph":
       s.openGraph();
       break;
+    case "daily-note":
+      void s.openDaily();
+      break;
+    case "previous-daily-note":
+      void s.openNearestDaily("previous");
+      break;
+    case "next-daily-note":
+      void s.openNearestDaily("next");
+      break;
     case "open-settings":
       openSettings();
       break;
@@ -546,7 +566,7 @@ export function CommandPalette() {
   /** The command that closed the palette put the keyboard somewhere itself. */
   const keepFocus = useRef(false);
   // Re-render on store changes so labels and availability stay current.
-  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.noteCache, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode, !!s.sync, !!s.sync?.folder]));
+  useStore(useShallow((s) => [s.target, s.homeOpen, s.theme, s.mode, s.activeNote, s.noteCache, s.currentFolder, s.sidebarCollapsed, s.resolvedMode, s.tabsState, s.tocOpen, s.referencesOpen, s.isRawMode, s.propertiesCollapsed, s.noteEditMode, !!s.sync, !!s.sync?.folder, s.daily]));
 
   const entries = useStore((s) => s.entries);
   const showPdfs = useStore((s) => s.showPdfs);
@@ -612,7 +632,7 @@ export function CommandPalette() {
       setConfirmDelete(by);
       return;
     }
-    keepFocus.current = id === "new-note" || id === "rename-file";
+    keepFocus.current = id === "new-note" || id === "rename-file" || id === "daily-note";
     handleOpenChange(false);
     runCommand(id);
   }

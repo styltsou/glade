@@ -48,6 +48,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 - **Backlinks** — A "Linked from" list under each note shows which notes link to it.
 - **PDF viewer** — PDFs appear alongside notes in folders and open in tabs or split panes. Read, search, select text, navigate pages and zoom, or turn one into a Markdown note, using [EmbedPDF](https://www.embedpdf.com/docs/viewer/react/quick-start). Settings → Notes → **Show PDFs** hides them from lists and search. See [PDF support and validation](./docs/pdf-viewer.md).
 - **Graph view** — One global graph tab for the opened folder. Open it from the sidebar graph button or the **Open graph** action; search notes, filter by folder or tag, and click a node to open its note. Positions and zoom survive tab switches. See [graph behavior and validation](./docs/graph-view.md).
+- **Daily notes** — **Today's daily note** (`Cmd/Ctrl+Shift+D`) opens a note named after the day, and makes it if needed. Pick its folder, date format and template per folder in Settings → Notes; a folder set up for daily notes in Obsidian works as it is. One you leave untouched is removed again.
 - **Links** — `@` inserts standard relative markdown links (`[API](../reference/api.md)`) that work on GitHub too. Links to files outside the open folder are marked ↗ and open as loose files; broken links offer to create the file; renaming or moving a note offers to update links to it.
 - **Section links** — `#a-heading`, `other.md#a-heading` and `[[Other#A heading]]` scroll to that heading. Headings are named the way GitHub names them.
 - **Save web pages** — Paste a web address into an empty note and Glade offers to turn the note into that page, or run **Save web page as a note** from the command palette. The article is saved as Markdown with its images, and you can include other pages it links to on the same site.
@@ -88,6 +89,7 @@ Glade opens markdown where it already lives — in a notes folder, inside a code
 | `Cmd/Ctrl + K` (or `P`) | Command palette — search notes; `Tab` switches to actions |
 | `Cmd/Ctrl + N` | New note |
 | `Cmd/Ctrl + Shift + N` | New folder |
+| `Cmd/Ctrl + Shift + D` | Today's daily note |
 | `Cmd/Ctrl + D` | Delete note / folder |
 | `Cmd/Ctrl + F` | Find in note |
 | `Cmd/Ctrl + H` | Find & Replace |

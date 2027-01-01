@@ -1,5 +1,6 @@
 pub mod vault;
 pub mod note;
+pub mod daily;
 pub mod tag;
 pub mod search;
 pub mod sidebar;
@@ -13,6 +14,7 @@ pub mod pdf_cover;
 
 pub use vault::*;
 pub use note::*;
+pub use daily::*;
 pub use tag::*;
 pub use search::*;
 pub use sidebar::*;

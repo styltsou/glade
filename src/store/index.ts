@@ -11,6 +11,7 @@ import { createTabsSlice, type TabsSlice } from "./slices/tabsSlice";
 import { createWebPageSlice, type WebPageSlice } from "./slices/webPageSlice";
 import { createSettingsSlice, type SettingsSlice } from "./slices/settingsSlice";
 import { createSyncSlice, type SyncSlice } from "./slices/syncSlice";
+import { createDailySlice, type DailySlice } from "./slices/dailySlice";
 
 export type StoreState = ThemeSlice &
   WorkspaceSlice &
@@ -22,7 +23,8 @@ export type StoreState = ThemeSlice &
   TabsSlice &
   WebPageSlice &
   SettingsSlice &
-  SyncSlice;
+  SyncSlice &
+  DailySlice;
 
 
 export const useStore = create<StoreState>()(
@@ -39,6 +41,7 @@ export const useStore = create<StoreState>()(
       ...createWebPageSlice(...a),
       ...createSettingsSlice(...a),
       ...createSyncSlice(...a),
+      ...createDailySlice(...a),
     }),
     {
       name: "glade-store",

@@ -75,6 +75,16 @@ const ART = {
   "open-file": SMALL.note,
   "open-folder": SMALL.folder,
   "open-graph": SMALL.graph,
+  "daily-note": <>
+    <rect className="page" fill={paint("paper")} x="1.5" y="3" width="21" height="19.5" rx="3.5" />
+    <path fill={paint("front")} d="M5 3h14a3.5 3.5 0 0 1 3.5 3.5V9h-21V6.5A3.5 3.5 0 0 1 5 3Z" />
+    <rect fill={paint("steel")} x="6" y="0.8" width="2.4" height="5" rx="1.2" />
+    <rect fill={paint("steel")} x="15.6" y="0.8" width="2.4" height="5" rx="1.2" />
+    <rect className="ink" x="5" y="11.8" width="3.6" height="3" rx="0.9" />
+    <rect className="ink" x="10.2" y="11.8" width="3.6" height="3" rx="0.9" />
+    <rect className="ink" x="5" y="16.6" width="3.6" height="3" rx="0.9" />
+    <rect fill={paint("front")} x="10.2" y="16" width="8.8" height="4.2" rx="1.2" />
+  </>,
   "pdf-to-note": <>
     <rect fill={paint("pdf")} x="1.5" y="1" width="13" height="17" rx="2.5" />
     <rect fill="#fff" opacity="0.7" x="4" y="3.2" width="6" height="1.8" rx="0.9" />

@@ -23,7 +23,7 @@
 - [ ] Word count & reading time
 - [ ] Focus mode — hide sidebar, center editor
 - [ ] Note templates
-- [ ] Daily notes and a calendar — [proposal](./specs/daily-notes-and-calendar.md)
+- [ ] Daily notes and a calendar — [spec](./specs/daily-notes-and-calendar.md): daily notes are built; dates in Properties and the calendar are not
 - [ ] Read-only git info (branch, dirty files in the tree)
 
 ## Later / exploratory

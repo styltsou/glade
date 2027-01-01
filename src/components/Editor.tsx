@@ -808,6 +808,22 @@ export function Editor({ path, paneIndex, focused, onFocus, split }: EditorProps
     });
   }, [pendingSection, focused, editor, hasCachedNote, activeNote?.path, activeNote?.title, richHidden]);
 
+  // A note made with its name already: typing starts in its text, where a template left room for it.
+  const wantsBody = useStore((state) => state.focusBodyPath === path);
+  useEffect(() => {
+    if (!wantsBody || !focused || !editor || !hasCachedNote || activeNote?.path !== path) return;
+    useStore.getState().clearFocusBody();
+    if (richHidden || !isEditMode) return;
+    let at: number | "end" = "end";
+    editor.state.doc.descendants((node, pos) => {
+      if (at === "end" && node.isTextblock && node.content.size === 0) at = pos + 1;
+    });
+    // After the frame in which loading the note puts the cursor somewhere.
+    requestAnimationFrame(() => {
+      if (!editor.isDestroyed) editor.commands.focus(at);
+    });
+  }, [wantsBody, focused, editor, hasCachedNote, activeNote?.path, path, richHidden, isEditMode]);
+
   const noteLinks = useNoteLinks(activeNote?.path, activeNote?.updated);
   const hasLinks = noteLinks.referencedIn.length + noteLinks.linksTo.length > 0;
   const linksTitle = linksLabel(noteLinks);

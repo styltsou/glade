@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
@@ -51,6 +51,10 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         // (Inline: the shared popup motion is set by attribute selectors that
         // utility classes can't override.)
         style={RISE}
+        onCloseAutoFocus={(e) => {
+          // A new daily note or its dialog may have the focus already.
+          if (document.activeElement && document.activeElement !== document.body) e.preventDefault();
+        }}
       >
         <DropdownMenuItem onSelect={() => {
           useStore.getState().hideHome();
@@ -61,6 +65,10 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
           <ActionIcon action="open-graph" line={Network} className="size-4" /> Open graph
           <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void useStore.getState().openDaily()}>
+          <ActionIcon action="daily-note" line={CalendarDays} className="size-4" /> Today's daily note
+          <DropdownMenuShortcut>{formatShortcut(bindingFor("daily-note")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {pinned ? (

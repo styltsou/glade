@@ -10,6 +10,18 @@ use sha2::{Digest, Sha256};
 use crate::config;
 use crate::error::AppError;
 
+/// Where the folder's daily notes go. What is missing isn't set; empty text is an answer too
+/// (the root folder, or no template).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct DailyNotes {
+    #[serde(default)]
+    pub folder: Option<String>,
+    #[serde(default)]
+    pub format: Option<String>,
+    #[serde(default)]
+    pub template: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct WorkspaceState {
     /// Absolute root path this state belongs to (informational; the directory
@@ -53,10 +65,12 @@ pub struct WorkspaceState {
     /// Files opened in this folder, most recent first (relative paths).
     #[serde(default)]
     pub recent_files: Vec<String>,
+    #[serde(default)]
+    pub daily_notes: DailyNotes,
 }
 
-/// The parts of a folder's state the UI owns and saves as a whole. Pins are
-/// managed by their own commands and are never overwritten by this.
+/// The parts of a folder's state the UI owns and saves as a whole. Pins and the
+/// daily note settings have their own commands and are never overwritten by this.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct UiState {
     #[serde(default)]
@@ -281,11 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn ui_state_round_trips_without_touching_pins() {
+    fn ui_state_round_trips_without_touching_pins_or_daily_notes() {
         let base = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         let mut st = load_in(base.path(), root.path());
         st.pinned.push("a.md".into());
+        st.daily_notes.folder = Some("".into());
         save_in(base.path(), root.path(), &st).unwrap();
 
         let mut st = load_in(base.path(), root.path());
@@ -308,6 +323,7 @@ mod tests {
 
         let back = load_in(base.path(), root.path());
         assert_eq!(back.pinned, vec!["a.md"]);
+        assert_eq!(back.daily_notes, DailyNotes { folder: Some("".into()), format: None, template: None });
         assert_eq!(back.ui().last_file.as_deref(), Some("docs/a.md"));
         assert_eq!(back.ui().expanded_folders, vec!["docs"]);
         assert_eq!(back.ui().scroll["docs/a.md"], 120.0);
@@ -325,6 +341,7 @@ mod tests {
         let parsed: WorkspaceState = serde_json::from_str(old).unwrap();
         assert_eq!(parsed.pinned, vec!["p.md"]);
         assert!(parsed.expanded_folders.is_empty());
+        assert_eq!(parsed.daily_notes, DailyNotes::default());
     }
 
     #[test]
