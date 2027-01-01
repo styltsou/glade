@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MotionGlobalConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SyncFolder, SyncOverview } from "@/types";
@@ -50,6 +51,7 @@ beforeEach(async () => {
   await act(async () => root.render(<TooltipProvider><SyncIndicator onOpenChange={onOpenChange} /></TooltipProvider>));
 });
 afterEach(async () => {
+  MotionGlobalConfig.skipAnimations = false;
   await act(async () => root.unmount());
   host.remove();
   vi.useRealTimers();
@@ -112,13 +114,25 @@ it("doesn't show a pass that is over in a blink, but one that was asked for at o
   expect(state()).toBe("syncing");
 });
 
-it("goes at once when the folder stops syncing, also from under its open menu", async () => {
+it("leaves when the folder stops syncing, and closes its open menu at once", async () => {
   await set({ state: "syncing" });
   await open();
   expect(onOpenChange.mock.calls).toEqual([[true]]);
   await set(null);
-  expect(trigger()).toBeNull();
+  // Only a picture on its way out.
+  expect(trigger()!.closest("[inert]")).not.toBeNull();
+  expect(trigger()!.getAttribute("aria-expanded")).toBe("false");
   expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  // Turned on again before it was gone: the same button, without its menu.
+  await set({});
+  expect(trigger()!.closest("[inert]")).toBeNull();
+  expect(trigger()!.getAttribute("aria-expanded")).toBe("false");
+  // Motion draws by the real clock, which the fake one of these tests has run ahead of.
+  vi.useRealTimers();
+  MotionGlobalConfig.skipAnimations = true;
+  await set(null);
+  await act(async () => new Promise<void>((done) => { setTimeout(done, 100); }));
+  expect(trigger()).toBeNull();
 });
 
 it("says in a few words why it stopped to ask, and about signing in only what isn't plain", async () => {

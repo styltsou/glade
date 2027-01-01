@@ -9,10 +9,16 @@ const CHANGE = 0.2;
  */
 export const EASE_SOFT = [0.25, 0.46, 0.45, 0.94] as const;
 
-/** Heights that end between two pixels make a menu that opens upwards tremble at its foot. Called with what is about to be drawn. */
-const inWholePixels = (drawn: { height?: string | number }) => {
-  const height = parseFloat(String(drawn.height));
-  if (!Number.isNaN(height)) drawn.height = `${Math.round(height * devicePixelRatio) / devicePixelRatio}px`;
+/**
+ * Sizes that end between two pixels make what is beside them tremble, as the foot of a menu that opens upwards.
+ * For `onUpdate`, called with what is about to be drawn. That also runs a fade in step with the size: left to
+ * WebKit, one without the other flashes as it ends.
+ */
+export const inWholePixels = (drawn: { height?: string | number; width?: string | number }) => {
+  for (const side of ["height", "width"] as const) {
+    const size = parseFloat(String(drawn[side]));
+    if (!Number.isNaN(size)) drawn[side] = `${Math.round(size * devicePixelRatio) / devicePixelRatio}px`;
+  }
 };
 
 /** A row that grows into its place and folds out of it again, inside an `AnimatePresence`. Its margins belong inside, as padding. */
@@ -29,7 +35,6 @@ export function Reveal({ className, children }: { className?: string; children: 
       animate={{ height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } }}
       exit={away}
       transition={{ duration: CHANGE, ease: EASE_SOFT }}
-      // Also runs the fade in step with the height. Left to WebKit, one without the other flashes as it ends.
       onUpdate={inWholePixels}
     >
       {children}

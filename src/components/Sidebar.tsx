@@ -131,7 +131,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           </div>
           <TagsSection />
           {/* Here while collapsed too: the peek shows it, and goes once it's used. */}
-          <div className="flex shrink-0 items-center gap-0.5 px-1.5 pb-1.5 pt-1">
+          <div className="flex shrink-0 items-center px-1.5 pb-1.5 pt-1">
             <FolderMenu onOpenChange={onMenuOpenChange} />
             <SyncIndicator onOpenChange={onMenuOpenChange} />
           </div>
