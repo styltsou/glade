@@ -173,7 +173,14 @@ const vaultEntries = Object.keys(SAMPLE_NOTES).map((rel) => ({
   tags: SAMPLE_NOTES[rel].tags,
 }));
 
+/** What a story says for itself, from `giveDesktop` in src/storybook/desktop.tsx. It goes first. */
+const story = () =>
+  (globalThis as { __gladeDesktop?: { invoke: (command: string, args: any) => unknown; convertFileSrc?: (path: string) => string } })
+    .__gladeDesktop;
+
 export async function invoke<T = unknown>(command: string, args: Record<string, any> = {}): Promise<T> {
+  const answer = await story()?.invoke(command, args);
+  if (answer !== undefined) return answer as T;
   switch (command) {
     case "classify_links": {
       const from = String(args.from ?? "");
@@ -229,6 +236,8 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
 }
 
 export function convertFileSrc(path: string, _protocol = "asset"): string {
+  const own = story()?.convertFileSrc;
+  if (own) return own(path);
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(placeholderSvg(String(path)))}`;
 }
 
@@ -264,8 +273,8 @@ export async function readText() {
   return clipboard;
 }
 
-export async function open() {
-  return null;
+export async function open(options?: unknown) {
+  return (await story()?.invoke("plugin:dialog|open", options)) ?? null;
 }
 
 export async function save() {

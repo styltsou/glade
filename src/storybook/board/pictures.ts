@@ -51,12 +51,16 @@ function serve(picture: HTMLImageElement) {
   if (FILES[name] && !gone.has(name)) picture.srcset = FILES[name];
   else picture.removeAttribute("srcset");
 }
-export function servePictures() {
-  new MutationObserver((changes) => changes.forEach(({ target, addedNodes }) => {
+export function servePictures(): () => void {
+  gone.clear();
+  AWAY.forEach((name) => gone.add(name));
+  const observer = new MutationObserver((changes) => changes.forEach(({ target, addedNodes }) => {
     if (target instanceof HTMLImageElement) serve(target);
     addedNodes.forEach((node) => {
       if (node instanceof HTMLImageElement) serve(node);
       else if (node instanceof Element) node.querySelectorAll("img").forEach(serve);
     });
-  })).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  }));
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  return () => observer.disconnect();
 }

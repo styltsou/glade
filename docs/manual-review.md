@@ -77,7 +77,7 @@ Written in raw mode, `![](files/my photo.webp)` stays text, as Markdown doesn't 
 
 ## 8. Card images and covers
 
-While `bun run tauri dev` runs, <http://localhost:1420/previews/cards.html> shows cards and their windows in all these states with sample pictures. It uses the real code and follows changes to it.
+`bun run storybook` shows cards and their windows in all these states with sample pictures, under Board/Cards. It uses the real code and follows changes to it.
 
 - [ ] Drop an image from the file manager onto a card on the board.
 - [ ] Add a wide, a tall and a small one. The covers look right.
