@@ -9,7 +9,7 @@ import { askAI, type AssistantEvent, type AssistantSnapshot } from "@/lib/assist
 
 const transport = vi.hoisted(() => ({ emit: null as null | ((event: AssistantEvent) => void), finish: null as null | ((result: { stopReason: string }) => void) }));
 vi.mock("@/store", () => ({ useStore: { getState: () => ({ target: null }) } }));
-vi.mock("@/store/assistant", () => ({ useAssistant: { getState: () => ({ setOpen: vi.fn() }) } }));
+vi.mock("@/store/assistant", () => ({ useAssistant: { getState: () => ({ setOpen: vi.fn(), agent: "codex" }) } }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: vi.fn() }));
 vi.mock("@/lib/assistant", async (original) => ({
   ...await original<typeof import("@/lib/assistant")>(),

@@ -29,6 +29,8 @@ export interface AgentInfo {
   version: string | null;
   auth: "signed-in" | "login-required" | "unknown";
   account: string | null;
+  /** Its address, for the agents that say. */
+  email?: string | null;
   supported: boolean;
   runtime: string | null;
   installable: boolean;
@@ -41,15 +43,16 @@ export interface AgentInfo {
 /** What a row offers next. */
 export type AgentAction = "install" | "sign-in" | null;
 
-/** The model is not here: the chat's picker sets it, and new chats start with the last one picked. */
-export interface AssistantConfig { agent: AgentId; executable: string }
+/** `agent` is the one last picked in a chat, for the next new one. `runtimes` overrides where an agent's ACP runtime is. */
+export interface AssistantConfig { agent: AgentId; runtimes: Partial<Record<AgentId, string>> }
 
 export type Tone = "ready" | "attention" | "quiet";
 
 /** The state in the pill beside the name, the line under the agent's name, and what it offers next. */
-export function describeAgent(agent: AgentInfo, selected = false): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
+export function describeAgent(agent: AgentInfo): { state: string; tone: Tone; detail: string; ready: boolean; action: AgentAction } {
   const own = agent.source === "glade";
-  const facts = agent.account ? `Signed in with ${agent.account}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "Found on this computer";
+  const who = agent.email ? `Signed in as ${agent.email}` : agent.account ? `Signed in with ${agent.account}` : "";
+  const facts = who ? `${who}${own ? ", installed by Glade" : ""}` : own ? "Installed by Glade" : "Found on this computer";
   if (!agent.runtime) {
     if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
     if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
@@ -58,8 +61,9 @@ export function describeAgent(agent: AgentInfo, selected = false): { state: stri
       : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
   }
   if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: "Not signed in", ready: false, action: "sign-in" };
-  if (agent.id === "antigravity" && agent.auth === "unknown") return { state: selected ? "In use" : "Available", tone: selected ? "ready" : "quiet", detail: "Uses Antigravity's own sign-in, settings and plugins", ready: true, action: null };
-  return { state: selected ? "In use" : "Ready", tone: selected ? "ready" : "quiet", detail: facts, ready: true, action: null };
+  // It can't tell whether it is signed in, so this doesn't either.
+  if (agent.id === "antigravity" && agent.auth === "unknown") return { state: "Available", tone: "quiet", detail: "Uses Antigravity's own sign-in, settings and plugins", ready: true, action: null };
+  return { state: "Connected", tone: "ready", detail: facts, ready: true, action: null };
 }
 
 export interface AuthChoice { id: string; name: string; description: string | null; kind: "browser" | "terminal" | "api-key" }
@@ -83,7 +87,7 @@ export function describeProgress(progress: InstallProgress | null): string {
 }
 
 // What was found last, also before a restart, to show at once while it is looked up afresh.
-function remembered<T>(key: string, valid: (value: T) => boolean) {
+export function remembered<T>(key: string, valid: (value: T) => boolean) {
   let value: T | null = null;
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null") as T | null;
@@ -99,11 +103,11 @@ function remembered<T>(key: string, valid: (value: T) => boolean) {
 }
 const known = (id: string) => id in AGENT_NAMES;
 const agentsFound = remembered<AgentInfo[]>("glade-agents-v1", (agents) => Array.isArray(agents) && agents.length > 0 && agents.every((agent) => known(agent?.id)));
-const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent) && typeof config.executable === "string");
+const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent) && typeof config.runtimes === "object" && !!config.runtimes);
 
 /** The agents as they were last found, or null before the first time. They may have changed since: `getAgents` tells. */
 export const lastAgents = agentsFound.get;
-/** The configuration as it was last read or saved. */
+/** The configuration as it was last read. */
 export const lastConfig = configRead.get;
 
 export async function getConfig(): Promise<AssistantConfig> {
@@ -112,9 +116,16 @@ export async function getConfig(): Promise<AssistantConfig> {
   return config;
 }
 
-export async function saveConfig(config: AssistantConfig): Promise<void> {
-  await invoke("assistant_save_config", { config });
-  configRead.set(config);
+/** New chats start with this agent. */
+export async function setDefaultAgent(agent: AgentId): Promise<void> {
+  await invoke("assistant_set_default_agent", { agent });
+  await getConfig();
+}
+
+/** Where to find an agent's ACP runtime, or "" to look for it again. */
+export async function setRuntime(agent: AgentId, executable: string): Promise<AssistantConfig> {
+  await invoke("assistant_set_runtime", { agent, executable });
+  return getConfig();
 }
 
 // Probing starts a few short processes per agent, so one result is shared until something changes.
@@ -139,10 +150,21 @@ export async function rescanAgents(): Promise<void> {
   await found;
 }
 
-/** Switches the assistant to another agent. Its runtime override starts empty. */
-export async function selectAgent(id: AgentId): Promise<void> {
-  const config = await getConfig();
-  if (config.agent === id) return;
-  await saveConfig({ agent: id, executable: "" });
-  window.dispatchEvent(new Event(AGENTS_CHANGED));
+/** The one last picked, or any other that is ready when that one isn't. */
+function choose(agents: AgentInfo[], last: AgentId): AgentId {
+  const ready = agents.filter((agent) => describeAgent(agent).ready).map((agent) => agent.id);
+  return ready.includes(last) ? last : ready[0] ?? last;
+}
+
+/** The agent a new chat starts with. */
+export async function defaultAgent(): Promise<AgentId> {
+  const [agents, config] = await Promise.all([getAgents().catch(() => []), getConfig().catch(() => null)]);
+  return choose(agents, config?.agent ?? "codex");
+}
+
+/** The same from what was known last, or null before the first time. */
+export function lastDefaultAgent(): AgentId | null {
+  const agents = lastAgents();
+  const config = lastConfig();
+  return agents && config && choose(agents, config.agent);
 }

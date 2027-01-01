@@ -9,14 +9,14 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { chatTitle, useAssistant, useAssistantWidth, type QueuedFollowup } from "@/store/assistant";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
-import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
+import { assistantEditorFor, assistantModes, assistantSessionOptions, currentAssistantEditor, lastModels, restoreAgentOptions, setAssistantSessionOption, whenAssistantReady, type AgentModes, type AgentOption, type AssistantSnapshot, type AssistantStatus } from "@/lib/assistant";
 import { Button } from "@/components/ui/button";
 import { InlineSeparator } from "@/components/ui/separator";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelPicker } from "./ModelPicker";
 import type { NoteData } from "@/types";
-import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, getAgents, lastAgents, selectAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
+import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeMode, defaultAgent, getAgents, lastAgents, lastDefaultAgent, setDefaultAgent, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { AssistantAnswer, PermissionRequest } from "@/components/assistant/AssistantAnswer";
 import { ChatsButton, ChatsDrawer } from "@/components/assistant/ChatHistory";
 import { useNoteLookup } from "@/components/assistant/useNoteLookup";
@@ -59,23 +59,43 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   // The agent's own modes, known once it has opened a session; the choice is kept per agent.
   const [agentModes, setAgentModes] = useState<AgentModes | null>(null);
+  const knownModes = useRef<Partial<Record<AgentId, AgentModes>>>({});
   const [agentOptions, setAgentOptions] = useState<AgentOption[]>([]);
   const [settingOption, setSettingOption] = useState(false);
   const [restoreError, setRestoreError] = useState("");
   const optionRequest = useRef(0);
-  const chosenMode = useAssistant((s) => (status ? s.modes[status.agent] : undefined));
+  // A chat goes on with its own agent, a new one starts with the one last picked. Agents stay warm side by side.
+  const [newChatAgent, setNewChatAgent] = useState(lastDefaultAgent);
+  const savedAgent = chat?.agent === "gemini" ? "antigravity" : chat?.agent;
+  const unknownAgent = !!savedAgent && !(savedAgent in AGENT_NAMES);
+  const agent = savedAgent && !unknownAgent ? savedAgent as AgentId : newChatAgent;
+  const chosenMode = useAssistant((s) => (agent ? s.modes[agent] : undefined));
+  const defaults = useAssistant((s) => (agent ? s.optionDefaults[agent] : undefined));
+  // What it offered last, with this chat's choices, while it starts.
+  const shownOptions = agentOptions.length || !agent ? agentOptions
+    : (lastModels()[agent] ?? []).map((option) => ({ ...option, currentValue: (chat?.agentOptions?.[agent] ?? defaults)?.[option.id] ?? option.currentValue }));
   // Another agent has other modes: ask again (they arrive once its session is open).
-  useEffect(() => { optionRequest.current++; useAssistant.getState().setAgent(status?.agent ?? null); setAgentOptions([]); if (status) loadModes(); else setAgentModes(null); }, [status?.agent]);
+  useEffect(() => {
+    optionRequest.current++;
+    useAssistant.getState().setAgent(agent);
+    setAgentOptions([]);
+    setAgentModes(agent && knownModes.current[agent] || null);
+    setStatus(null);
+    void checkStatus();
+  }, [agent]);
   const loadModes = () => {
+    if (!agent) return;
     const request = optionRequest.current;
-    void assistantModes().then((modes) => { if (alive.current && request === optionRequest.current) setAgentModes(modes); }).catch(() => {});
-    void assistantSessionOptions().then((options) => { if (alive.current && request === optionRequest.current) setAgentOptions(options ?? []); }).catch(() => {});
+    void assistantModes(agent).then((modes) => {
+      if (modes) knownModes.current[agent] = modes;
+      if (alive.current && request === optionRequest.current) setAgentModes(modes);
+    }).catch(() => {});
   };
   async function chooseOption(id: string, value: string) {
-    if (useAssistant.getState().runs[scope]) return;
+    if (!agent || useAssistant.getState().runs[scope]) return;
     const request = ++optionRequest.current;
     setSettingOption(true);
-    try { const options = await setAssistantSessionOption(id, value); if (alive.current && request === optionRequest.current) { setAgentOptions(options); setRestoreError(""); if (status) useAssistant.getState().setChatOptions(scope, status.agent, Object.fromEntries(options.map((option) => [option.id, option.currentValue]))); } }
+    try { const options = await setAssistantSessionOption(agent, id, value); if (alive.current && request === optionRequest.current) { setAgentOptions(options); setRestoreError(""); useAssistant.getState().setChatOptions(scope, agent, Object.fromEntries(options.map((option) => [option.id, option.currentValue]))); } }
     catch (cause) { if (alive.current && request === optionRequest.current) setError(String(cause)); }
     finally { if (alive.current && request === optionRequest.current) setSettingOption(false); }
   }
@@ -155,58 +175,65 @@ export default function AssistantPanel({ scope }: { scope: string }) {
   async function loadAgents(refresh = false) {
     try {
       const found = await getAgents(refresh);
-      if (alive.current) setReadyAgents(found.filter((agent) => describeAgent(agent).ready));
+      const first = await defaultAgent();
+      if (!alive.current) return;
+      setReadyAgents(found.filter((agent) => describeAgent(agent).ready));
+      setNewChatAgent(first);
     } catch (cause) { setError(String(cause)); }
   }
 
   async function checkStatus() {
-    try { setStatus(await invoke<AssistantStatus>("assistant_status")); }
-    catch (cause) { setError(String(cause)); }
+    if (!agent) return;
+    try {
+      const found = await invoke<AssistantStatus>("assistant_status", { agent });
+      if (alive.current && shown.current === agent) setStatus(found);
+    } catch (cause) { setError(String(cause)); }
   }
+  const shown = useRef(agent);
+  shown.current = agent;
 
   useEffect(() => {
     alive.current = true;
-    let stopWarming: (() => void) | undefined;
-    const refresh = () => { void checkStatus(); void loadAgents(); stopWarming?.(); stopWarming = whenAssistantReady(loadModes); };
-    refresh();
-    window.addEventListener(AGENTS_CHANGED, refresh);
-    return () => { alive.current = false; stopWarming?.(); window.removeEventListener(AGENTS_CHANGED, refresh); };
+    void loadAgents();
+    return () => { alive.current = false; };
   }, []);
+
+  // One may have been installed, signed in to or given another runtime in Settings.
+  useEffect(() => {
+    let stopWarming: (() => void) | undefined;
+    const refresh = () => { void checkStatus(); void loadAgents(); stopWarming?.(); stopWarming = agent && !unknownAgent ? whenAssistantReady(agent, loadModes) : undefined; };
+    window.addEventListener(AGENTS_CHANGED, refresh);
+    return () => { stopWarming?.(); window.removeEventListener(AGENTS_CHANGED, refresh); };
+  }, [agent, unknownAgent]);
 
   useEffect(() => { void useAssistant.getState().loadScope(scope); setChatsOpen(false); }, [scope]);
 
-  // Restore the chat's agent and options before a message may be sent. A missing option is
+  // Start the chat's agent and restore its options before a message may be sent. A missing option is
   // surfaced instead of silently using a potentially more expensive model.
   useEffect(() => {
-    if (!status) return;
+    if (!agent) return;
     let cancelled = false;
-    let stop: (() => void) | undefined;
     const request = ++optionRequest.current;
+    const current = () => !cancelled && request === optionRequest.current;
     setSettingOption(true);
     setRestoreError("");
-    const savedAgent = chat?.agent === "gemini" ? "antigravity" : chat?.agent;
-    if (savedAgent && savedAgent !== status.agent) {
-      if (!(savedAgent in AGENT_NAMES)) { setRestoreError("This chat's saved agent is no longer available. Choose an agent."); setSettingOption(false); return; }
-      void selectAgent(savedAgent as AgentId).catch((cause) => { if (!cancelled) { setRestoreError(String(cause)); setSettingOption(false); } });
-    } else {
-      stop = whenAssistantReady(() => { void (async () => {
-        try {
-          let options = await assistantSessionOptions() ?? [];
-          if (!cancelled && request === optionRequest.current) setAgentOptions(options);
-          const wanted = chat?.agentOptions?.[status.agent] ?? useAssistant.getState().optionDefaults[status.agent] ?? {};
-          options = await restoreAgentOptions(options, wanted, async (id, value) => {
-            if (cancelled) throw new Error("Chat changed");
-            return setAssistantSessionOption(id, value);
-          });
-          if (!cancelled && request === optionRequest.current) {
-            setAgentOptions(options);
-          }
-        } catch (cause) { if (!cancelled && request === optionRequest.current) setRestoreError(String(cause)); }
-        finally { if (!cancelled && request === optionRequest.current) setSettingOption(false); }
-      })(); }, (cause) => { if (!cancelled) { setRestoreError(String(cause)); setSettingOption(false); } });
-    }
-    return () => { cancelled = true; stop?.(); };
-  }, [scope, chat?.id, chat?.agent, status?.agent]);
+    if (unknownAgent) { setRestoreError("This chat's saved agent is no longer available. Choose an agent."); setSettingOption(false); return; }
+    const stop = whenAssistantReady(agent, () => { void (async () => {
+      loadModes();
+      try {
+        let options = await assistantSessionOptions(agent) ?? [];
+        if (current()) setAgentOptions(options);
+        const wanted = chat?.agentOptions?.[agent] ?? useAssistant.getState().optionDefaults[agent] ?? {};
+        options = await restoreAgentOptions(options, wanted, async (id, value) => {
+          if (cancelled) throw new Error("Chat changed");
+          return setAssistantSessionOption(agent, id, value);
+        });
+        if (current()) setAgentOptions(options);
+      } catch (cause) { if (current()) setRestoreError(String(cause)); }
+      finally { if (current()) setSettingOption(false); }
+    })(); }, (cause) => { if (!cancelled) { setRestoreError(String(cause)); setSettingOption(false); } });
+    return () => { cancelled = true; stop(); };
+  }, [scope, chat?.id, agent, unknownAgent]);
 
   useEffect(() => onNoteMove((move) => {
     if (move.scope !== scope || !composer) return;
@@ -274,7 +301,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
       if (preset === undefined) composer?.commands.clearContent();
       setFiles([]);
       following.current = true;
-      if (status && agentOptions.length) useAssistant.getState().setChatOptions(scope, status.agent, Object.fromEntries(agentOptions.map((option) => [option.id, option.currentValue])));
+      if (agent && agentOptions.length) useAssistant.getState().setChatOptions(scope, agent, Object.fromEntries(agentOptions.map((option) => [option.id, option.currentValue])));
       if (!queueChat) void state.send(scope, text, [...context, ...additional], labels, references);
     } catch (cause) { setError(String(cause)); }
     finally { if (alive.current) setPreparing(false); }
@@ -370,9 +397,9 @@ export default function AssistantPanel({ scope }: { scope: string }) {
           <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5">
             <Tip label="Attach files"><button type="button" className="assistant-icon" aria-label="Attach files" onClick={() => void attachFiles()}><Paperclip className="size-4" /></button></Tip>
             {current && !includeNote && <Tip label={current.pdf ? "Add current PDF" : "Add current note"}><button type="button" className="assistant-icon" aria-label={current.pdf ? "Add current PDF" : "Add current note"} onClick={() => setIncludeNote(true)}>{current.pdf ? <FileType className="size-4" /> : <FileText className="size-4" />}</button></Tip>}
-            {status && agentModes && agentModes.available.length > 1 && (() => {
+            {agent && agentModes && agentModes.available.length > 1 && (() => {
               const current = chosenMode ?? agentModes.current;
-              const modes = agentModes.available.map((mode) => describeMode(status.agent, mode));
+              const modes = agentModes.available.map((mode) => describeMode(agent, mode));
               const label = modes.find((m) => m.id === current)?.name ?? "Mode";
               return (
                 <DropdownMenu onOpenChange={(open) => { if (open) loadModes(); }}>
@@ -380,7 +407,7 @@ export default function AssistantPanel({ scope }: { scope: string }) {
                   <DropdownMenuContent side="top" align="end" collisionPadding={8} className="w-72 max-w-[calc(100vw-2rem)] p-1.5" data-assistant>
                     <DropdownMenuLabel className="text-xs">Mode</DropdownMenuLabel>
                     {modes.map((mode) => (
-                      <DropdownMenuItem key={mode.id} className="items-start gap-2.5 px-2.5 py-2" onSelect={() => useAssistant.getState().setMode(status.agent, mode.id)}>
+                      <DropdownMenuItem key={mode.id} className="items-start gap-2.5 px-2.5 py-2" onSelect={() => useAssistant.getState().setMode(agent, mode.id)}>
                         <span className="min-w-0 flex-1 whitespace-normal break-words"><span className="block">{mode.name}</span>{mode.description && <span className="block text-xs text-muted-foreground">{mode.description}</span>}</span>
                         <Check className={`mt-0.5 size-3.5 shrink-0 ${mode.id === current ? "" : "invisible"}`} />
                       </DropdownMenuItem>
@@ -391,10 +418,12 @@ export default function AssistantPanel({ scope }: { scope: string }) {
             })()}
             <span className="flex-1" />
             <div className="flex min-w-0 items-center rounded-md bg-foreground/[0.04]">
-              <ModelPicker agents={readyAgents} agent={status?.agent} options={agentOptions} disabled={settingOption} running={!!run} onEffort={(id, value) => void chooseOption(id, value)} onSelect={(agent, option) => {
-                if (agent === status?.agent && option) void chooseOption(option.id, option.value);
-                else if (option) useAssistant.getState().setChatOptions(scope, agent, { [option.id]: option.value });
-                else useAssistant.getState().setChatAgent(scope, agent);
+              <ModelPicker agents={readyAgents} agent={agent ?? undefined} options={shownOptions} disabled={settingOption} running={!!run} onEffort={(id, value) => void chooseOption(id, value)} onSelect={(picked, option) => {
+                setNewChatAgent(picked);
+                void setDefaultAgent(picked).catch(() => {});
+                if (picked === agent && option && !unknownAgent) void chooseOption(option.id, option.value);
+                else if (option) useAssistant.getState().setChatOptions(scope, picked, { [option.id]: option.value });
+                else useAssistant.getState().setChatAgent(scope, picked);
               }} />
             </div>
             {run && <Button type="button" variant="secondary" className="assistant-send" size="icon-sm" aria-label="Stop response" onClick={() => void useAssistant.getState().stop(scope).catch((cause) => setError(String(cause)))}><Square className="size-3.5 fill-current" /></Button>}

@@ -11,7 +11,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 it("loads modes once the session becomes ready, rather than after the first warm call", async () => {
   vi.mocked(invoke).mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
   const ready = vi.fn();
-  const stop = whenAssistantReady(ready);
+  const stop = whenAssistantReady("codex", ready);
   await vi.advanceTimersByTimeAsync(0);
   expect(ready).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1000);
@@ -25,7 +25,7 @@ it("ignores a late ready response after the panel closes or the agent changes", 
   let resolve!: (ready: boolean) => void;
   vi.mocked(invoke).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const ready = vi.fn();
-  const stop = whenAssistantReady(ready);
+  const stop = whenAssistantReady("codex", ready);
   stop();
   resolve(true);
   await vi.advanceTimersByTimeAsync(1000);
@@ -36,11 +36,11 @@ it("ignores a late ready response after the panel closes or the agent changes", 
 it("stops retrying on an error or after the startup deadline", async () => {
   vi.mocked(invoke).mockRejectedValueOnce(new Error("Agent unavailable"));
   const ready = vi.fn();
-  whenAssistantReady(ready);
+  whenAssistantReady("codex", ready);
   await vi.advanceTimersByTimeAsync(5000);
   expect(invoke).toHaveBeenCalledOnce();
   vi.mocked(invoke).mockReset().mockResolvedValue(false);
-  const stop = whenAssistantReady(ready);
+  const stop = whenAssistantReady("codex", ready);
   await vi.advanceTimersByTimeAsync(125_000);
   const calls = vi.mocked(invoke).mock.calls.length;
   await vi.advanceTimersByTimeAsync(5000);

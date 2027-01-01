@@ -11,6 +11,7 @@ import {
 } from "@/lib/assistant";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { useAssistant } from "@/store/assistant";
+import { defaultAgent, lastDefaultAgent } from "@/lib/assistantAgents";
 import { Button } from "@/components/ui/button";
 
 interface Draft {
@@ -183,7 +184,7 @@ export function InlineAssistant({ editor, scope, path, snapshot, applySource }: 
           if (runRef.current !== id) return;
           if (event.kind === "text") setDraft((d) => d ? { ...d, output: d.output + event.text } : d);
           else setActivity(event.text);
-        });
+        }, { agent: useAssistant.getState().agent ?? lastDefaultAgent() ?? await defaultAgent() });
       if (runRef.current === id) setDraft((d) => d ? { ...d, status: result.stopReason === "end_turn" ? "review" : "incomplete" } : d);
     } catch (cause) {
       if (runRef.current === id) setError(String(cause));

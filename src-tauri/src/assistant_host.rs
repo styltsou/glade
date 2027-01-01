@@ -1,7 +1,8 @@
-//! A warm agent per window. Starting an agent and opening an ACP session can take tens of
+//! The warm agents of each window, one of each kind. Starting an agent and opening an ACP session can take tens of
 //! seconds (Codex refreshes its models over the network first), so the agent is started when
 //! the assistant opens and stays running between messages. Each Glade conversation keeps its
-//! own ACP session, so a follow-up sends only the new message. The agent works in the open
+//! own ACP session, so a follow-up sends only the new message. A conversation can go on with
+//! another agent, which is then the only one that still knows it. The agent works in the open
 //! notes folder with its own tools; its permission requests go to the chat's approval card.
 
 use std::collections::HashMap;
@@ -109,7 +110,8 @@ pub(crate) fn file_text(path: &Path, editor_body: Option<String>, line: Option<u
     Ok(text.split_inclusive('\n').skip(start).take(count).collect())
 }
 
-/// Permission requests waiting for the user, by request id: their session and where the answer goes.
+/// Permission requests waiting for the user, by request id: who asked (a host and its session, since
+/// two agents may use the same session id) and where the answer goes.
 type Waiting = Mutex<HashMap<String, (String, oneshot::Sender<Option<String>>)>>;
 
 fn waiting() -> &'static Waiting {
@@ -124,10 +126,14 @@ pub fn answer_permission(request: &str, option: Option<String>) -> bool {
     entry.is_some_and(|(_, sender)| sender.send(option).is_ok())
 }
 
+fn asker(host: &str, session: &str) -> String {
+    format!("{host}/{session}")
+}
+
 /// A turn that ended or stopped declines whatever it was still asking.
-fn decline_waiting(session: &str) {
+fn decline_waiting(asker: &str) {
     if let Ok(mut waiting) = waiting().lock() {
-        waiting.retain(|_, (owner, _)| owner != session);
+        waiting.retain(|_, (owner, _)| owner != asker);
     }
 }
 
@@ -165,27 +171,32 @@ struct Host {
     options: Modes,
 }
 
-/// One warm agent per window.
+/// A window and one of its agents.
+type HostId = (String, &'static str);
+
+/// The warm agents of every window, and the options last chosen for each. An agent the chat
+/// switched away from stays warm until it has been idle, so switching back does not wait.
 #[derive(Default)]
 pub struct AgentHosts(
-    Mutex<HashMap<String, Host>>,
-    Mutex<HashMap<(String, &'static str), Arc<Mutex<Vec<(String, String)>>>>>,
+    Mutex<HashMap<HostId, Host>>,
+    Mutex<HashMap<HostId, Arc<Mutex<Vec<(String, String)>>>>>,
 );
 
 /// A short-lived session used only for discovery. Dropping its hosts stops the process.
 pub async fn catalog(key: HostKey) -> Result<serde_json::Value, String> {
     let hosts = AgentHosts::default();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    let provider = key.provider;
     hosts.warm("catalog", key)?;
     loop {
         let ready = {
             let all = hosts.0.lock().map_err(|_| "Assistant state is unavailable")?;
-            let host = all.get("catalog").ok_or("The agent stopped while listing models")?;
+            let host = all.get(&("catalog".to_owned(), provider.id())).ok_or("The agent stopped while listing models")?;
             if !host.alive.load(Ordering::Relaxed) { return Err("The agent could not list its models. Check Settings → AI.".into()); }
             host.ready.load(Ordering::Relaxed)
         };
         if ready {
-            return Ok(hosts.options("catalog").unwrap_or_else(|| serde_json::json!([])));
+            return Ok(hosts.options("catalog", provider).unwrap_or_else(|| serde_json::json!([])));
         }
         if tokio::time::Instant::now() >= deadline { return Err("The agent took too long to list its models. Try again.".into()); }
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -193,10 +204,13 @@ pub async fn catalog(key: HostKey) -> Result<serde_json::Value, String> {
 }
 
 impl AgentHosts {
-    /// Starts the window's agent unless the same one is already running. Returns whether it is ready.
+    /// Starts an agent for the window unless the same one is already running. Returns whether it is ready.
     pub fn warm(&self, window: &str, key: HostKey) -> Result<bool, String> {
         let mut hosts = self.0.lock().map_err(|_| "Assistant state is unavailable")?;
-        if let Some(host) = hosts.get(window) {
+        // Agents that worked in the folder or file the window showed before.
+        hosts.retain(|(owner, _), host| owner != window || (host.key.folder == key.folder && host.key.file == key.file));
+        let id = (window.to_owned(), key.provider.id());
+        if let Some(host) = hosts.get(&id) {
             if host.key == key && host.alive.load(Ordering::Relaxed) {
                 return Ok(host.ready.load(Ordering::Relaxed));
             }
@@ -208,61 +222,66 @@ impl AgentHosts {
         }
         // Dropping the old sender ends that host once its running turns finish.
         let choices = self.1.lock().map_err(|_| "Assistant state is unavailable")?
-            .entry((window.to_owned(), key.provider.id())).or_default().clone();
-        hosts.insert(window.to_owned(), start(key, choices)?);
+            .entry(id.clone()).or_default().clone();
+        hosts.insert(id, start(key, choices)?);
         Ok(false)
     }
 
-    /// Hands a turn to the window's agent, starting it if needed.
+    /// Hands a turn to one of the window's agents, starting it if needed.
     pub fn send(&self, window: &str, key: HostKey, turn: Turn) -> Result<(), String> {
+        let provider = key.provider;
         let ready = self.warm(window, key)?;
-        let _ = (turn.emit)(AssistantEvent::activity(if ready { "Thinking…".into() } else { format!("Starting {}…", self.provider(window).map_or("the agent", Provider::name)) }));
+        let _ = (turn.emit)(AssistantEvent::activity(if ready { "Thinking…".into() } else { format!("Starting {}…", provider.name()) }));
         let hosts = self.0.lock().map_err(|_| "Assistant state is unavailable")?;
-        let host = hosts.get(window).ok_or("The assistant stopped unexpectedly")?;
+        // The others miss this turn. Without their session they get the whole conversation next time.
+        for ((owner, other), host) in hosts.iter() {
+            if owner == window && *other != provider.id() {
+                let _ = host.commands.send(Command::Forget(turn.conversation.clone()));
+            }
+        }
+        let host = hosts.get(&(window.to_owned(), provider.id())).ok_or("The assistant stopped unexpectedly")?;
         host.commands.send(Command::Turn(turn)).map_err(|_| "The assistant stopped unexpectedly".to_owned())
     }
 
     pub fn forget(&self, window: &str, conversation: String) {
         if let Ok(hosts) = self.0.lock() {
-            if let Some(host) = hosts.get(window) {
-                let _ = host.commands.send(Command::Forget(conversation));
+            for ((owner, _), host) in hosts.iter() {
+                if owner == window {
+                    let _ = host.commands.send(Command::Forget(conversation.clone()));
+                }
             }
         }
     }
 
     pub fn stop_window(&self, window: &str) {
         if let Ok(mut hosts) = self.0.lock() {
-            hosts.remove(window);
+            hosts.retain(|(owner, _), _| owner != window);
         }
     }
 
-    /// The modes the window's agent offers, once it has opened a session: `{ current, available }`.
-    pub fn modes(&self, window: &str) -> Option<serde_json::Value> {
+    /// The modes an agent of the window offers, once it has opened a session: `{ current, available }`.
+    pub fn modes(&self, window: &str, provider: Provider) -> Option<serde_json::Value> {
         let hosts = self.0.lock().ok()?;
-        let host = hosts.get(window)?;
+        let host = hosts.get(&(window.to_owned(), provider.id()))?;
         let modes = host.modes.lock().ok()?.clone();
         modes
     }
 
-    pub fn options(&self, window: &str) -> Option<serde_json::Value> {
+    pub fn options(&self, window: &str, provider: Provider) -> Option<serde_json::Value> {
         let hosts = self.0.lock().ok()?;
-        let host = hosts.get(window)?;
+        let host = hosts.get(&(window.to_owned(), provider.id()))?;
         let options = host.options.lock().ok()?.clone();
         options
     }
 
-    pub async fn configure(&self, window: &str, id: String, value: String) -> Result<serde_json::Value, String> {
+    pub async fn configure(&self, window: &str, provider: Provider, id: String, value: String) -> Result<serde_json::Value, String> {
         let (reply, answer) = oneshot::channel();
         {
             let hosts = self.0.lock().map_err(|_| "Assistant state is unavailable")?;
-            let host = hosts.get(window).ok_or("The agent is not ready yet")?;
+            let host = hosts.get(&(window.to_owned(), provider.id())).ok_or("The agent is not ready yet")?;
             host.commands.send(Command::Configure { id, value, reply }).map_err(|_| "The assistant stopped unexpectedly")?;
         }
         answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
-    }
-
-    fn provider(&self, window: &str) -> Option<Provider> {
-        self.0.lock().ok()?.get(window).map(|h| h.key.provider)
     }
 }
 
@@ -321,6 +340,8 @@ fn selected_options(options: &[SessionConfigOption]) -> Vec<(String, String)> {
 
 async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>, offered: Modes, options: Modes, remembered: Arc<Mutex<Vec<(String, String)>>>) -> Result<(), String> {
     let HostKey { provider, entry, model, folder, file } = key;
+    let host: Arc<str> = uuid::Uuid::new_v4().to_string().into();
+    let (permission_host, read_host, turn_host) = (host.clone(), host.clone(), host);
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), &model)?;
@@ -371,7 +392,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             let id = uuid::Uuid::new_v4().to_string();
             let (sender, receiver) = oneshot::channel();
             if let Ok(mut waiting) = waiting().lock() {
-                waiting.insert(id.clone(), (session, sender));
+                waiting.insert(id.clone(), (asker(&permission_host, &session), sender));
             }
             let card = permission_card(&id, &serde_json::to_value(&request).unwrap_or_default());
             if emit(AssistantEvent { kind: "permission", text: card }).is_err() {
@@ -398,7 +419,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
             let id = uuid::Uuid::new_v4().to_string();
             let (sender, receiver) = oneshot::channel();
             if let Ok(mut waiting) = waiting().lock() {
-                waiting.insert(id.clone(), (session, sender));
+                waiting.insert(id.clone(), (asker(&read_host, &session), sender));
             }
             let asked = sink.is_some_and(|(emit, _)| emit(AssistantEvent { kind: "fs_read", text: serde_json::json!({ "id": id, "path": path }).to_string() }).is_ok());
             if !asked {
@@ -591,6 +612,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                 let mut stop = turn.stop;
                 let emit = turn.emit;
                 let reply = turn.reply;
+                let asker = asker(&turn_host, session.0.as_ref());
                 tokio::task::spawn_local(async move {
                     let _ = emit(AssistantEvent::activity("Thinking…".into()));
                     let response = cx.send_request(PromptRequest::new(session.clone(), vec![text.into()])).block_task();
@@ -602,7 +624,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                             Err(_) => Err("timeout".into()),
                         },
                         _ = crate::assistant::wait_for_stop(&mut stop) => {
-                            decline_waiting(session.0.as_ref());
+                            decline_waiting(&asker);
                             let _ = cx.send_notification(CancelNotification::new(session.clone()));
                             // ACP may deliver final partial chunks before confirming cancellation.
                             let _ = tokio::time::timeout(Duration::from_secs(2), &mut response).await;
@@ -612,7 +634,7 @@ async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, re
                     if let Ok(mut sinks) = sinks.lock() {
                         sinks.remove(session.0.as_ref());
                     }
-                    decline_waiting(session.0.as_ref());
+                    decline_waiting(&asker);
                     running.fetch_sub(1, Ordering::Relaxed);
                     let _ = reply.send(result.map(|stop_reason| AssistantResult { stop_reason }).map_err(|error| describe(provider, &error)));
                 });

@@ -10,6 +10,7 @@ import { flushOpenEditors } from "@/lib/fileChanges";
 import { describeTool, lineText } from "@/lib/friendlyActivity";
 import { changedAnything, checkpointPaths, undoneCheckpointPaths, type CheckpointSummary, type TurnCheckpoint } from "@/lib/checkpoints";
 import type { ApprovalKind } from "@/lib/assistantEdits";
+import { defaultAgent, lastDefaultAgent, type AgentId } from "@/lib/assistantAgents";
 import { relocateChat, type ChatReference } from "@/lib/assistantReferences";
 import { movedScope, onNoteMove, type NoteMove } from "@/lib/noteMoves";
 import { isPdfPath } from "@/lib/paths";
@@ -108,13 +109,13 @@ interface AssistantState {
   /** Saved chats of each folder or file, most recent first. */
   history: Record<string, ChatSummary[]>;
   runs: Record<string, ChatRun | undefined>;
-  /** The agent in use (from its status), and the mode chosen for each agent, by agent id. */
-  agent: string | null;
+  /** The agent of the chat in the panel, and the mode chosen for each agent, by agent id. */
+  agent: AgentId | null;
   modes: Record<string, string>;
   optionDefaults: Record<string, Record<string, string>>;
   setChatAgent(scope: string, agent: string): void;
   setChatOptions(scope: string, agent: string, options: Record<string, string>): void;
-  setAgent(agent: string | null): void;
+  setAgent(agent: AgentId | null): void;
   setMode(agent: string, mode: string): void;
   /** Answers an approval card. */
   answerApproval(scope: string, messageId: string, decision: ApprovalDecision): void;
@@ -228,11 +229,11 @@ export function isRealTitle(title: string, sent: string[]): boolean {
 const TITLE_PROMPT = "Write a short title, 2 to 6 words, for a conversation that begins with the request below. Reply with the title only: no quotes, no closing punctuation, nothing else.\n\nRequest:\n";
 
 /** Asks the agent, in a session of its own, to name a new chat. Resolves to "" when it cannot. */
-async function generateTitle(chatId: string, request: string): Promise<string> {
+async function generateTitle(agent: AgentId, chatId: string, request: string): Promise<string> {
   let text = "";
   const conversation = `title-${chatId}`;
   try {
-    await runAssistant(crypto.randomUUID(), TITLE_PROMPT + request.slice(0, 1500), (event) => { if (event.kind === "text") text += event.text; }, { conversation });
+    await runAssistant(crypto.randomUUID(), TITLE_PROMPT + request.slice(0, 1500), (event) => { if (event.kind === "text") text += event.text; }, { agent, conversation });
     return cleanTitle(text);
   } catch {
     return "";
@@ -579,8 +580,8 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     if (!text.trim() || get().runs[scope]) return;
     const currentChat = get().chats[scope] ?? { id: crypto.randomUUID(), messages: [] };
     const existing = currentChat.queue?.length ? currentChat : { ...currentChat, queuePaused: false };
-    const agent = get().agent;
-    const conversation = agent ? { ...existing, agent, agentOptions: { ...existing.agentOptions, [agent]: existing.agentOptions?.[agent] ?? get().optionDefaults[agent] ?? {} } } : existing;
+    const chosen = get().agent;
+    const conversation = chosen ? { ...existing, agent: chosen, agentOptions: { ...existing.agentOptions, [chosen]: existing.agentOptions?.[chosen] ?? get().optionDefaults[chosen] ?? {} } } : existing;
     const id = crypto.randomUUID();
     const user: ChatMessage = { id: crypto.randomUUID(), role: "user", text: text.trim(), context: labels ?? context.map((n) => n.title), references: references ?? context.map((n) => ({ path: n.path, title: n.title, external: n.path.startsWith("attachment:") })), snapshots: context.map(contextFor), at: Date.now() };
     const answer: ChatMessage = { id, role: "assistant", text: "", state: "incomplete", at: Date.now() };
@@ -610,6 +611,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
         conversation: [...conversation.messages.filter((m) => m.state !== "error"), user].map(({ role, text: content, snapshots }) => ({ role, content, attachedNotes: snapshots })),
       });
       const next = JSON.stringify({ newMessage: { role: "user", content: user.text, attachedNotes: user.snapshots } });
+      const agent = chosen ?? lastDefaultAgent() ?? await defaultAgent();
       const result = await runAssistant(id, prompt, (event) => {
         // A read through Glade gets the open editor's text, even from a chat that was left.
         if (event.kind === "fs_read") {
@@ -661,13 +663,13 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
           const run = s.runs[scope];
           return run?.id === id ? { runs: { ...s.runs, [scope]: { ...run, activity: event.text } } } : s;
         });
-      }, { conversation: conversation.id, next, mode: get().agent ? get().modes[get().agent!] : undefined });
+      }, { agent, conversation: conversation.id, next, mode: get().modes[agent] });
       const complete = result.stopReason === "end_turn";
       completed = complete;
       update((m) => ({ ...m, text: m.text || "No text was returned.", state: complete ? "complete" : "incomplete", at: Date.now(), permissions: declineUnanswered(m.permissions) }));
       // A new chat gets a name once its first answer is in, unless the agent already gave one.
       if (complete && !conversation.messages.length && !get().chats[scope]?.title) {
-        void generateTitle(conversation.id, user.text).then((title) => { if (title) setTitle(scope, conversation.id, title, false); });
+        void generateTitle(agent, conversation.id, user.text).then((title) => { if (title) setTitle(scope, conversation.id, title, false); });
       }
     } catch (error) {
       update((m) => ({ ...m, text: m.text ? `${m.text}\n\n${String(error)}` : String(error), state: "error", permissions: declineUnanswered(m.permissions) }));

@@ -18,7 +18,7 @@ const progress = (received: number) => ({ stage: "downloading", received: receiv
 const event = (fields: object) => act(async () => send({ agent: "opencode", running: true, progress: null, error: null, ...fields }));
 // One that is fading out is inert.
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name && !b.closest("[inert]"));
-const open = () => act(async () => { root = createRoot(host); root.render(<TooltipProvider><AgentList selected={null} /></TooltipProvider>); });
+const open = () => act(async () => { root = createRoot(host); root.render(<TooltipProvider><AgentList /></TooltipProvider>); });
 const close = () => act(async () => root.unmount());
 
 beforeEach(async () => {
@@ -72,7 +72,7 @@ it("shows the result of an install that ended while Settings was closed", async 
   installed = true;
   await event({ running: false });
   await open();
-  expect(host.textContent).toContain("Ready");
+  expect(host.textContent).toContain("Connected");
   expect(button("Install")).toBeUndefined();
 });
 
@@ -82,5 +82,5 @@ it("picks up an install another window started", async () => {
   expect(host.textContent).toContain("Downloading 40 of 100 MB");
   installed = true;
   await event({ running: false });
-  expect(host.textContent).toContain("Ready");
+  expect(host.textContent).toContain("Connected");
 });

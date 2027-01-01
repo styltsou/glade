@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{assistant_agents::find_executable, assistant_registry, config};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     #[default]

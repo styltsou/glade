@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { DOMParser } from "@tiptap/pm/model";
 import { useStore } from "@/store";
-import type { AgentId } from "@/lib/assistantAgents";
+import { remembered, type AgentId } from "@/lib/assistantAgents";
 import { baseName, relativeTo } from "@/lib/paths";
 
 export const ASK_AI_EVENT = "glade:ask-ai";
@@ -145,14 +145,14 @@ export interface AssistantResult { stopReason: string }
 export interface AssistantStatus { agent: AgentId; supported: boolean; available: boolean; executable: string | null; reason: string | null }
 
 /**
- * Runs one turn on the window's warm agent. `conversation` keeps the agent's session across
+ * Runs one turn on an agent, which stays warm in this window. `conversation` keeps its session across
  * turns; `next` is the newest message alone, sent when the agent already has the conversation.
  */
 export async function runAssistant(
   id: string,
   prompt: string,
   onEvent: (event: AssistantEvent) => void,
-  options: { conversation?: string; next?: string; mode?: string } = {},
+  options: { agent: AgentId; conversation?: string; next?: string; mode?: string },
 ): Promise<AssistantResult> {
   if (prompt.length > MAX_ASSISTANT_INPUT) throw new Error("This conversation is too large. Start a new chat or remove a note attachment.");
   let buffered = "";
@@ -167,7 +167,7 @@ export async function runAssistant(
     if (event.kind === "text") { buffered += event.text; timer ??= setTimeout(flush, 32); }
     else { flush(); onEvent(event); }
   };
-  try { return await invoke<AssistantResult>("assistant_prompt", { id, conversation: options.conversation ?? id, prompt, next: options.next ?? "", mode: options.mode ?? null, onEvent: channel }); }
+  try { return await invoke<AssistantResult>("assistant_prompt", { agent: options.agent, id, conversation: options.conversation ?? id, prompt, next: options.next ?? "", mode: options.mode ?? null, onEvent: channel }); }
   finally { flush(); }
 }
 
@@ -177,9 +177,9 @@ export interface AgentModes {
   available: { id: string; name: string; description?: string | null }[];
 }
 
-/** The window's agent's modes, or null before it has opened a session or when it has none. */
-export async function assistantModes(): Promise<AgentModes | null> {
-  return (await invoke<AgentModes | null>("assistant_modes")) ?? null;
+/** An agent's modes, or null before it has opened a session in this window or when it has none. */
+export async function assistantModes(agent: AgentId): Promise<AgentModes | null> {
+  return (await invoke<AgentModes | null>("assistant_modes", { agent })) ?? null;
 }
 
 export interface AgentOptionValue { value: string; name: string; description?: string | null }
@@ -188,16 +188,28 @@ export interface AgentOption {
   currentValue: string; options: (AgentOptionValue | { group: string; name: string; options: AgentOptionValue[] })[];
 }
 
-export function assistantSessionOptions(): Promise<AgentOption[] | null> {
-  return invoke("assistant_session_options");
+/** The models each agent offered last, to show at once while it starts. */
+const modelsFound = remembered<Partial<Record<AgentId, AgentOption[]>>>("glade-agent-models-v1", (models) => typeof models === "object" && Object.values(models).every(Array.isArray));
+export const lastModels = () => modelsFound.get() ?? {};
+const rememberModels = (agent: AgentId, options: AgentOption[]) => { modelsFound.set({ ...lastModels(), [agent]: options }); return options; };
+
+/** What an agent lets you choose, asked without a chat. */
+export async function agentModels(agent: AgentId): Promise<AgentOption[]> {
+  return rememberModels(agent, await invoke<AgentOption[]>("assistant_agent_options", { provider: agent }));
 }
 
-export function setAssistantSessionOption(id: string, value: string): Promise<AgentOption[]> {
-  return invoke("assistant_set_session_option", { id, value });
+/** What a warm agent lets you choose, or null before it has opened a session in this window. */
+export async function assistantSessionOptions(agent: AgentId): Promise<AgentOption[] | null> {
+  const options = await invoke<AgentOption[] | null>("assistant_session_options", { agent });
+  return options && rememberModels(agent, options);
+}
+
+export function setAssistantSessionOption(agent: AgentId, id: string, value: string): Promise<AgentOption[]> {
+  return invoke("assistant_set_session_option", { agent, id, value });
 }
 
 /** Restore in advertised order (model before effort); never substitute an unavailable choice. */
-export async function restoreAgentOptions(options: AgentOption[], wanted: Record<string, string>, set: (id: string, value: string) => Promise<AgentOption[]> = setAssistantSessionOption): Promise<AgentOption[]> {
+export async function restoreAgentOptions(options: AgentOption[], wanted: Record<string, string>, set: (id: string, value: string) => Promise<AgentOption[]>): Promise<AgentOption[]> {
   const order = [...options].sort((a, b) => Number(a.category !== "model") - Number(b.category !== "model"));
   for (const id of Object.keys(wanted)) if (!order.some((option) => option.id === id)) throw new Error("A saved model or thinking option is no longer available. Choose another.");
   for (const { id } of order) {
@@ -213,19 +225,19 @@ export async function restoreAgentOptions(options: AgentOption[], wanted: Record
   return options;
 }
 
-/** Starts the agent ahead of the first message. */
-export function warmAssistant(): Promise<boolean> {
-  return invoke<boolean>("assistant_warm");
+/** Starts an agent ahead of the first message. */
+export function warmAssistant(agent: AgentId): Promise<boolean> {
+  return invoke<boolean>("assistant_warm", { agent });
 }
 
 /** Wait for the warm session before loading its modes; the first warm call only starts it. */
-export function whenAssistantReady(onReady: () => void, onError?: (cause: unknown) => void): () => void {
+export function whenAssistantReady(agent: AgentId, onReady: () => void, onError?: (cause: unknown) => void): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = Date.now() + 120_000;
   async function check() {
     try {
-      const ready = await warmAssistant();
+      const ready = await warmAssistant(agent);
       if (stopped) return;
       if (ready) onReady();
       else if (Date.now() < deadline) timer = setTimeout(check, 500);

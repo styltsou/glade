@@ -17,7 +17,7 @@ it("offers Antigravity terminal sign-in when keyring status is unknown", async (
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<TooltipProvider><AgentList selected="antigravity" /></TooltipProvider>));
+    await act(async () => root.render(<TooltipProvider><AgentList /></TooltipProvider>));
     expect(host.textContent).toContain("own sign-in");
     const signIn = [...host.querySelectorAll("button")].find((button) => button.textContent === "Sign in");
     expect(signIn).toBeDefined();
@@ -36,41 +36,20 @@ const signedOut = { auth: "login-required" };
 const byHand = { auth: "unknown" };
 
 it.each([
-  ["nothing leads while the one in use works", "codex", true,
-    [agent("codex"), agent("claude"), agent("opencode", missing), agent("antigravity", byHand)],
-    { codex: ["Options outline"], claude: ["Use secondary"], opencode: ["Install secondary"], antigravity: ["Sign in ghost", "Use secondary"] }],
-  ["the one in use comes first if it only needs a sign-in", "codex", true,
-    [agent("codex", signedOut), agent("claude"), agent("opencode", signedOut)],
-    { codex: ["Options ghost", "Sign in default"], claude: ["Use secondary"], opencode: ["Sign in secondary"] }],
-  ["then those that are ready", "codex", true,
-    [agent("codex", missing), agent("claude"), agent("opencode", signedOut)],
-    { codex: ["Options ghost", "Install secondary"], claude: ["Use default"], opencode: ["Sign in secondary"] }],
-  ["then those to sign in to", null, true,
-    [agent("codex", missing), agent("claude", signedOut)],
-    { codex: ["Install secondary"], claude: ["Sign in default"] }],
-  ["an install never leads", null, true,
-    [agent("codex", missing), agent("antigravity", { ...missing, installable: false })],
-    { codex: ["Install secondary"], antigravity: ["Install instructions link"] }],
-  ["an update waits, unless there is nothing else to do", "codex", true,
-    [agent("codex", { update: "2.0.0" }), agent("claude", { update: "2.0.0" })],
-    { codex: ["Options ghost", "Update secondary"], claude: ["Update ghost", "Use secondary"] }],
-  ["an agent Glade can't set up needs its options", "codex", true,
-    [agent("codex"), agent("claude", { runtime: null })],
-    { codex: ["Options outline"], claude: ["Options secondary"] }],
-  ["in use and can't tell whether it is signed in", "antigravity", true,
-    [agent("antigravity", byHand)],
-    { antigravity: ["Options ghost", "Sign in outline"] }],
-  ["nothing leads beside another primary button", null, false,
-    [agent("claude")],
-    { claude: ["Use secondary"] }],
-] as const)("gives each row one button with a body: %s", async (_, selected, lead, agents, expected) => {
+  ["connected agents, side by side", [agent("codex"), agent("claude")], { codex: ["Options outline"], claude: ["Options outline"] }],
+  ["a missing install or sign-in", [agent("codex", missing), agent("claude", signedOut)], { codex: ["Install secondary"], claude: ["Options ghost", "Sign in secondary"] }],
+  ["an update", [agent("codex", { update: "2.0.0" })], { codex: ["Options ghost", "Update secondary"] }],
+  ["an agent Glade can't set up", [agent("claude", { runtime: null })], { claude: ["Options secondary"] }],
+  ["an agent that can't tell whether it is signed in", [agent("antigravity", byHand)], { antigravity: ["Options ghost", "Sign in outline"] }],
+  ["an agent to install by hand", [agent("antigravity", { ...missing, installable: false })], { antigravity: ["Install instructions link"] }],
+] as const)("gives each row one button with a body: %s", async (_, agents, expected) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(invoke).mockImplementation(async (command) => (command === "assistant_agents" ? agents : null));
   await getAgents(true);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<TooltipProvider><AgentList selected={selected} lead={lead} onSelect={() => {}} options={() => null} /></TooltipProvider>));
+    await act(async () => root.render(<TooltipProvider><AgentList options={() => null} /></TooltipProvider>));
     const rows = [...host.querySelectorAll(".assistant-agent-row")].map((row) => [
       row.querySelector(".truncate")!.textContent,
       [...row.querySelectorAll("button")].map((button) => `${button.textContent} ${button.dataset.variant}`),
@@ -91,7 +70,7 @@ it("shows the last known agents while it looks again, and a skeleton when there 
   let found = (_: unknown) => {};
   vi.mocked(invoke).mockImplementation((command) => command === "assistant_agents" ? new Promise((resolve) => { found = resolve; }) : Promise.resolve(null) as never);
   const host = document.body.appendChild(document.createElement("div"));
-  const show = async () => { const root = createRoot(host); await act(async () => root.render(<Tips><Fresh selected={null} /></Tips>)); return root; };
+  const show = async () => { const root = createRoot(host); await act(async () => root.render(<Tips><Fresh /></Tips>)); return root; };
   let root = await show();
   try {
     expect(host.querySelector("[aria-busy=true]")).not.toBeNull();

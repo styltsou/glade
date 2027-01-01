@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, Monitor, Moon, Sun } from "lucide-react";
 import { useStore } from "@/store";
 import { Button } from "@/components/ui/button";
@@ -8,8 +7,6 @@ import { applyToDOM, resolveMode } from "@/store/slices/themeSlice";
 import { effectiveMode, themes, type ThemeId, type ThemeMode } from "@/themes";
 import { cn } from "@/lib/utils";
 import { AgentList, LookAgain } from "@/components/assistant/AgentList";
-import { selectAgent, type AgentId } from "@/lib/assistantAgents";
-import type { AssistantStatus } from "@/lib/assistant";
 import { AI_ENABLED } from "@/lib/features";
 
 const MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
@@ -58,14 +55,6 @@ export function Onboarding() {
     return Math.max(0, PAGES.findIndex((p) => p.some((t) => t.id === current)));
   });
   const go = (next: number) => setPage(Math.min(Math.max(next, 0), PAGES.length - 1));
-  // The writing assistant section shows only where the assistant is supported.
-  const [assistant, setAssistant] = useState<AssistantStatus | null>(null);
-  useEffect(() => { if (AI_ENABLED) void invoke<AssistantStatus>("assistant_status").then(setAssistant).catch(() => {}); }, []);
-  const chooseAgent = (id: AgentId) => {
-    setAssistant((current) => current && { ...current, agent: id });
-    void selectAgent(id).catch(() => {});
-  };
-
   const card = (t: (typeof themes)[number]) => {
     const active = t.id === theme;
     return (
@@ -194,7 +183,7 @@ export function Onboarding() {
           </div>
         </section>
 
-        {assistant?.supported && (
+        {AI_ENABLED && (
           <section className="mb-8">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-medium text-muted-foreground">Writing assistant<InlineSeparator /><span className="font-normal text-muted-foreground/70">optional</span></h2>
@@ -203,7 +192,7 @@ export function Onboarding() {
             <p className="mt-1 mb-2.5 text-[13px] leading-relaxed text-muted-foreground">
               Ask about your notes and change them with a coding agent you already use. It works in your notes folder with its own tools, and the mode you pick in the chat decides when it asks first. You can set this up later in Settings → AI.
             </p>
-            <AgentList selected={assistant.agent} onSelect={chooseAgent} />
+            <AgentList />
           </section>
         )}
 

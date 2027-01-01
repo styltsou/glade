@@ -182,7 +182,7 @@ fn live_zed_route() {
         let after_redo = redo.as_ref().map(|_| folder_state(&root));
         let output = json!({
             "label": label, "result": format!("{result:?}"), "summary": summary,
-            "undo": undo, "redo": redo, "modes": hosts.modes("live-zed"),
+            "undo": undo, "redo": redo, "modes": hosts.modes("live-zed", provider),
             "events": *events.lock().unwrap(),
             "before": before, "after": after, "afterUndo": after_undo, "afterRedo": after_redo,
         });

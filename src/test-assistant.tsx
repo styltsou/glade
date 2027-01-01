@@ -36,9 +36,10 @@ async function previewInstall(agent: string) {
   void emit("assistant-install", { agent, running: false, progress: null, error });
   if (error) throw error;
 }
-let config = { agent: "codex", executable: "" };
-// `?settings&agents=` shows other states: "signed-out" (the one in use), "missing" (the one in use, others ready), "none" or "update".
+const config = { agent: "codex", runtimes: {} as Record<string, string> };
+// `?settings&agents=` shows other states: "signed-out", "missing" (Codex only), "none", "update" or "slow" (the first look ever, for 20 seconds).
 const agentState = new URLSearchParams(location.search).get("agents");
+if (agentState === "slow") localStorage.removeItem("glade-agents-v1");
 const changedAgents = <T extends { id: string }>(agents: T[]) => agents.map((agent) => {
   const missing = { installed: false, version: null, runtime: null, installable: agent.id !== "antigravity", source: null };
   if (agentState === "none" || (agentState === "missing" && agent.id === "codex")) return installed.has(agent.id) ? agent : { ...agent, ...missing };
@@ -53,9 +54,10 @@ mockIPC((command, args) => {
   if (command === "assistant_chat_save") { const chat = a.chat as unknown as { id: string; scope: string; title: string; updated: number; messages: unknown[] }; savedChats.set(chat.id, chat); return null; }
   if (command === "assistant_chat_delete") { savedChats.delete(a.id); return null; }
   if (command === "assistant_chats_clear") { savedChats.clear(); return null; }
-  if (command === "assistant_status") return { agent: "codex", supported: true, available: true, executable: "/preview/codex-acp", reason: null };
+  if (command === "assistant_status") return { agent: a.agent, supported: true, available: true, executable: "/preview/codex-acp", reason: null };
+  if (command === "assistant_agents" && agentState === "slow") return new Promise((resolve) => setTimeout(() => resolve([]), 20_000));
   if (command === "assistant_agents") return changedAgents([
-    { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
+    { id: "codex", name: "Codex", login: "codex login", installed: true, version: "0.169.0", auth: "signed-in", account: "ChatGPT", email: "me@example.com", supported: true, runtime: "/preview/codex-acp", installable: false, source: "system", update: null },
     { id: "claude", name: "Claude Code", login: "claude", installed: false, version: null, auth: "login-required", account: null, supported: true, runtime: installed.has("claude") ? "/preview/claude" : null, installable: true, source: null, update: null },
     { id: "opencode", name: "OpenCode", login: "opencode auth login", installed: true, version: "2.4.2", auth: "unknown", account: null, supported: true, runtime: "/preview/opencode", installable: false, source: "glade", update: null },
     { id: "antigravity", name: "Antigravity CLI", login: "agy acp --login", installed: true, version: "1.5.0", auth: "unknown", account: null, supported: true, runtime: "/preview/agy", installable: false, source: "system", update: null },
@@ -80,9 +82,10 @@ mockIPC((command, args) => {
   if (command === "assistant_cancel_install") { cancelled.add(a.agent); return null; }
   if (command === "assistant_running_installs") return Object.fromEntries(installs);
   if (command === "assistant_get_config") return config;
-  if (command === "assistant_save_config") { config = a.config; return null; }
+  if (command === "assistant_set_default_agent") { config.agent = a.agent; return null; }
+  if (command === "assistant_set_runtime") { config.runtimes[a.agent] = a.executable; return null; }
   // A runtime named "wrong" shows a failed check.
-  if (command === "assistant_check") return new Promise((resolve, reject) => setTimeout(() => (config.executable === "wrong" ? reject("Could not start Codex. Check its installation.") : resolve(null)), 1200));
+  if (command === "assistant_check") return new Promise((resolve, reject) => setTimeout(() => (config.runtimes[a.agent] === "wrong" ? reject("Could not start Codex. Check its installation.") : resolve(null)), 1200));
   if (command === "assistant_pick_files") return [{ name: "research.txt", content: "A development preview attachment." }];
   return null;
 }, { shouldMockEvents: true });

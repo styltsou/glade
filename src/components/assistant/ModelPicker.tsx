@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
-import type { AgentOption } from "@/lib/assistant";
+import { agentModels, lastModels, type AgentOption } from "@/lib/assistant";
 import { AGENT_NAMES, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -15,7 +14,9 @@ export function ModelPicker({ agents, agent, options, disabled, running = false,
   onEffort?(id: string, value: string): void;
 }) {
   const [open, setOpen] = useState(false);
-  const [catalogs, setCatalogs] = useState<Partial<Record<AgentId, AgentOption[]>>>({});
+  const [catalogs, setCatalogs] = useState(lastModels);
+  // Those from before are shown meanwhile, but asked for once more.
+  const asked = useRef(new Set<AgentId>());
   const [errors, setErrors] = useState<Partial<Record<AgentId, string>>>({});
   const loading = useRef(new Set<AgentId>());
   const discovering = useRef(false);
@@ -30,10 +31,11 @@ export function ModelPicker({ agents, agent, options, disabled, running = false,
     discovering.current = true;
     // One process at a time keeps model discovery light on memory. No prompt is sent.
     try { for (const ready of agents ?? []) {
-      if (ready.id === agent || catalogs[ready.id] || loading.current.has(ready.id)) continue;
+      if (ready.id === agent || asked.current.has(ready.id) || loading.current.has(ready.id)) continue;
       loading.current.add(ready.id);
       try {
-        const found = await invoke<AgentOption[]>("assistant_agent_options", { provider: ready.id });
+        const found = await agentModels(ready.id);
+        asked.current.add(ready.id);
         setCatalogs((all) => ({ ...all, [ready.id]: found }));
         setErrors((all) => ({ ...all, [ready.id]: undefined }));
       } catch { setErrors((all) => ({ ...all, [ready.id]: "Couldn’t load models. Reopen to retry." })); }

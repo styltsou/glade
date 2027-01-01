@@ -10,9 +10,10 @@ const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
 });
 
 describe("describeAgent", () => {
-  it("marks a signed-in agent with a runtime as ready, and in use when selected", () => {
-    expect(describeAgent(agent({}))).toMatchObject({ state: "Ready", ready: true, detail: "Signed in with ChatGPT" });
-    expect(describeAgent(agent({}), true).state).toBe("In use");
+  it("marks a signed-in agent with a runtime as connected", () => {
+    expect(describeAgent(agent({}))).toMatchObject({ state: "Connected", ready: true, detail: "Signed in with ChatGPT" });
+    expect(describeAgent(agent({ email: "me@example.com" })).detail).toBe("Signed in as me@example.com");
+    expect(describeAgent(agent({ email: "me@example.com", source: "glade" })).detail).toBe("Signed in as me@example.com, installed by Glade");
   });
 
   it("treats unknown sign-in as ready, since some CLIs cannot report it", () => {
@@ -93,5 +94,28 @@ describe("the agents found last", () => {
       localStorage.setItem("glade-agents-v1", saved);
       expect((await start()).lastAgents()).toBeNull();
     }
+  });
+});
+
+describe("the agent a new chat starts with", () => {
+  const start = async (agents: AgentInfo[], last: string) => {
+    vi.resetModules();
+    localStorage.clear();
+    vi.mocked(invoke).mockImplementation(async (command) => command === "assistant_agents" ? agents : command === "assistant_get_config" ? { agent: last, runtimes: {} } : null);
+    return import("./assistantAgents");
+  };
+  const claude = agent({ id: "claude" });
+
+  it("is the one last picked, or one that is connected when that one isn't", async () => {
+    expect(await (await start([agent({}), claude], "claude")).defaultAgent()).toBe("claude");
+    expect(await (await start([agent({ auth: "login-required" }), claude], "codex")).defaultAgent()).toBe("claude");
+    expect(await (await start([agent({ runtime: null })], "codex")).defaultAgent()).toBe("codex");
+  });
+
+  it("is known at once after the first time", async () => {
+    const agents = await start([agent({ runtime: null }), claude], "codex");
+    expect(agents.lastDefaultAgent()).toBeNull();
+    await agents.defaultAgent();
+    expect(agents.lastDefaultAgent()).toBe("claude");
   });
 });

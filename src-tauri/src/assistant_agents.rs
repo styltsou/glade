@@ -148,6 +148,8 @@ pub struct AgentInfo {
     auth: Auth,
     /// How the CLI is signed in ("ChatGPT", "API key"…), when it says.
     account: Option<&'static str>,
+    /// The email of that account, for the agents that keep it where it can be read.
+    email: Option<String>,
     /// Whether Glade can run this agent today.
     supported: bool,
     /// The ACP entry Glade would start for it.
@@ -199,11 +201,13 @@ fn detect_one(spec: &Spec, runtime: &(dyn Fn(Provider) -> Option<PathBuf> + Sync
         path.as_deref().and_then(|p| run(p, &["--version"])).filter(|(ok, _)| *ok).and_then(|(_, output)| parse_version(&output))
     };
     // The CLI says best when it is there; otherwise the agent's own credential files do.
-    let (auth, account) = match (&path, spec.auth_args.is_empty()) {
-        (Some(p), false) => run(p, spec.auth_args).map_or((Auth::Unknown, None), |(ok, output)| parse_auth(spec.id, ok, &output)),
-        _ => (Auth::Unknown, None),
-    };
+    let answer = path.as_deref().filter(|_| !spec.auth_args.is_empty()).and_then(|p| run(p, spec.auth_args));
+    let (auth, account) = answer.as_ref().map_or((Auth::Unknown, None), |(ok, output)| parse_auth(spec.id, *ok, output));
     let (auth, account) = if auth == Auth::Unknown { stored_auth(spec.id) } else { (auth, account) };
+    // An API key is no one's account, even where an earlier account is still on disk.
+    let email = (auth == Auth::SignedIn && account != Some("API key"))
+        .then(|| account_email(spec.id, answer.as_ref().map(|(_, output)| output.as_str())))
+        .flatten();
     let registry = assistant_registry::entry(provider);
     AgentInfo {
         id: spec.id,
@@ -213,6 +217,7 @@ fn detect_one(spec: &Spec, runtime: &(dyn Fn(Provider) -> Option<PathBuf> + Sync
         version,
         auth,
         account,
+        email,
         supported: true,
         installable: runtime.is_none() && assistant_registry::plan(provider).is_ok(),
         source: runtime.as_ref().map(|_| if from_glade { "glade" } else { "system" }),
@@ -242,7 +247,7 @@ fn parse_auth(id: &str, ok: bool, output: &str) -> (Auth, Option<&'static str>) 
             }
         }
         "claude" => {
-            let Some(data) = output.find('{').and_then(|start| serde_json::from_str::<serde_json::Value>(&output[start..]).ok()) else {
+            let Some(data) = json_in(output) else {
                 return (Auth::Unknown, None);
             };
             match data["loggedIn"].as_bool() {
@@ -260,6 +265,38 @@ fn parse_auth(id: &str, ok: bool, output: &str) -> (Auth, Option<&'static str>) 
         }
         _ => (Auth::Unknown, None),
     }
+}
+
+/// Who is signed in: as Claude Code's own status says, or as it or Codex wrote down at sign-in.
+/// Only the address is taken from those files.
+fn account_email(id: &str, status: Option<&str>) -> Option<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let json = |path: PathBuf| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path).ok()?).ok();
+    let found = match id {
+        "claude" => status.and_then(json_in).and_then(|data| data["email"].as_str().map(str::to_owned))
+            .or_else(|| json(home.join(".claude.json"))?["oauthAccount"]["emailAddress"].as_str().map(str::to_owned)),
+        "codex" => {
+            let folder = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+            token_email(json(folder.join("auth.json"))?["tokens"]["id_token"].as_str()?)
+        }
+        _ => None,
+    }?;
+    let found = found.trim();
+    (found.contains('@') && found.len() <= 254 && !found.contains(char::is_whitespace)).then(|| found.to_owned())
+}
+
+/// The address in a sign-in token (a JWT), which is only read, never checked or sent.
+fn token_email(token: &str) -> Option<String> {
+    use base64::Engine;
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token.split('.').nth(1)?.trim_end_matches('=')).ok()?;
+    let claims: serde_json::Value = serde_json::from_slice(&claims).ok()?;
+    claims["email"].as_str().or_else(|| claims["https://api.openai.com/profile"]["email"].as_str()).map(str::to_owned)
+}
+
+/// The JSON a command printed, past anything it said before it and after it.
+fn json_in(output: &str) -> Option<serde_json::Value> {
+    let start = output.find('{')?;
+    serde_json::Deserializer::from_str(&output[start..]).into_iter::<serde_json::Value>().next()?.ok()
 }
 
 /// Sign-in an agent keeps on disk or reads from its environment, for when there is no CLI to ask.
@@ -336,13 +373,27 @@ mod tests {
         assert_eq!(parse_auth("claude", true, "Usage: claude [options]"), (Auth::Unknown, None));
     }
 
+    #[test]
+    fn reads_the_email_of_an_account() {
+        assert_eq!(account_email("claude", Some("{\"loggedIn\":true,\"email\":\"me@example.com\"}\na warning")).as_deref(), Some("me@example.com"));
+        use base64::Engine;
+        let token = |claims: &str| format!("header.{}.signature", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims));
+        assert_eq!(token_email(&token(r#"{"email":"me@example.com"}"#)).as_deref(), Some("me@example.com"));
+        assert_eq!(token_email(&token(r#"{"https://api.openai.com/profile":{"email":"me@example.com"}}"#)).as_deref(), Some("me@example.com"));
+        assert_eq!(token_email(&token(r#"{"sub":"1"}"#)), None);
+        assert_eq!(token_email("not a token"), None);
+        assert_eq!(account_email("opencode", None), None);
+    }
+
     /// `cargo test --lib live_detect -- --ignored --nocapture` lists what this machine has.
     #[test]
     #[ignore]
     fn live_detect() {
         let started = Instant::now();
         for agent in detect(&|provider| crate::assistant_launch::locate(provider, None, None)) {
-            println!("{agent:?}");
+            // Without the address itself: this output gets pasted around.
+            let email = agent.email.is_some();
+            println!("email found: {email}, {:?}", AgentInfo { email: None, ..agent });
         }
         println!("took {:?}", started.elapsed());
     }

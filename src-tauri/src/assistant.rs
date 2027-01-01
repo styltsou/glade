@@ -1,6 +1,6 @@
 //! A private ACP connection per turn. Glade supplies the transcript and owns edits.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -68,7 +68,6 @@ pub struct AssistantResult {
 
 #[derive(Serialize)]
 pub struct AssistantStatus {
-    /// The agent the assistant is set to use.
     agent: Provider,
     /// This platform has the sandbox the assistant needs.
     supported: bool,
@@ -80,10 +79,16 @@ pub struct AssistantStatus {
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AssistantConfig {
-    /// Which agent the assistant uses.
+    /// The agent a new chat starts with: the one last picked in a chat. Chats keep their own.
     pub agent: Provider,
-    /// Overrides where the selected agent's ACP entry is found.
-    pub executable: String,
+    /// Overrides where an agent's ACP entry is found.
+    pub runtimes: BTreeMap<Provider, String>,
+}
+
+impl AssistantConfig {
+    fn entry(&self, agent: Provider, root: Option<&Path>) -> Option<PathBuf> {
+        assistant_launch::locate(agent, root, self.runtimes.get(&agent).map(String::as_str))
+    }
 }
 
 #[tauri::command]
@@ -100,63 +105,80 @@ pub fn assistant_get_config() -> Result<AssistantConfig, String> {
 
 fn parse_assistant_config(data: &[u8]) -> Result<AssistantConfig, String> {
     let value: serde_json::Value = serde_json::from_slice(data).map_err(|_| "AI settings could not be parsed")?;
-    let legacy_gemini = value["agent"] == "gemini";
+    // Before 2027-01-02 there was one runtime, for the agent in use. The old Gemini one is not valid for agy.
+    let only = value["executable"].as_str().filter(|_| value["agent"] != "gemini").unwrap_or_default().trim().to_owned();
     let mut settings: AssistantConfig = serde_json::from_value(value).map_err(|_| "AI settings could not be parsed")?;
-    if legacy_gemini {
-        // The old Gemini executable is not valid for agy.
-        settings.executable.clear();
+    if !only.is_empty() {
+        settings.runtimes.entry(settings.agent).or_insert(only);
     }
     Ok(settings)
 }
 
-#[tauri::command]
-pub fn assistant_save_config(config: AssistantConfig) -> Result<(), String> {
-    if config.executable.len() > 4096 {
-        return Err("This setting is too long".into());
-    }
-    if !config.executable.trim().is_empty() && !Path::new(config.executable.trim()).is_file() {
-        return Err("Choose an existing ACP executable or JavaScript entry file".into());
-    }
-    let value = AssistantConfig {
-        agent: config.agent,
-        executable: config.executable.trim().to_owned(),
-    };
+/// Changes the saved settings, one change at a time: windows share them.
+fn change_config(change: impl FnOnce(&mut AssistantConfig)) -> Result<(), String> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _one = CHANGING.lock().map_err(|_| "Could not save AI settings")?;
+    let mut settings = assistant_get_config()?;
+    change(&mut settings);
     let path = config::get_config_dir()
         .map_err(|_| "Could not locate settings")?
         .join("assistant.json");
     std::fs::write(
         path,
-        serde_json::to_vec_pretty(&value).map_err(|_| "Could not encode AI settings")?,
+        serde_json::to_vec_pretty(&settings).map_err(|_| "Could not encode AI settings")?,
     )
     .map_err(|_| "Could not save AI settings".into())
 }
 
-/// The configured agent and the entry Glade would start for it.
-fn selected(root: Option<&Path>) -> (AssistantConfig, Option<PathBuf>) {
-    let settings = assistant_get_config().unwrap_or_default();
-    let path = assistant_launch::locate(settings.agent, root, Some(&settings.executable));
-    (settings, path)
+/// New chats start with this agent.
+#[tauri::command]
+pub fn assistant_set_default_agent(agent: Provider) -> Result<(), String> {
+    change_config(|settings| settings.agent = agent)
+}
+
+/// Where to find an agent's ACP entry; empty to look for it again.
+#[tauri::command]
+pub fn assistant_set_runtime(agent: Provider, executable: String) -> Result<(), String> {
+    let executable = executable.trim().to_owned();
+    if executable.len() > 4096 {
+        return Err("This setting is too long".into());
+    }
+    if !executable.is_empty() && !Path::new(&executable).is_file() {
+        return Err("Choose an existing ACP executable or JavaScript entry file".into());
+    }
+    change_config(|settings| {
+        if executable.is_empty() {
+            settings.runtimes.remove(&agent);
+        } else {
+            settings.runtimes.insert(agent, executable);
+        }
+    })
+}
+
+/// The entry Glade would start for an agent.
+fn entry(agent: Provider, root: Option<&Path>) -> Option<PathBuf> {
+    assistant_get_config().unwrap_or_default().entry(agent, root)
 }
 
 /// Async so the first lookup, which may wait on the login shell's PATH, stays off the main thread.
 #[tauri::command]
-pub async fn assistant_status(window: tauri::Window) -> Result<AssistantStatus, String> {
+pub async fn assistant_status(window: tauri::Window, agent: Provider) -> Result<AssistantStatus, String> {
     let root = window.state::<Workspaces>().root(window.label());
-    tauri::async_runtime::spawn_blocking(move || status_for(root.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || status_for(agent, root.as_deref()))
         .await
         .map_err(|_| "Could not check the assistant".to_owned())
 }
 
-fn status_for(root: Option<&Path>) -> AssistantStatus {
-    let (settings, path) = selected(root);
+fn status_for(agent: Provider, root: Option<&Path>) -> AssistantStatus {
+    let path = entry(agent, root);
     // Agents bring their own safety boundary (their sandbox and permission modes) on every platform.
     let reason = if path.is_none() {
-        Some(format!("{} is not set up yet. Open Settings → AI.", settings.agent.name()))
+        Some(format!("{} is not set up yet. Open Settings → AI.", agent.name()))
     } else {
         None
     };
     AssistantStatus {
-        agent: settings.agent,
+        agent,
         supported: true,
         available: reason.is_none(),
         executable: path.map(|p| p.to_string_lossy().into_owned()),
@@ -170,24 +192,21 @@ pub async fn assistant_agents(window: tauri::Window) -> Result<Vec<assistant_age
     let root = window.state::<Workspaces>().root(window.label());
     tauri::async_runtime::spawn_blocking(move || {
         let settings = assistant_get_config().unwrap_or_default();
-        assistant_agents::detect(&|provider| {
-            let override_path = (provider == settings.agent).then_some(settings.executable.as_str());
-            assistant_launch::locate(provider, root.as_deref(), override_path)
-        })
+        assistant_agents::detect(&|provider| settings.entry(provider, root.as_deref()))
     })
     .await
     .map_err(|_| "Could not look for installed agents".to_owned())
 }
 
+/// Starts an agent once, to see that it answers.
 #[tauri::command]
-pub async fn assistant_check(window: tauri::Window) -> Result<(), String> {
+pub async fn assistant_check(window: tauri::Window, agent: Provider) -> Result<(), String> {
     let root = window.state::<Workspaces>().root(window.label());
-    let status = status_for(root.as_deref());
+    let status = status_for(agent, root.as_deref());
     if let Some(reason) = status.reason {
         return Err(reason);
     }
-    let (settings, path) = selected(root.as_deref());
-    let path = path.ok_or("The assistant's agent was not found")?;
+    let path = entry(agent, root.as_deref()).ok_or("The assistant's agent was not found")?;
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -197,7 +216,7 @@ pub async fn assistant_check(window: tauri::Window) -> Result<(), String> {
         runtime.block_on(tokio::task::LocalSet::new().run_until(async {
             tokio::time::timeout(
                 Duration::from_secs(30),
-                run_agent(settings.agent, path, "", String::new(), receiver, |_| Ok(())),
+                run_agent(agent, path, "", String::new(), receiver, |_| Ok(())),
             )
             .await
             .map_err(|_| "Connection check timed out".to_owned())??;
@@ -290,6 +309,7 @@ pub async fn assistant_prompt(
     window: tauri::Window,
     runs: tauri::State<'_, AssistantRuns>,
     hosts: tauri::State<'_, AgentHosts>,
+    agent: Provider,
     id: String,
     conversation: String,
     prompt: String,
@@ -308,12 +328,11 @@ pub async fn assistant_prompt(
         return Err("Open a note or folder before using the assistant.".into());
     }
     let root = window.state::<Workspaces>().root(window.label());
-    let status = status_for(root.as_deref());
+    let status = status_for(agent, root.as_deref());
     if let Some(reason) = status.reason {
         return Err(reason);
     }
-    let (settings, path) = selected(root.as_deref());
-    let path = path.ok_or("The assistant's agent was not found")?;
+    let path = entry(agent, root.as_deref()).ok_or("The assistant's agent was not found")?;
     let key = (window.label().to_owned(), id);
     let (stop, receiver) = watch::channel(false);
     {
@@ -343,21 +362,21 @@ pub async fn assistant_prompt(
     let next = if next.trim().is_empty() { prompt.clone() } else { next };
     hosts.send(
         window.label(),
-        assistant_host::HostKey { provider: settings.agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) },
+        assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) },
         assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply, mode: mode.filter(|m| !m.is_empty() && m.len() <= 64) },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
 }
 
-/// Starts the window's agent ahead of the first message, so it is ready when one is sent.
+/// Starts an agent ahead of the first message, so it is ready when one is sent.
 #[tauri::command]
-pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Result<bool, String> {
+pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, agent: Provider) -> Result<bool, String> {
     let root = window.state::<Workspaces>().root(window.label());
-    let (settings, path) = tauri::async_runtime::spawn_blocking(move || selected(root.as_deref()))
+    let path = tauri::async_runtime::spawn_blocking(move || entry(agent, root.as_deref()))
         .await
         .map_err(|_| "Could not check the assistant".to_owned())?;
     let Some(path) = path else { return Ok(false) };
-    hosts.warm(window.label(), assistant_host::HostKey { provider: settings.agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) })
+    hosts.warm(window.label(), assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) })
 }
 
 /// Where the agent works: the open notes folder, which its own tools read and change. A window
@@ -369,36 +388,35 @@ fn agent_folder(window: &tauri::Window) -> Option<PathBuf> {
     }
 }
 
-/// The modes the window's agent offers (`{ current, available: [{ id, name, description }] }`),
+/// The modes an agent offers in this window (`{ current, available: [{ id, name, description }] }`),
 /// once it has opened a session; none before that, or for an agent without modes.
 #[tauri::command]
-pub fn assistant_modes(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Option<serde_json::Value> {
-    hosts.modes(window.label())
+pub fn assistant_modes(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, agent: Provider) -> Option<serde_json::Value> {
+    hosts.modes(window.label(), agent)
 }
 
 /// Model and reasoning selectors advertised by the agent for its session.
 #[tauri::command]
-pub fn assistant_session_options(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>) -> Option<serde_json::Value> {
-    hosts.options(window.label())
+pub fn assistant_session_options(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, agent: Provider) -> Option<serde_json::Value> {
+    hosts.options(window.label(), agent)
 }
 
 /// Discover a ready agent's advertised models without changing the active agent or sending a prompt.
 #[tauri::command]
 pub async fn assistant_agent_options(window: tauri::Window, provider: Provider) -> Result<serde_json::Value, String> {
     let root = window.state::<Workspaces>().root(window.label());
-    let settings = assistant_get_config()?;
-    let entry = assistant_launch::locate(provider, root.as_deref(), (settings.agent == provider).then_some(settings.executable.as_str()))
+    let entry = assistant_get_config()?.entry(provider, root.as_deref())
         .ok_or("This agent is not set up yet")?;
     assistant_host::catalog(assistant_host::HostKey { provider, entry, model: String::new(), folder: agent_folder(&window), file: open_file(&window) }).await
 }
 
 /// Change an advertised option on a ready session, and use it for subsequent turns.
 #[tauri::command]
-pub async fn assistant_set_session_option(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, id: String, value: String) -> Result<serde_json::Value, String> {
+pub async fn assistant_set_session_option(window: tauri::Window, hosts: tauri::State<'_, AgentHosts>, agent: Provider, id: String, value: String) -> Result<serde_json::Value, String> {
     if id.is_empty() || id.len() > 128 || value.is_empty() || value.len() > 256 {
         return Err("Invalid agent option.".into());
     }
-    hosts.configure(window.label(), id, value).await
+    hosts.configure(window.label(), agent, id, value).await
 }
 
 /// The file a single-file window shows, which the agent may read and write through Glade.
@@ -954,9 +972,7 @@ pub async fn assistant_sign_in(window: tauri::Window, agent: String, method: Str
 }
 
 fn prepare_launch(provider: Provider, root: Option<&Path>) -> Result<(Launch, RunDirectory), String> {
-    let settings = assistant_get_config().unwrap_or_default();
-    let override_path = (provider == settings.agent).then_some(settings.executable.as_str());
-    let entry = assistant_launch::locate(provider, root, override_path).ok_or_else(|| format!("{} is not installed yet", provider.name()))?;
+    let entry = entry(provider, root).ok_or_else(|| format!("{} is not installed yet", provider.name()))?;
     let directory = prepare_directory()?;
     let user_home = std::env::var_os("HOME").map(PathBuf::from);
     let launch = assistant_launch::launch(provider, entry, &directory.0, user_home.as_deref(), "")?;
@@ -1053,7 +1069,17 @@ mod tests {
     fn legacy_gemini_config_does_not_run_the_old_executable() {
         let config = parse_assistant_config(br#"{"agent":"gemini","executable":"/old/gemini","model":"old-model"}"#).unwrap();
         assert_eq!(config.agent, Provider::Antigravity);
-        assert!(config.executable.is_empty());
+        assert!(config.runtimes.is_empty());
+    }
+
+    #[test]
+    fn the_one_runtime_saved_before_stays_with_its_agent() {
+        let config = parse_assistant_config(br#"{"agent":"claude","executable":" /mine/claude ","model":"old-model"}"#).unwrap();
+        assert_eq!(config.agent, Provider::Claude);
+        assert_eq!(config.runtimes, BTreeMap::from([(Provider::Claude, "/mine/claude".to_owned())]));
+        let saved = serde_json::to_vec(&config).unwrap();
+        assert_eq!(parse_assistant_config(&saved).unwrap().runtimes, config.runtimes);
+        assert!(!String::from_utf8(saved).unwrap().contains("executable"));
     }
 
     #[test]
@@ -1210,6 +1236,48 @@ mod tests {
         // Another conversation gets its own session.
         assert_eq!(turn("b", "other"), "fixture-2:echo:other (full)");
         assert_eq!(turn("a", "third"), "fixture-1:echo:third (next)");
+    }
+
+    #[test]
+    fn a_conversation_can_go_on_with_another_agent_and_come_back() {
+        let (_parent, _directory, script) = fixture_directory();
+        let notes = tempfile::tempdir().unwrap();
+        let hosts = AgentHosts::default();
+        let key = |provider: Provider| assistant_host::HostKey { provider, entry: script.clone(), model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
+        // Both can start the plain fixture as it is.
+        let (one, other) = (key(Provider::Opencode), key(Provider::Antigravity));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut stops = Vec::new();
+        let mut turn = |key: &assistant_host::HostKey, conversation: &str, message: &str| {
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            let text = Arc::new(Mutex::new(String::new()));
+            let sink = text.clone();
+            let emit: assistant_host::Emit = Arc::new(move |event: AssistantEvent| {
+                if event.kind == "text" { sink.lock().unwrap().push_str(&event.text); }
+                Ok(())
+            });
+            let (stop, receiver) = watch::channel(false);
+            stops.push(stop);
+            hosts.send("window", key.clone(), assistant_host::Turn { conversation: conversation.into(), full: format!("echo:{message} (full)"), next: format!("echo:{message} (next)"), emit, stop: receiver, reply, mode: None }).unwrap();
+            runtime.block_on(answer).unwrap().unwrap();
+            let text = text.lock().unwrap().clone();
+            text
+        };
+        assert_eq!(turn(&one, "a", "first"), "fixture-1:echo:first (full)");
+        assert_eq!(turn(&one, "b", "aside"), "fixture-2:echo:aside (full)");
+        // The other agent has not seen the conversation.
+        assert_eq!(turn(&other, "a", "second"), "fixture-1:echo:second (full)");
+        assert_eq!(turn(&other, "a", "third"), "fixture-1:echo:third (next)");
+        // The first one missed those, so it gets everything, in a new session of the process still running.
+        assert_eq!(turn(&one, "a", "fourth"), "fixture-3:echo:fourth (full)");
+        assert_eq!(turn(&one, "b", "more"), "fixture-2:echo:more (next)");
+        assert!(hosts.warm("window", one.clone()).unwrap() && hosts.warm("window", other.clone()).unwrap(), "both keep running");
+
+        // Agents that worked in another folder are stopped.
+        let elsewhere = tempfile::tempdir().unwrap();
+        hosts.warm("window", assistant_host::HostKey { folder: Some(elsewhere.path().to_path_buf()), ..one.clone() }).unwrap();
+        assert!(!hosts.warm("window", other).unwrap());
+        hosts.stop_window("window");
     }
 
     /// A warm agent in a notes folder: it starts there, and its permission requests reach the
@@ -1378,13 +1446,13 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         hosts.warm("window", key.clone()).unwrap();
         let started = std::time::Instant::now();
-        while hosts.options("window").is_none() && started.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
-        assert_eq!(hosts.options("window").unwrap()[0]["currentValue"], "standard");
-        let options = runtime.block_on(hosts.configure("window", "model".into(), "light".into())).unwrap();
+        while hosts.options("window", key.provider).is_none() && started.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
+        assert_eq!(hosts.options("window", key.provider).unwrap()[0]["currentValue"], "standard");
+        let options = runtime.block_on(hosts.configure("window", key.provider, "model".into(), "light".into())).unwrap();
         assert_eq!(options[0]["currentValue"], "light");
         assert_eq!(options[1]["options"][0]["value"], "low");
-        assert!(runtime.block_on(hosts.configure("window", "effort".into(), "high".into())).is_err());
-        runtime.block_on(hosts.configure("window", "effort".into(), "low".into())).unwrap();
+        assert!(runtime.block_on(hosts.configure("window", key.provider, "effort".into(), "high".into())).is_err());
+        runtime.block_on(hosts.configure("window", key.provider, "effort".into(), "low".into())).unwrap();
         let turn = |conversation: &str| {
             let (reply, answer) = tokio::sync::oneshot::channel();
             let text = Arc::new(Mutex::new(String::new()));
@@ -1398,10 +1466,10 @@ mod tests {
         };
         assert_eq!(turn("first"), "light:low");
         assert_eq!(turn("second"), "light:low");
-        runtime.block_on(hosts.configure("window", "model".into(), "standard".into())).unwrap();
+        runtime.block_on(hosts.configure("window", key.provider, "model".into(), "standard".into())).unwrap();
         assert_eq!(turn("first"), "standard:medium");
-        runtime.block_on(hosts.configure("window", "model".into(), "light".into())).unwrap();
-        runtime.block_on(hosts.configure("window", "effort".into(), "low".into())).unwrap();
+        runtime.block_on(hosts.configure("window", key.provider, "model".into(), "light".into())).unwrap();
+        runtime.block_on(hosts.configure("window", key.provider, "effort".into(), "low".into())).unwrap();
         hosts.stop_window("window");
         assert_eq!(turn("after-restart"), "light:low");
     }
@@ -1429,12 +1497,12 @@ mod tests {
         // barrier: it cannot run until that background session has finished opening.
         assert_eq!(turn("first", Some("write")), "mode:write");
         assert_eq!(turn("first", None), "mode:write");
-        assert_eq!(hosts.modes("window").unwrap()["current"], "write");
+        assert_eq!(hosts.modes("window", key.provider).unwrap()["current"], "write");
         assert_eq!(turn("a", None), "mode:read-only");
-        let modes = hosts.modes("window").unwrap();
+        let modes = hosts.modes("window", key.provider).unwrap();
         assert_eq!(modes["available"][1], serde_json::json!({ "id": "write", "name": "Write", "description": "Edit files" }));
         assert_eq!(turn("a", Some("write")), "mode:write");
-        assert_eq!(hosts.modes("window").unwrap()["current"], "write");
+        assert_eq!(hosts.modes("window", key.provider).unwrap()["current"], "write");
         assert_eq!(turn("b", Some("nonsense")), "mode:read-only");
     }
 

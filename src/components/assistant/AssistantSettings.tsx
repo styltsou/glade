@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Tip } from "@/components/ui/tooltip";
 import { ActionButton, ErrorLine, PANEL_ACTIONS, PanelError, Row, Section, useAttempt } from "@/components/SettingsParts";
 import { Swap } from "@/components/sync/Morph";
-import { AGENTS_CHANGED, getConfig, lastConfig, rescanAgents, saveConfig, type AgentInfo, type AssistantConfig } from "@/lib/assistantAgents";
+import { AGENTS_CHANGED, getConfig, lastConfig, rescanAgents, setRuntime, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { AgentList, LookAgain } from "@/components/assistant/AgentList";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { useAssistant } from "@/store/assistant";
@@ -28,9 +28,8 @@ export function AssistantSettings() {
     return () => { active = false; window.removeEventListener(AGENTS_CHANGED, load); };
   }, []);
 
-  async function save(next: AssistantConfig) {
-    await saveConfig(next);
-    setConfig(next);
+  async function saveRuntime(agent: AgentId, executable: string) {
+    setConfig(await setRuntime(agent, executable));
     // Whether an agent is found depends on the runtime chosen for it.
     void rescanAgents().catch(() => {});
   }
@@ -39,15 +38,10 @@ export function AssistantSettings() {
     <div aria-label="AI settings" className="flex flex-col gap-8">
       <Section
         heading="Agents"
-        description="An agent works in your open notes folder with its own tools. What it reads is sent to its own model service, through your account there."
+        description="Connect any of these and pick their models in the chat. They work in your open notes folder, and what they read is sent to their model service, through your account there."
         action={<LookAgain />}
       >
-        <AgentList
-          selected={config ? config.agent : error ? null : undefined}
-          lead
-          onSelect={(agent) => save({ agent, executable: "" })}
-          options={(agent, done) => <AgentOptions agent={agent} config={config} onSave={save} onDone={done} />}
-        />
+        <AgentList options={(agent, done) => <AgentOptions agent={agent} saved={config?.runtimes[agent.id] ?? ""} onSave={saveRuntime} onDone={done} />} />
         <ErrorLine className="pt-2">{error}</ErrorLine>
       </Section>
 
@@ -79,21 +73,20 @@ function SavedChats() {
 }
 
 /** What is rarely needed about an agent. Saving starts it once, to see that it still answers. */
-function AgentOptions({ agent, config, onSave, onDone }: { agent: AgentInfo; config: AssistantConfig | null; onSave: (next: AssistantConfig) => Promise<void>; onDone: () => void }) {
+function AgentOptions({ agent, saved, onSave, onDone }: { agent: AgentInfo; saved: string; onSave: (agent: AgentId, executable: string) => Promise<void>; onDone: () => void }) {
   const { id, name } = agent;
-  const saved = config?.agent === id ? config : { agent: id, executable: "" };
-  const [executable, setExecutable] = useState(saved.executable);
+  const [executable, setExecutable] = useState(saved);
   const [answered, setAnswered] = useState(false);
   const { busy, error, attempt } = useAttempt();
   const picker = useAttempt();
   const fields = useId();
-  const next = { agent: id, executable: executable.trim() };
-  const changed = next.executable !== saved.executable;
+  const next = executable.trim();
+  const changed = next !== saved;
 
   const saveAndCheck = () => attempt(async () => {
     setAnswered(false);
-    if (changed) await onSave(next);
-    await invoke("assistant_check");
+    if (changed) await onSave(id, next);
+    await invoke("assistant_check", { agent: id });
     setAnswered(true);
   });
   const choose = () => picker.attempt(async () => {
@@ -110,7 +103,7 @@ function AgentOptions({ agent, config, onSave, onDone }: { agent: AgentInfo; con
       </p>
       <Label htmlFor={`${fields}-runtime`} className="mt-3 mb-1 block text-[12px]">ACP runtime</Label>
       <div className="flex gap-2">
-        <Input id={`${fields}-runtime`} autoFocus autoComplete="off" spellCheck={false} disabled={busy} placeholder={(!saved.executable && agent.runtime) || "Detect automatically"} className="h-8 min-w-0 flex-1 bg-tile md:text-[13px]" value={executable} onChange={(event) => { setExecutable(event.target.value); setAnswered(false); }} />
+        <Input id={`${fields}-runtime`} autoFocus autoComplete="off" spellCheck={false} disabled={busy} placeholder={(!saved && agent.runtime) || "Detect automatically"} className="h-8 min-w-0 flex-1 bg-tile md:text-[13px]" value={executable} onChange={(event) => { setExecutable(event.target.value); setAnswered(false); }} />
         <Tip label="Choose a file"><Button type="button" variant="outline" size="icon-sm" aria-label="Choose the ACP runtime" disabled={busy} onClick={() => void choose()}><FolderOpen /></Button></Tip>
       </div>
       <p className="mt-1 text-[12px] leading-[1.5] text-muted-foreground">Leave empty to use the one Glade finds.</p>

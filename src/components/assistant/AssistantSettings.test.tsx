@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { getAgents, type AssistantConfig } from "@/lib/assistantAgents";
+import { getAgents, type AgentId, type AssistantConfig } from "@/lib/assistantAgents";
 import { AssistantSettings } from "./AssistantSettings";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
@@ -24,16 +24,16 @@ const type = (label: string, text: string) => act(async () => {
   field(label).dispatchEvent(new Event("input", { bubbles: true }));
 });
 const submit = () => act(async () => host.querySelector("form")!.requestSubmit());
-const inUse = () => [...host.querySelectorAll(".assistant-agent-row")].filter((row) => row.querySelector('[role="status"]:not([inert] *)')?.textContent === "In use").map((row) => row.querySelector(".truncate")!.textContent);
-const saves = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === "assistant_save_config").map(([, args]) => (args as { config: AssistantConfig }).config);
+const connected = () => [...host.querySelectorAll(".assistant-agent-row")].filter((row) => row.querySelector('[role="status"]:not([inert] *)')?.textContent === "Connected").map((row) => row.querySelector(".truncate")!.textContent);
+const saves = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === "assistant_set_runtime").map(([, args]) => args);
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  config = { agent: "codex", executable: "" };
+  config = { agent: "codex", runtimes: {} };
   refusal = null;
   vi.mocked(invoke).mockReset().mockImplementation(async (command, args) => {
     if (command === "assistant_get_config") return config;
-    if (command === "assistant_save_config") { config = (args as { config: AssistantConfig }).config; return null; }
+    if (command === "assistant_set_runtime") { const { agent, executable } = args as { agent: AgentId; executable: string }; config = { ...config, runtimes: { ...config.runtimes, [agent]: executable } }; return null; }
     if (command === "assistant_agents") return [agent("codex", "Codex"), agent("claude", "Claude Code"), agent("opencode", "OpenCode", { runtime: null })];
     if (command === "assistant_check" && refusal) throw refusal;
     return null;
@@ -49,26 +49,34 @@ async function show() {
   await act(async () => { await vi.waitFor(() => expect(host.querySelector('[aria-busy="true"]')).toBeNull()); });
 }
 
-it("switches to another agent, without the last one's runtime", async () => {
-  config = { agent: "codex", executable: "/mine/codex" };
+it("lists connected agents side by side, with none to choose", async () => {
   await show();
-  expect(inUse()).toEqual(["Codex"]);
-  expect(button("Use Codex")).toBeUndefined();
-  expect(button("Use OpenCode")).toBeUndefined();
-  await click("Use Claude Code");
-  expect(saves()).toEqual([{ agent: "claude", executable: "" }]);
-  expect(inUse()).toEqual(["Claude Code"]);
-  expect(button("Options for Codex")).toBeUndefined();
+  expect(connected()).toEqual(["Codex", "Claude Code"]);
+  expect(button("Options for Codex")).toBeDefined();
   expect(button("Options for Claude Code")).toBeDefined();
+  expect(host.textContent).not.toMatch(/\bUse\b|In use/);
 });
 
-it("says beside the agent why switching failed", async () => {
+it("keeps a runtime for each agent", async () => {
+  config = { agent: "codex", runtimes: { codex: "/mine/codex", claude: "/mine/claude" } };
+  await show();
+  await click("Options for Claude Code");
+  expect(field("ACP runtime").value).toBe("/mine/claude");
+  await type("ACP runtime", "/other/claude");
+  await click("Save");
+  expect(saves()).toEqual([{ agent: "claude", executable: "/other/claude" }]);
+  expect(invoke).toHaveBeenCalledWith("assistant_check", { agent: "claude" });
+  expect(config.runtimes.codex).toBe("/mine/codex");
+});
+
+it("says in the panel why a runtime could not be saved", async () => {
   await show();
   const answer = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command, args) => { if (command === "assistant_save_config") throw "Could not save AI settings"; return answer(command, args); });
-  await click("Use Claude Code");
-  expect(host.querySelector('.assistant-agent-item:nth-child(2) [role="alert"]')!.textContent).toBe("Could not save AI settings");
-  expect(inUse()).toEqual(["Codex"]);
+  vi.mocked(invoke).mockImplementation(async (command, args) => { if (command === "assistant_set_runtime") throw "Could not save AI settings"; return answer(command, args); });
+  await click("Options for Codex");
+  await type("ACP runtime", "/mine/codex");
+  await click("Save");
+  expect(host.querySelector('form [role="alert"]')!.textContent).toBe("Could not save AI settings");
 });
 
 it("saves an agent's options and checks that it answers with them", async () => {

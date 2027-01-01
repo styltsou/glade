@@ -646,11 +646,12 @@ describe("agent modes", () => {
     useAssistant.getState().setMode("codex", "read-only");
     useAssistant.getState().setMode("claude", "plan");
     await useAssistant.getState().send("notes", "Look but don't touch", []);
-    expect(chatCalls()[0][3]).toMatchObject({ mode: "read-only" });
+    expect(chatCalls()[0][3]).toMatchObject({ agent: "codex", mode: "read-only" });
     expect(JSON.parse(localStorage.getItem("glade-assistant-v1")!).state.modes).toEqual({ codex: "read-only", claude: "plan" });
     useAssistant.getState().setAgent("antigravity");
     await useAssistant.getState().send("notes", "Another", []);
     expect(chatCalls()[1][3]?.mode).toBeUndefined();
+    expect(chatCalls()[1][3]?.agent).toBe("antigravity");
     useAssistant.setState({ agent: null, modes: {} });
   });
 });

@@ -6,7 +6,7 @@ import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tooltip";
-import { ActionButton, Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, Row, RowActions, useAttempt } from "@/components/SettingsParts";
+import { Actions, AgainButton, Choice, ErrorLine, Item, PANEL_ACTIONS, Panel, Row, RowActions, useAttempt } from "@/components/SettingsParts";
 import { AgentIcon } from "@/components/assistant/AgentIcon";
 import { Fade, Swap } from "@/components/sync/Morph";
 import { AGENT_NAMES, AGENTS_CHANGED, describeAgent, describeProgress, getAgents, lastAgents, rescanAgents, type AgentId, type AgentInfo, type AuthChoice } from "@/lib/assistantAgents";
@@ -26,30 +26,12 @@ const ANTIGRAVITY_GUIDE = "https://antigravity.google/docs/cli/getting-started/"
 let registryRefreshed = false;
 
 interface AgentListProps {
-  /** The agent in use, or null for none. Undefined until that is known. */
-  selected: AgentId | null | undefined;
-  onSelect?: (id: AgentId) => void | Promise<unknown>;
-  /** Shows the shortest way to a working agent in the primary color. Not where the page has a primary button of its own. */
-  lead?: boolean;
   /** What opens under an agent from its Options button. `done` closes it. */
   options?: (agent: AgentInfo, done: () => void) => ReactNode;
 }
 
-/**
- * The agents one step away from working, while the one in use doesn't work: the one in use if it only needs
- * a sign-in, else those that are ready, else those to sign in to. An install is a longer way, and never leads.
- */
-function leading(agents: AgentInfo[], selected: AgentId | null): AgentId[] {
-  const all = agents.map((agent) => ({ id: agent.id, ...describeAgent(agent, agent.id === selected) }));
-  const current = all.find((agent) => agent.id === selected);
-  if (current?.ready) return [];
-  if (current?.action === "sign-in") return [current.id];
-  const ready = all.filter((agent) => agent.ready);
-  return (ready.length ? ready : all.filter((agent) => agent.action === "sign-in")).map((agent) => agent.id);
-}
-
-/** Every agent Glade knows, with what each needs next: install, sign in, or nothing. */
-export function AgentList({ selected, onSelect, lead, options }: AgentListProps) {
+/** Every agent Glade knows, with what each needs to be connected: install, sign in, or nothing. */
+export function AgentList({ options }: AgentListProps) {
   const [agents, setAgents] = useState(lastAgents);
   const [failure, setFailure] = useState("");
   const alive = useRef(true);
@@ -81,13 +63,11 @@ export function AgentList({ selected, onSelect, lead, options }: AgentListProps)
   }, [scan]);
 
   if (failure && !agents) return <Row label="Couldn't look for your agents" hint={<span role="alert" className="text-destructive">{failure}</span>} />;
-  const known = selected === undefined ? null : agents;
-  const leads = lead && known ? leading(known, selected ?? null) : [];
   return (
     <>
-    <div className="assistant-agent-list" aria-busy={!known}>
-      {known
-        ? known.map((agent) => <AgentRow key={agent.id} agent={agent} selected={agent.id === selected} lead={leads.includes(agent.id)} onSelect={onSelect} options={options} rescan={scan} />)
+    <div className="assistant-agent-list" aria-busy={!agents}>
+      {agents
+        ? agents.map((agent) => <AgentRow key={agent.id} agent={agent} options={options} rescan={scan} />)
         : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <AgentSkeleton key={id} agent={id} />)}
     </div>
     <ErrorLine className="pt-2">{failure && `Couldn't look for your agents: ${failure}`}</ErrorLine>
@@ -119,16 +99,13 @@ const Pending = ({ className }: { className: string }) => (
 const AgentTile = ({ agent }: { agent: AgentId }) =>
   <span className="assistant-agent-icon"><AgentIcon agent={agent} className="size-[18px]" /></span>;
 
-const UpdateButton = ({ version, ...props }: { version: string } & Pick<React.ComponentProps<typeof Button>, "variant" | "onClick">) =>
-  <Tip label={`Update to ${version}`}><Button size="sm" {...props}>Update</Button></Tip>;
-
-function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<AgentListProps, "selected"> & { agent: AgentInfo; selected: boolean; rescan: (refresh: boolean) => Promise<void> }) {
+function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInfo; rescan: (refresh: boolean) => Promise<void> }) {
   const { id } = agent;
   const installs = useAgentInstalls();
   const [step, setStep] = useState<SignIn>();
   const [signInError, setSignInError] = useState("");
   const [editing, setEditing] = useState(false);
-  const { busy, error, attempt } = useAttempt();
+  const { error, attempt } = useAttempt();
   const edit = useRef<HTMLButtonElement | null>(null);
   // The one that fades out goes last, and is not to take this along.
   const setEdit = (button: HTMLButtonElement | null) => { if (button) edit.current = button; };
@@ -171,7 +148,7 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
   const signedIn = () => { setStep(undefined); return rescanAgents(); };
   const install = () => { setSignInError(""); void installAgent(id); };
 
-  const { state, tone, detail, ready, action } = describeAgent(agent, selected);
+  const { state, tone, detail, ready, action } = describeAgent(agent);
   const progress = installs.running[id];
   const installing = progress !== undefined;
   const line = installing ? describeProgress(progress)
@@ -180,18 +157,14 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
     : detail;
   // It has no install of Glade's, and can't tell whether it is signed in.
   const byHand = id !== "antigravity" ? null : !agent.runtime ? "install" : agent.auth === "unknown" ? "sign-in" : null;
-  const canUse = ready && !selected && !!onSelect;
   // Not beside a button that says the same, such as Install.
-  const showState = !installing && !away && ((selected && ready) || (!canUse && !action && !byHand));
-  const hasOptions = !!options && (selected || (!!agent.installed && !agent.runtime && !action && !byHand));
+  const showState = !installing && !away && (ready || (!action && !byHand));
+  const hasOptions = !!options && (agent.installed || !!agent.runtime);
   const canUpdate = !!agent.update && !action;
   // One button of a row has a body, at its right end: filled for what the agent needs next, outlined once it needs nothing. A link has none.
-  const next = action ?? byHand ?? "";
-  const needs = canUse ? "use" : next && !(selected && ready) ? next : canUpdate ? "update" : hasOptions && !ready ? "options" : null;
-  const filled = lead ? "default" : "secondary";
-  const look = (button: string) => needs === button ? filled : "ghost";
+  const needs = action ?? (canUpdate ? "update" : hasOptions && !ready && !byHand ? "options" : null);
   const panel = step?.step === "choose" || step?.step === "note" ? step.step : editing && hasOptions && !installing ? "options" : null;
-  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, canUse, hasOptions].join();
+  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, hasOptions].join();
 
   return (
     <Item
@@ -212,21 +185,18 @@ function AgentRow({ agent, selected, lead, onSelect, options, rescan }: Omit<Age
             <Button variant="ghost" size="sm" onClick={() => void invoke("assistant_cancel_install", { agent: id })}>Cancel</Button>
           </div>
         ) : step?.step === "terminal" ? (
-          <Button variant={filled} size="sm" onClick={() => void signedIn()}>Done</Button>
+          <Button variant="secondary" size="sm" onClick={() => void signedIn()}>Done</Button>
         ) : step?.step === "loading" || step?.step === "browser" ? (
           <LoaderCircle role="img" aria-label="Signing in" className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
         ) : (
           <RowActions away={!!panel}>
-            {/* An update can wait, unless there is nothing else to do. */}
-            {canUpdate && needs !== "update" && <UpdateButton version={agent.update!} variant="ghost" onClick={install} />}
-            {hasOptions && <Button ref={setEdit} variant={!needs && !byHand ? "outline" : look("options")} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
+            {hasOptions && <Button ref={setEdit} variant={needs === "options" ? "secondary" : needs || byHand ? "ghost" : "outline"} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
             {/* A page on the web, so a link and not a button. */}
             {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}><ExternalLink aria-hidden className="size-3.5" />Install instructions</Button>}
-            {byHand === "sign-in" && <Button variant={needs ? look("sign-in") : "outline"} size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
-            {action === "install" && <Button variant={look("install")} size="sm" onClick={install}>Install</Button>}
-            {action === "sign-in" && <Button variant={look("sign-in")} size="sm" onClick={() => void signIn()}>Sign in</Button>}
-            {canUpdate && needs === "update" && <UpdateButton version={agent.update!} variant={filled} onClick={install} />}
-            {canUse && <ActionButton variant={look("use")} busy={busy} aria-label={`Use ${agent.name}`} onClick={() => void attempt(async () => onSelect!(id))}>Use</ActionButton>}
+            {byHand === "sign-in" && <Button variant="outline" size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
+            {action === "install" && <Button variant="secondary" size="sm" onClick={install}>Install</Button>}
+            {action === "sign-in" && <Button variant="secondary" size="sm" onClick={() => void signIn()}>Sign in</Button>}
+            {canUpdate && <Tip label={`Update to ${agent.update}`}><Button variant="secondary" size="sm" onClick={install}>Update</Button></Tip>}
           </RowActions>
         )
       }</Fade></Actions>}

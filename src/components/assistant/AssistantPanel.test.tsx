@@ -10,6 +10,7 @@ import AssistantPanel from "./AssistantPanel";
 import { composerReferences } from "./composerMentions";
 import { notifyNoteMove } from "@/lib/noteMoves";
 import { registerPdfReader } from "@/lib/pdfContext";
+import { getAgents } from "@/lib/assistantAgents";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 vi.mock("@/components/SettingsDialog", () => ({ openAISettings: vi.fn() }));
@@ -197,5 +198,54 @@ it("attaches the focused PDF like the current note, and sends mentioned PDFs as 
     unregister();
     await act(async () => root.unmount()); host.remove();
     useAssistant.setState({ chats: {}, runs: {} }); useStore.setState({ target: null, entries: [] }); vi.unstubAllGlobals();
+  }
+});
+
+it("goes on with another connected agent's model, and new chats start there", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  const options = (...names: string[]) => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: names[0], options: names.map((name) => ({ value: name, name })) }];
+  const offered: Record<string, ReturnType<typeof options>> = { codex: options("Luna"), claude: options("Opus", "Sonnet") };
+  let last = "codex";
+  vi.mocked(invoke).mockReset().mockImplementation(async (command, raw) => {
+    const args = raw as { agent: string; provider: string; value: string };
+    switch (command) {
+      case "assistant_status": return { agent: args.agent, available: true, supported: true };
+      case "assistant_agents": return ["codex", "claude"].map((id) => ({ id, runtime: `/bin/${id}`, installed: true, supported: true, auth: "signed-in" }));
+      case "assistant_get_config": return { agent: last, runtimes: {} };
+      case "assistant_set_default_agent": last = args.agent; return null;
+      case "assistant_warm": return true;
+      case "assistant_agent_options": return offered[args.provider];
+      case "assistant_session_options": return offered[args.agent];
+      case "assistant_set_session_option": return offered[args.agent] = [{ ...offered[args.agent][0], currentValue: args.value }];
+      case "assistant_chats_list": return [];
+      default: return null;
+    }
+  });
+  await getAgents(true);
+  const scope = "folder:/switch-test";
+  useStore.setState({ target: { kind: "folder", path: "/switch-test" }, entries: [], activeNote: null });
+  useAssistant.setState({ chats: { [scope]: { id: "chat", agent: "codex", messages: [{ id: "answer", role: "assistant", text: "Hello", state: "complete" }] } }, runs: {}, optionDefaults: {} });
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const picker = () => host.querySelector<HTMLButtonElement>('[aria-label="Select model and effort"]')!;
+  try {
+    await act(async () => root.render(<TooltipProvider><AssistantPanel scope={scope} /></TooltipProvider>));
+    expect(picker().textContent).toBe("Luna");
+    await act(async () => picker().click());
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((option) => option.textContent === "Sonnet")!.click());
+    expect(picker().textContent).toBe("Sonnet");
+    expect(useAssistant.getState().agent).toBe("claude");
+    expect(useAssistant.getState().chats[scope]).toMatchObject({ id: "chat", agent: "claude", messages: [{ text: "Hello" }] });
+    expect(invoke).toHaveBeenCalledWith("assistant_warm", { agent: "claude" });
+    expect(invoke).toHaveBeenCalledWith("assistant_set_session_option", { agent: "claude", id: "model", value: "Sonnet" });
+    expect(last).toBe("claude");
+
+    await act(async () => useAssistant.getState().newChat(scope));
+    expect(useAssistant.getState().agent).toBe("claude");
+    expect(picker().textContent).toBe("Sonnet");
+  } finally {
+    await act(async () => root.unmount()); host.remove();
+    useAssistant.setState({ chats: {}, runs: {}, optionDefaults: {} }); useStore.setState({ target: null }); vi.unstubAllGlobals();
   }
 });
