@@ -50,10 +50,11 @@ fn live_zed_route() {
     let single_file = scenario["singleFile"].as_str().map(|path| root.join(path));
     let key = HostKey {
         provider,
-        entry: assistant_launch::locate(provider, None, None).expect("Installed ACP agent"),
+        entry: assistant_launch::locate(provider, None).expect("Installed ACP agent"),
         model: scenario["model"].as_str().unwrap_or_default().into(),
         folder: single_file.is_none().then(|| root.clone()),
         file: single_file.clone(),
+        account: 0,
     };
     let hosts = AgentHosts::default();
     let runtime = tokio::runtime::Builder::new_current_thread()

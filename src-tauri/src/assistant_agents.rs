@@ -285,6 +285,36 @@ fn account_email(id: &str, status: Option<&str>) -> Option<String> {
     (found.contains('@') && found.len() <= 254 && !found.contains(char::is_whitespace)).then(|| found.to_owned())
 }
 
+/// Stands for the account an agent is signed in with, so that a change of it shows. It leaves out the
+/// tokens, which are renewed without the account changing. OpenCode and Antigravity don't say: always 0.
+pub fn account_mark(id: &str) -> u64 {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return 0 };
+    let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex"));
+    account_mark_in(id, &home, &codex)
+}
+
+fn account_mark_in(id: &str, home: &Path, codex: &Path) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let json = |path: PathBuf| std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()).unwrap_or_default();
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    let account = match id {
+        "claude" => {
+            let account = &json(home.join(".claude.json"))["oauthAccount"];
+            let signed_in = home.join(".claude/.credentials.json").is_file();
+            [signed_in.then(String::new), text(&account["accountUuid"]), text(&account["emailAddress"]), text(&account["organizationUuid"])]
+        }
+        "codex" => {
+            let auth = json(codex.join("auth.json"));
+            let tokens = &auth["tokens"];
+            [text(&auth["OPENAI_API_KEY"]), text(&tokens["account_id"]), tokens["id_token"].as_str().and_then(token_email), tokens["refresh_token"].is_string().then(String::new)]
+        }
+        _ => return 0,
+    };
+    let mut hasher = DefaultHasher::new();
+    account.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The address in a sign-in token (a JWT), which is only read, never checked or sent.
 fn token_email(token: &str) -> Option<String> {
     use base64::Engine;
@@ -385,12 +415,34 @@ mod tests {
         assert_eq!(account_email("opencode", None), None);
     }
 
+    #[test]
+    fn notices_another_account_but_not_a_renewed_token() {
+        let home = tempfile::tempdir().unwrap();
+        let (home, codex) = (home.path(), home.path().join(".codex"));
+        std::fs::create_dir_all(&codex).unwrap();
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let signed_in = |account: &str, token: &str| {
+            std::fs::write(codex.join("auth.json"), format!(r#"{{"tokens":{{"account_id":"{account}","access_token":"{token}","refresh_token":"{token}"}}}}"#)).unwrap();
+            std::fs::write(home.join(".claude/.credentials.json"), token).unwrap();
+            std::fs::write(home.join(".claude.json"), format!(r#"{{"numStartups":{},"oauthAccount":{{"accountUuid":"{account}"}}}}"#, token.len())).unwrap();
+            ["codex", "claude"].map(|id| account_mark_in(id, home, &codex))
+        };
+        let first = signed_in("one", "token");
+        assert_eq!(signed_in("one", "renewed token"), first);
+        let second = signed_in("two", "token");
+        assert!(second[0] != first[0] && second[1] != first[1]);
+        std::fs::remove_file(codex.join("auth.json")).unwrap();
+        std::fs::remove_file(home.join(".claude/.credentials.json")).unwrap();
+        assert!(account_mark_in("codex", home, &codex) != second[0] && account_mark_in("claude", home, &codex) != second[1]);
+        assert_eq!(account_mark_in("opencode", home, &codex), 0);
+    }
+
     /// `cargo test --lib live_detect -- --ignored --nocapture` lists what this machine has.
     #[test]
     #[ignore]
     fn live_detect() {
         let started = Instant::now();
-        for agent in detect(&|provider| crate::assistant_launch::locate(provider, None, None)) {
+        for agent in detect(&|provider| crate::assistant_launch::locate(provider, None)) {
             // Without the address itself: this output gets pasted around.
             let email = agent.email.is_some();
             println!("email found: {email}, {:?}", AgentInfo { email: None, ..agent });

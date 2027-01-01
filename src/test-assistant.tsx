@@ -36,7 +36,7 @@ async function previewInstall(agent: string) {
   void emit("assistant-install", { agent, running: false, progress: null, error });
   if (error) throw error;
 }
-const config = { agent: "codex", runtimes: {} as Record<string, string> };
+const config = { agent: "codex" };
 // `?settings&agents=` shows other states: "signed-out", "missing" (Codex only), "none", "update" or "slow" (the first look ever, for 20 seconds).
 const agentState = new URLSearchParams(location.search).get("agents");
 if (agentState === "slow") localStorage.removeItem("glade-agents-v1");
@@ -83,9 +83,6 @@ mockIPC((command, args) => {
   if (command === "assistant_running_installs") return Object.fromEntries(installs);
   if (command === "assistant_get_config") return config;
   if (command === "assistant_set_default_agent") { config.agent = a.agent; return null; }
-  if (command === "assistant_set_runtime") { config.runtimes[a.agent] = a.executable; return null; }
-  // A runtime named "wrong" shows a failed check.
-  if (command === "assistant_check") return new Promise((resolve, reject) => setTimeout(() => (config.runtimes[a.agent] === "wrong" ? reject("Could not start Codex. Check its installation.") : resolve(null)), 1200));
   if (command === "assistant_pick_files") return [{ name: "research.txt", content: "A development preview attachment." }];
   return null;
 }, { shouldMockEvents: true });

@@ -36,20 +36,20 @@ const signedOut = { auth: "login-required" };
 const byHand = { auth: "unknown" };
 
 it.each([
-  ["connected agents, side by side", [agent("codex"), agent("claude")], { codex: ["Options outline"], claude: ["Options outline"] }],
-  ["a missing install or sign-in", [agent("codex", missing), agent("claude", signedOut)], { codex: ["Install secondary"], claude: ["Options ghost", "Sign in secondary"] }],
-  ["an update", [agent("codex", { update: "2.0.0" })], { codex: ["Options ghost", "Update secondary"] }],
-  ["an agent Glade can't set up", [agent("claude", { runtime: null })], { claude: ["Options secondary"] }],
-  ["an agent that can't tell whether it is signed in", [agent("antigravity", byHand)], { antigravity: ["Options ghost", "Sign in outline"] }],
+  ["connected agents, side by side", [agent("codex"), agent("claude")], { codex: [], claude: [] }],
+  ["a missing install or sign-in", [agent("codex", missing), agent("claude", signedOut)], { codex: ["Install secondary"], claude: ["Sign in secondary"] }],
+  ["an update", [agent("codex", { update: "2.0.0" })], { codex: ["Update secondary"] }],
+  ["an agent Glade can't set up", [agent("claude", { runtime: null })], { claude: [] }],
+  ["an agent that can't tell whether it is signed in", [agent("antigravity", byHand)], { antigravity: ["Sign in outline"] }],
   ["an agent to install by hand", [agent("antigravity", { ...missing, installable: false })], { antigravity: ["Install instructions link"] }],
-] as const)("gives each row one button with a body: %s", async (_, agents, expected) => {
+] as const)("gives each row only the button it needs: %s", async (_, agents, expected) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(invoke).mockImplementation(async (command) => (command === "assistant_agents" ? agents : null));
   await getAgents(true);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    await act(async () => root.render(<TooltipProvider><AgentList options={() => null} /></TooltipProvider>));
+    await act(async () => root.render(<TooltipProvider><AgentList /></TooltipProvider>));
     const rows = [...host.querySelectorAll(".assistant-agent-row")].map((row) => [
       row.querySelector(".truncate")!.textContent,
       [...row.querySelectorAll("button")].map((button) => `${button.textContent} ${button.dataset.variant}`),
@@ -84,6 +84,26 @@ it("shows the last known agents while it looks again, and a skeleton when there 
     root = await show();
     expect(host.querySelector("[aria-busy=true]")).toBeNull();
     expect(host.querySelector("button")!.textContent).toBe("Install");
+  } finally {
+    await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
+  }
+});
+
+it("looks again when it opens and when the window gets the focus back, for an account switched elsewhere", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let email = "one@example.com";
+  vi.mocked(invoke).mockImplementation(async (command) => (command === "assistant_agents" ? [agent("codex", { email })] : null));
+  await getAgents(true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const line = () => host.querySelector(".assistant-agent-row")!.textContent;
+  try {
+    email = "two@example.com";
+    await act(async () => root.render(<TooltipProvider><AgentList /></TooltipProvider>));
+    expect(line()).toContain("Signed in as two@example.com");
+    email = "three@example.com";
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(line()).toContain("Signed in as three@example.com");
   } finally {
     await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
   }

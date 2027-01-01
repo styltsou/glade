@@ -152,8 +152,6 @@ pub fn run() {
             assistant_chats::assistant_chats_clear,
             assistant::assistant_get_config,
             assistant::assistant_set_default_agent,
-            assistant::assistant_set_runtime,
-            assistant::assistant_check,
             assistant::assistant_pick_files,
             assistant::assistant_prompt,
             assistant::assistant_stop,

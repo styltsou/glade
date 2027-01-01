@@ -62,6 +62,9 @@ pub struct HostKey {
     pub folder: Option<PathBuf>,
     /// The file a single-file window shows: the one file the agent may read and write through Glade.
     pub file: Option<PathBuf>,
+    /// Stands for the account it was signed in with, from `assistant_agents::account_mark`. An agent
+    /// starts with a copy of its sign-in, so it goes on with the old account until it is started again.
+    pub account: u64,
 }
 
 /// The largest file an agent may write through Glade.
@@ -339,7 +342,7 @@ fn selected_options(options: &[SessionConfigOption]) -> Vec<(String, String)> {
 }
 
 async fn serve(key: HostKey, commands: &mut mpsc::UnboundedReceiver<Command>, ready: Arc<AtomicBool>, offered: Modes, options: Modes, remembered: Arc<Mutex<Vec<(String, String)>>>) -> Result<(), String> {
-    let HostKey { provider, entry, model, folder, file } = key;
+    let HostKey { provider, entry, model, folder, file, account: _ } = key;
     let host: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let (permission_host, read_host, turn_host) = (host.clone(), host.clone(), host);
     let directory = prepare_directory()?;

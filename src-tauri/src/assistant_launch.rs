@@ -79,10 +79,7 @@ fn glade_installed(provider: Provider) -> Option<PathBuf> {
 
 /// The program or script entry Glade would start for this agent. What is already on the
 /// machine comes first; Glade's own install from the ACP Registry is the fallback.
-pub fn locate(provider: Provider, root: Option<&Path>, override_path: Option<&str>) -> Option<PathBuf> {
-    if let Some(path) = override_path.map(str::trim).filter(|p| !p.is_empty()) {
-        return PathBuf::from(path).canonicalize().ok().filter(|p| p.is_file());
-    }
+pub fn locate(provider: Provider, root: Option<&Path>) -> Option<PathBuf> {
     match provider {
         Provider::Codex => std::env::var_os("GLADE_CODEX_ACP")
             .and_then(|p| PathBuf::from(p).canonicalize().ok())

@@ -43,8 +43,8 @@ export interface AgentInfo {
 /** What a row offers next. */
 export type AgentAction = "install" | "sign-in" | null;
 
-/** `agent` is the one last picked in a chat, for the next new one. `runtimes` overrides where an agent's ACP runtime is. */
-export interface AssistantConfig { agent: AgentId; runtimes: Partial<Record<AgentId, string>> }
+/** `agent` is the one last picked in a chat, for the next new one. */
+export interface AssistantConfig { agent: AgentId }
 
 export type Tone = "ready" | "attention" | "quiet";
 
@@ -56,9 +56,10 @@ export function describeAgent(agent: AgentInfo): { state: string; tone: Tone; de
   if (!agent.runtime) {
     if (agent.id === "antigravity") return { state: "Not installed", tone: "quiet", detail: "Install the Antigravity CLI, then sign in with agy.", ready: false, action: null };
     if (agent.installable) return { state: "Not installed", tone: "quiet", detail: agent.installed ? "Glade can add what it needs to connect" : "Installs from the ACP Registry", ready: false, action: "install" };
+    const none = "The ACP Registry has no download for this computer";
     return agent.installed
-      ? { state: "Not set up", tone: "attention", detail: "Choose its ACP runtime under Options", ready: false, action: null }
-      : { state: "Not installed", tone: "quiet", detail: "", ready: false, action: null };
+      ? { state: "Not set up", tone: "attention", detail: none, ready: false, action: null }
+      : { state: "Not installed", tone: "quiet", detail: none, ready: false, action: null };
   }
   if (agent.auth === "login-required") return { state: "Sign in needed", tone: "attention", detail: "Not signed in", ready: false, action: "sign-in" };
   // It can't tell whether it is signed in, so this doesn't either.
@@ -103,7 +104,7 @@ export function remembered<T>(key: string, valid: (value: T) => boolean) {
 }
 const known = (id: string) => id in AGENT_NAMES;
 const agentsFound = remembered<AgentInfo[]>("glade-agents-v1", (agents) => Array.isArray(agents) && agents.length > 0 && agents.every((agent) => known(agent?.id)));
-const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent) && typeof config.runtimes === "object" && !!config.runtimes);
+const configRead = remembered<AssistantConfig>("glade-agent-config-v1", (config) => known(config.agent));
 
 /** The agents as they were last found, or null before the first time. They may have changed since: `getAgents` tells. */
 export const lastAgents = agentsFound.get;
@@ -120,12 +121,6 @@ export async function getConfig(): Promise<AssistantConfig> {
 export async function setDefaultAgent(agent: AgentId): Promise<void> {
   await invoke("assistant_set_default_agent", { agent });
   await getConfig();
-}
-
-/** Where to find an agent's ACP runtime, or "" to look for it again. */
-export async function setRuntime(agent: AgentId, executable: string): Promise<AssistantConfig> {
-  await invoke("assistant_set_runtime", { agent, executable });
-  return getConfig();
 }
 
 // Probing starts a few short processes per agent, so one result is shared until something changes.

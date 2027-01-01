@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AppWindow, ExternalLink, KeyRound, LoaderCircle, RefreshCw, SquareTerminal } from "lucide-react";
@@ -25,13 +25,8 @@ const ANTIGRAVITY_GUIDE = "https://antigravity.google/docs/cli/getting-started/"
 // The registry is fetched once per app session, in the background.
 let registryRefreshed = false;
 
-interface AgentListProps {
-  /** What opens under an agent from its Options button. `done` closes it. */
-  options?: (agent: AgentInfo, done: () => void) => ReactNode;
-}
-
 /** Every agent Glade knows, with what each needs to be connected: install, sign in, or nothing. */
-export function AgentList({ options }: AgentListProps) {
+export function AgentList() {
   const [agents, setAgents] = useState(lastAgents);
   const [failure, setFailure] = useState("");
   const alive = useRef(true);
@@ -45,16 +40,6 @@ export function AgentList({ options }: AgentListProps) {
     } catch (cause) { if (alive.current) setFailure(String(cause)); }
   }, []);
 
-  useEffect(() => {
-    alive.current = true;
-    void scan(false);
-    if (!registryRefreshed) {
-      registryRefreshed = true;
-      void invoke("assistant_refresh_registry").then(() => scan(true)).catch(() => { /* offline: the bundled or cached registry stays */ });
-    }
-    return () => { alive.current = false; };
-  }, [scan]);
-
   // An install can finish long after the click, or in another window.
   useEffect(() => {
     const onChange = () => void scan(false);
@@ -62,12 +47,25 @@ export function AgentList({ options }: AgentListProps) {
     return () => window.removeEventListener(AGENTS_CHANGED, onChange);
   }, [scan]);
 
+  useEffect(() => {
+    alive.current = true;
+    // Afresh each time, as an account may have been switched or signed out of outside Glade.
+    const look = () => void rescanAgents().catch(() => { /* `scan` shows it */ });
+    look();
+    window.addEventListener("focus", look);
+    if (!registryRefreshed) {
+      registryRefreshed = true;
+      void invoke("assistant_refresh_registry").then(() => scan(true)).catch(() => { /* offline: the bundled or cached registry stays */ });
+    }
+    return () => { alive.current = false; window.removeEventListener("focus", look); };
+  }, [scan]);
+
   if (failure && !agents) return <Row label="Couldn't look for your agents" hint={<span role="alert" className="text-destructive">{failure}</span>} />;
   return (
     <>
     <div className="assistant-agent-list" aria-busy={!agents}>
       {agents
-        ? agents.map((agent) => <AgentRow key={agent.id} agent={agent} options={options} rescan={scan} />)
+        ? agents.map((agent) => <AgentRow key={agent.id} agent={agent} />)
         : (Object.keys(AGENT_NAMES) as AgentId[]).map((id) => <AgentSkeleton key={id} agent={id} />)}
     </div>
     <ErrorLine className="pt-2">{failure && `Couldn't look for your agents: ${failure}`}</ErrorLine>
@@ -99,30 +97,14 @@ const Pending = ({ className }: { className: string }) => (
 const AgentTile = ({ agent }: { agent: AgentId }) =>
   <span className="assistant-agent-icon"><AgentIcon agent={agent} className="size-[18px]" /></span>;
 
-function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInfo; rescan: (refresh: boolean) => Promise<void> }) {
+function AgentRow({ agent }: { agent: AgentInfo }) {
   const { id } = agent;
   const installs = useAgentInstalls();
   const [step, setStep] = useState<SignIn>();
   const [signInError, setSignInError] = useState("");
-  const [editing, setEditing] = useState(false);
   const { error, attempt } = useAttempt();
-  const edit = useRef<HTMLButtonElement | null>(null);
-  // The one that fades out goes last, and is not to take this along.
-  const setEdit = (button: HTMLButtonElement | null) => { if (button) edit.current = button; };
-  const done = useCallback(() => {
-    setEditing(false);
-    // Back to the button that opened it, once it is there again.
-    requestAnimationFrame(() => edit.current?.focus({ preventScroll: true }));
-  }, []);
 
-  // Coming back from a browser or terminal sign-in shows its result.
   const away = step?.step === "terminal" || step?.step === "browser";
-  useEffect(() => {
-    if (!away) return;
-    const onFocus = () => void rescan(true);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [away, rescan]);
 
   async function signIn(method?: AuthChoice): Promise<void> {
     setSignInError("");
@@ -159,12 +141,8 @@ function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInf
   const byHand = id !== "antigravity" ? null : !agent.runtime ? "install" : agent.auth === "unknown" ? "sign-in" : null;
   // Not beside a button that says the same, such as Install.
   const showState = !installing && !away && (ready || (!action && !byHand));
-  const hasOptions = !!options && (agent.installed || !!agent.runtime);
   const canUpdate = !!agent.update && !action;
-  // One button of a row has a body, at its right end: filled for what the agent needs next, outlined once it needs nothing. A link has none.
-  const needs = action ?? (canUpdate ? "update" : hasOptions && !ready && !byHand ? "options" : null);
-  const panel = step?.step === "choose" || step?.step === "note" ? step.step : editing && hasOptions && !installing ? "options" : null;
-  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, hasOptions].join();
+  const doing = installing ? "installing" : step?.step === "terminal" ? "terminal" : step?.step === "loading" || step?.step === "browser" ? "signing-in" : [action, byHand, canUpdate].join();
 
   return (
     <Item
@@ -189,8 +167,8 @@ function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInf
         ) : step?.step === "loading" || step?.step === "browser" ? (
           <LoaderCircle role="img" aria-label="Signing in" className="size-3.5 text-muted-foreground motion-safe:animate-spin" />
         ) : (
-          <RowActions away={!!panel}>
-            {hasOptions && <Button ref={setEdit} variant={needs === "options" ? "secondary" : needs || byHand ? "ghost" : "outline"} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
+          <RowActions away={step?.step === "choose" || step?.step === "note"}>
+            {/* One button at most: filled for what the agent needs next, outlined when it may not need it. */}
             {/* A page on the web, so a link and not a button. */}
             {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}>Install instructions<ExternalLink aria-hidden className="size-3.5" /></Button>}
             {byHand === "sign-in" && <Button variant="outline" size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
@@ -213,7 +191,6 @@ function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInf
       </div>
       <ErrorLine>{installing ? "" : signInError || error || installs.errors[id] || ""}</ErrorLine>
       <AnimatePresence initial={false}>
-        {panel === "options" && <Panel key="options">{options!(agent, done)}</Panel>}
         {step?.step === "choose" && (
           <Panel key="choose" role="group" aria-label={`Sign in to ${agent.name}`}>
             <p className="text-[12px] leading-[1.5]">How do you want to sign in?</p>

@@ -1,6 +1,6 @@
 //! A private ACP connection per turn. Glade supplies the transcript and owns edits.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -81,14 +81,6 @@ pub struct AssistantStatus {
 pub struct AssistantConfig {
     /// The agent a new chat starts with: the one last picked in a chat. Chats keep their own.
     pub agent: Provider,
-    /// Overrides where an agent's ACP entry is found.
-    pub runtimes: BTreeMap<Provider, String>,
-}
-
-impl AssistantConfig {
-    fn entry(&self, agent: Provider, root: Option<&Path>) -> Option<PathBuf> {
-        assistant_launch::locate(agent, root, self.runtimes.get(&agent).map(String::as_str))
-    }
 }
 
 #[tauri::command]
@@ -103,15 +95,9 @@ pub fn assistant_get_config() -> Result<AssistantConfig, String> {
     parse_assistant_config(&data)
 }
 
+/// What older versions also saved here, such as a model or a runtime path, is ignored.
 fn parse_assistant_config(data: &[u8]) -> Result<AssistantConfig, String> {
-    let value: serde_json::Value = serde_json::from_slice(data).map_err(|_| "AI settings could not be parsed")?;
-    // Before 2027-01-02 there was one runtime, for the agent in use. The old Gemini one is not valid for agy.
-    let only = value["executable"].as_str().filter(|_| value["agent"] != "gemini").unwrap_or_default().trim().to_owned();
-    let mut settings: AssistantConfig = serde_json::from_value(value).map_err(|_| "AI settings could not be parsed")?;
-    if !only.is_empty() {
-        settings.runtimes.entry(settings.agent).or_insert(only);
-    }
-    Ok(settings)
+    serde_json::from_slice(data).map_err(|_| "AI settings could not be parsed".into())
 }
 
 /// Changes the saved settings, one change at a time: windows share them.
@@ -136,28 +122,9 @@ pub fn assistant_set_default_agent(agent: Provider) -> Result<(), String> {
     change_config(|settings| settings.agent = agent)
 }
 
-/// Where to find an agent's ACP entry; empty to look for it again.
-#[tauri::command]
-pub fn assistant_set_runtime(agent: Provider, executable: String) -> Result<(), String> {
-    let executable = executable.trim().to_owned();
-    if executable.len() > 4096 {
-        return Err("This setting is too long".into());
-    }
-    if !executable.is_empty() && !Path::new(&executable).is_file() {
-        return Err("Choose an existing ACP executable or JavaScript entry file".into());
-    }
-    change_config(|settings| {
-        if executable.is_empty() {
-            settings.runtimes.remove(&agent);
-        } else {
-            settings.runtimes.insert(agent, executable);
-        }
-    })
-}
-
 /// The entry Glade would start for an agent.
 fn entry(agent: Provider, root: Option<&Path>) -> Option<PathBuf> {
-    assistant_get_config().unwrap_or_default().entry(agent, root)
+    assistant_launch::locate(agent, root)
 }
 
 /// Async so the first lookup, which may wait on the login shell's PATH, stays off the main thread.
@@ -191,40 +158,10 @@ fn status_for(agent: Provider, root: Option<&Path>) -> AssistantStatus {
 pub async fn assistant_agents(window: tauri::Window) -> Result<Vec<assistant_agents::AgentInfo>, String> {
     let root = window.state::<Workspaces>().root(window.label());
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = assistant_get_config().unwrap_or_default();
-        assistant_agents::detect(&|provider| settings.entry(provider, root.as_deref()))
+        assistant_agents::detect(&|provider| entry(provider, root.as_deref()))
     })
     .await
     .map_err(|_| "Could not look for installed agents".to_owned())
-}
-
-/// Starts an agent once, to see that it answers.
-#[tauri::command]
-pub async fn assistant_check(window: tauri::Window, agent: Provider) -> Result<(), String> {
-    let root = window.state::<Workspaces>().root(window.label());
-    let status = status_for(agent, root.as_deref());
-    if let Some(reason) = status.reason {
-        return Err(reason);
-    }
-    let path = entry(agent, root.as_deref()).ok_or("The assistant's agent was not found")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "Could not start the assistant runtime")?;
-        let (_sender, receiver) = watch::channel(false);
-        runtime.block_on(tokio::task::LocalSet::new().run_until(async {
-            tokio::time::timeout(
-                Duration::from_secs(30),
-                run_agent(agent, path, "", String::new(), receiver, |_| Ok(())),
-            )
-            .await
-            .map_err(|_| "Connection check timed out".to_owned())??;
-            Ok(())
-        }))
-    })
-    .await
-    .map_err(|_| "Connection check stopped unexpectedly".to_owned())?
 }
 
 #[derive(Serialize)]
@@ -360,9 +297,10 @@ pub async fn assistant_prompt(
     let (reply, answer) = tokio::sync::oneshot::channel();
     let emit: assistant_host::Emit = Arc::new(move |event| on_event.send(event).map_err(|_| "Assistant view closed".to_owned()));
     let next = if next.trim().is_empty() { prompt.clone() } else { next };
+    let account = account_mark(agent).await;
     hosts.send(
         window.label(),
-        assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) },
+        assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window), account },
         assistant_host::Turn { conversation, full: prompt, next, emit, stop: receiver, reply, mode: mode.filter(|m| !m.is_empty() && m.len() <= 64) },
     )?;
     answer.await.map_err(|_| "The assistant stopped unexpectedly".to_owned())?
@@ -376,7 +314,13 @@ pub async fn assistant_warm(window: tauri::Window, hosts: tauri::State<'_, Agent
         .await
         .map_err(|_| "Could not check the assistant".to_owned())?;
     let Some(path) = path else { return Ok(false) };
-    hosts.warm(window.label(), assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window) })
+    let account = account_mark(agent).await;
+    hosts.warm(window.label(), assistant_host::HostKey { provider: agent, entry: path, model: String::new(), folder: agent_folder(&window), file: open_file(&window), account })
+}
+
+/// Which account an agent is signed in with now, read off the main thread.
+async fn account_mark(agent: Provider) -> u64 {
+    tauri::async_runtime::spawn_blocking(move || assistant_agents::account_mark(agent.id())).await.unwrap_or_default()
 }
 
 /// Where the agent works: the open notes folder, which its own tools read and change. A window
@@ -405,9 +349,10 @@ pub fn assistant_session_options(window: tauri::Window, hosts: tauri::State<'_, 
 #[tauri::command]
 pub async fn assistant_agent_options(window: tauri::Window, provider: Provider) -> Result<serde_json::Value, String> {
     let root = window.state::<Workspaces>().root(window.label());
-    let entry = assistant_get_config()?.entry(provider, root.as_deref())
+    let entry = entry(provider, root.as_deref())
         .ok_or("This agent is not set up yet")?;
-    assistant_host::catalog(assistant_host::HostKey { provider, entry, model: String::new(), folder: agent_folder(&window), file: open_file(&window) }).await
+    let account = account_mark(provider).await;
+    assistant_host::catalog(assistant_host::HostKey { provider, entry, model: String::new(), folder: agent_folder(&window), file: open_file(&window), account }).await
 }
 
 /// Change an advertised option on a ready session, and use it for subsequent turns.
@@ -499,6 +444,8 @@ impl Drop for ProcessGroup {
     }
 }
 
+/// One message to an agent of its own. The app itself uses the warm agents in `assistant_host`.
+#[cfg(test)]
 async fn run_agent(
     provider: Provider,
     entry: PathBuf,
@@ -550,6 +497,7 @@ pub(crate) fn agent_command(launch: &Launch, home: &Path, folder: Option<&Path>,
     Ok(command)
 }
 
+#[cfg(test)]
 async fn run_agent_in(
     launch: Launch,
     prompt: String,
@@ -1066,20 +1014,18 @@ mod tests {
     }
 
     #[test]
-    fn legacy_gemini_config_does_not_run_the_old_executable() {
+    fn legacy_gemini_config_moves_to_antigravity() {
         let config = parse_assistant_config(br#"{"agent":"gemini","executable":"/old/gemini","model":"old-model"}"#).unwrap();
         assert_eq!(config.agent, Provider::Antigravity);
-        assert!(config.runtimes.is_empty());
     }
 
     #[test]
-    fn the_one_runtime_saved_before_stays_with_its_agent() {
-        let config = parse_assistant_config(br#"{"agent":"claude","executable":" /mine/claude ","model":"old-model"}"#).unwrap();
-        assert_eq!(config.agent, Provider::Claude);
-        assert_eq!(config.runtimes, BTreeMap::from([(Provider::Claude, "/mine/claude".to_owned())]));
-        let saved = serde_json::to_vec(&config).unwrap();
-        assert_eq!(parse_assistant_config(&saved).unwrap().runtimes, config.runtimes);
-        assert!(!String::from_utf8(saved).unwrap().contains("executable"));
+    fn a_runtime_path_saved_before_is_ignored() {
+        for old in [&br#"{"agent":"claude","executable":"/mine/claude","model":"old"}"#[..], br#"{"agent":"claude","runtimes":{"claude":"/mine/claude"}}"#] {
+            let config = parse_assistant_config(old).unwrap();
+            assert_eq!(config.agent, Provider::Claude);
+            assert_eq!(serde_json::to_value(&config).unwrap(), serde_json::json!({ "agent": "claude" }));
+        }
     }
 
     #[test]
@@ -1097,7 +1043,7 @@ mod tests {
         let entry = PathBuf::from(std::env::var_os("GLADE_AGY_TEST_ENTRY").expect("Set GLADE_AGY_TEST_ENTRY"));
         let notes = tempfile::tempdir().unwrap();
         let hosts = assistant_host::AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Antigravity, entry, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
+        let key = assistant_host::HostKey { provider: Provider::Antigravity, entry, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None, account: 0 };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             match hosts.warm("antigravity-test", key.clone()) {
@@ -1199,7 +1145,7 @@ mod tests {
     fn a_warm_agent_keeps_one_session_per_conversation() {
         let (_parent, _directory, script) = fixture_directory();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut stops = Vec::new();
         let mut turn = |conversation: &str, message: &str| {
@@ -1243,7 +1189,7 @@ mod tests {
         let (_parent, _directory, script) = fixture_directory();
         let notes = tempfile::tempdir().unwrap();
         let hosts = AgentHosts::default();
-        let key = |provider: Provider| assistant_host::HostKey { provider, entry: script.clone(), model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
+        let key = |provider: Provider| assistant_host::HostKey { provider, entry: script.clone(), model: String::new(), folder: Some(notes.path().to_path_buf()), file: None, account: 0 };
         // Both can start the plain fixture as it is.
         let (one, other) = (key(Provider::Opencode), key(Provider::Antigravity));
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -1273,6 +1219,11 @@ mod tests {
         assert_eq!(turn(&one, "b", "more"), "fixture-2:echo:more (next)");
         assert!(hosts.warm("window", one.clone()).unwrap() && hosts.warm("window", other.clone()).unwrap(), "both keep running");
 
+        // Signed in with another account: a new process, which has seen nothing yet.
+        let switched = assistant_host::HostKey { account: 1, ..one.clone() };
+        assert_eq!(turn(&switched, "b", "again"), "fixture-1:echo:again (full)");
+        assert!(hosts.warm("window", other.clone()).unwrap(), "the other agent goes on");
+
         // Agents that worked in another folder are stopped.
         let elsewhere = tempfile::tempdir().unwrap();
         hosts.warm("window", assistant_host::HostKey { folder: Some(elsewhere.path().to_path_buf()), ..one.clone() }).unwrap();
@@ -1287,7 +1238,7 @@ mod tests {
         let (_parent, _directory, script) = fixture_directory();
         let notes = tempfile::tempdir().unwrap();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.path().to_path_buf()), file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let turn = |conversation: &str, message: &str, choice: Option<&'static str>| {
             let (reply, answer) = tokio::sync::oneshot::channel();
@@ -1402,7 +1353,7 @@ mod tests {
         std::fs::create_dir_all(&notes).unwrap();
         std::fs::write(notes.join("plan.md"), "---\ntags: [work]\n---\n# Plan\n\nsaved\n").unwrap();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.clone()), file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: Some(notes.clone()), file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let (reply, answer) = tokio::sync::oneshot::channel();
         let text = Arc::new(Mutex::new(String::new()));
@@ -1431,7 +1382,7 @@ mod tests {
     #[test]
     fn model_discovery_uses_a_separate_session_without_a_prompt() {
         let (_parent, _directory, script) = fixture_directory();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let options = runtime.block_on(assistant_host::catalog(key)).unwrap();
         assert_eq!(options[0]["currentValue"], "standard");
@@ -1442,7 +1393,7 @@ mod tests {
     fn model_and_effort_choices_follow_sessions_and_update_dependent_options() {
         let (_parent, _directory, script) = fixture_directory();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         hosts.warm("window", key.clone()).unwrap();
         let started = std::time::Instant::now();
@@ -1480,7 +1431,7 @@ mod tests {
     fn a_warm_agent_switches_to_the_chosen_mode() {
         let (_parent, _directory, script) = fixture_directory();
         let hosts = AgentHosts::default();
-        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None };
+        let key = assistant_host::HostKey { provider: Provider::Opencode, entry: script, model: String::new(), folder: None, file: None, account: 0 };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let turn = |conversation: &str, mode: Option<&str>| {
             let (reply, answer) = tokio::sync::oneshot::channel();
@@ -1511,6 +1462,11 @@ mod tests {
         assert!(scenario("auth-error").0.unwrap_err().contains("sign-in"));
     }
 
+    /// The agent a live check starts: `GLADE_LIVE_ENTRY`, else the one Glade finds.
+    fn live_entry(provider: Provider) -> Option<PathBuf> {
+        std::env::var_os("GLADE_LIVE_ENTRY").map(PathBuf::from).or_else(|| assistant_launch::locate(provider, None))
+    }
+
     /// `GLADE_LIVE_AGENT=opencode GLADE_LIVE_MODEL=opencode/big-pickle cargo test --lib live_agent_smoke -- --ignored`
     #[test]
     #[ignore = "Starts a real installed agent inside the sandbox and makes a live model request"]
@@ -1518,8 +1474,7 @@ mod tests {
         let agent = std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into());
         let provider = Provider::from_id(&agent).expect("GLADE_LIVE_AGENT names a known agent");
         let model = std::env::var("GLADE_LIVE_MODEL").unwrap_or_default();
-        let entry = std::env::var("GLADE_LIVE_ENTRY").ok();
-        let path = assistant_launch::locate(provider, None, entry.as_deref()).unwrap_or_else(|| panic!(
+        let path = live_entry(provider).unwrap_or_else(|| panic!(
             "No ACP entry for {} was found. Install the agent (and its adapter from Settings → AI, if it needs one), or set GLADE_LIVE_ENTRY.",
             provider.name()
         ));
@@ -1574,7 +1529,7 @@ mod tests {
             .block_on(assistant_registry::install(provider, |p| if p.stage != "downloading" { println!("{} {:?}", p.stage, started.elapsed()) }, receiver))
             .expect("install");
         println!("installed {installed:?} in {:?}", started.elapsed());
-        let entry = assistant_launch::locate(provider, None, None).expect("the install is found");
+        let entry = assistant_launch::locate(provider, None).expect("the install is found");
         assert_eq!(entry, installed.entry, "Glade's install is what runs (no system copy in a scratch config)");
         let (_stop, receiver) = watch::channel(false);
         let text = Arc::new(Mutex::new(String::new()));
@@ -1601,8 +1556,8 @@ mod tests {
     #[ignore = "Starts a real installed agent and makes live model requests"]
     fn live_warm_agent() {
         let provider = Provider::from_id(&std::env::var("GLADE_LIVE_AGENT").unwrap_or_else(|_| "codex".into())).unwrap();
-        let entry = assistant_launch::locate(provider, None, std::env::var("GLADE_LIVE_ENTRY").ok().as_deref()).expect("installed agent");
-        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default(), folder: None, file: None };
+        let entry = live_entry(provider).expect("installed agent");
+        let key = assistant_host::HostKey { provider, entry, model: std::env::var("GLADE_LIVE_MODEL").unwrap_or_default(), folder: None, file: None, account: 0 };
         let hosts = AgentHosts::default();
         let started = std::time::Instant::now();
         while !hosts.warm("live", key.clone()).unwrap() {
@@ -1648,7 +1603,7 @@ mod tests {
     #[test]
     #[ignore = "Requires GLADE_CODEX_ACP and a signed-in Codex account; makes a live model request"]
     fn live_codex_acp_smoke() {
-        let path = assistant_launch::locate(Provider::Codex, None, None).expect("Set GLADE_CODEX_ACP to an installed adapter");
+        let path = assistant_launch::locate(Provider::Codex, None).expect("Set GLADE_CODEX_ACP to an installed adapter");
         let (_stop, receiver) = watch::channel(false);
         let output = Arc::new(Mutex::new(String::new()));
         let sink = output.clone();

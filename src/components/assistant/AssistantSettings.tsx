@@ -1,39 +1,12 @@
-import { useEffect, useId, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tip } from "@/components/ui/tooltip";
-import { ActionButton, ErrorLine, PANEL_ACTIONS, PanelError, Row, Section, useAttempt } from "@/components/SettingsParts";
+import { useState } from "react";
+import { ActionButton, ErrorLine, Row, Section, useAttempt } from "@/components/SettingsParts";
 import { Swap } from "@/components/sync/Morph";
-import { AGENTS_CHANGED, getConfig, lastConfig, rescanAgents, setRuntime, type AgentId, type AgentInfo } from "@/lib/assistantAgents";
 import { AgentList, LookAgain } from "@/components/assistant/AgentList";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { useAssistant } from "@/store/assistant";
 
 /** Settings → AI: the agents and the saved chats. What an agent may do is its mode, picked in the chat. */
 export function AssistantSettings() {
-  const [config, setConfig] = useState(lastConfig);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    const load = () => void getConfig()
-      .then((value) => { if (active) { setConfig(value); setError(""); } })
-      .catch((cause) => { if (active) setError(String(cause)); });
-    load();
-    window.addEventListener(AGENTS_CHANGED, load);
-    return () => { active = false; window.removeEventListener(AGENTS_CHANGED, load); };
-  }, []);
-
-  async function saveRuntime(agent: AgentId, executable: string) {
-    setConfig(await setRuntime(agent, executable));
-    // Whether an agent is found depends on the runtime chosen for it.
-    void rescanAgents().catch(() => {});
-  }
-
   return (
     <div aria-label="AI settings" className="flex flex-col gap-8">
       <Section
@@ -41,8 +14,7 @@ export function AssistantSettings() {
         description="Connect any of these and pick their models in the chat. They work in your open notes folder, and what they read is sent to their model service, through your account there."
         action={<LookAgain />}
       >
-        <AgentList options={(agent, done) => <AgentOptions agent={agent} saved={config?.runtimes[agent.id] ?? ""} onSave={saveRuntime} onDone={done} />} />
-        <ErrorLine className="pt-2">{error}</ErrorLine>
+        <AgentList />
       </Section>
 
       <SavedChats />
@@ -69,51 +41,5 @@ function SavedChats() {
       </Row>
       <ErrorLine className="pb-2">{error}</ErrorLine>
     </Section>
-  );
-}
-
-/** What is rarely needed about an agent. Saving starts it once, to see that it still answers. */
-function AgentOptions({ agent, saved, onSave, onDone }: { agent: AgentInfo; saved: string; onSave: (agent: AgentId, executable: string) => Promise<void>; onDone: () => void }) {
-  const { id, name } = agent;
-  const [executable, setExecutable] = useState(saved);
-  const [answered, setAnswered] = useState(false);
-  const { busy, error, attempt } = useAttempt();
-  const picker = useAttempt();
-  const fields = useId();
-  const next = executable.trim();
-  const changed = next !== saved;
-
-  const saveAndCheck = () => attempt(async () => {
-    setAnswered(false);
-    if (changed) await onSave(id, next);
-    await invoke("assistant_check", { agent: id });
-    setAnswered(true);
-  });
-  const choose = () => picker.attempt(async () => {
-    const path = await open({ multiple: false, directory: false, title: `Choose the ${name} ACP executable or entry file` });
-    if (typeof path === "string") { setExecutable(path); setAnswered(false); }
-  });
-
-  return (
-    <form aria-label={`Options for ${name}`} onSubmit={(event) => { event.preventDefault(); void saveAndCheck(); }}>
-      <p className="text-[12px] leading-[1.5] text-muted-foreground">
-        {id === "antigravity"
-          ? "Antigravity uses your own profile, including its settings, permissions, hooks and plugins. Choose its model and thinking level in the chat."
-          : `${name} runs with a private home that holds only its sign-in, not your own settings for it. Choose its model in the chat.`}
-      </p>
-      <Label htmlFor={`${fields}-runtime`} className="mt-3 mb-1 block text-[12px]">ACP runtime</Label>
-      <div className="flex gap-2">
-        <Input id={`${fields}-runtime`} autoFocus autoComplete="off" spellCheck={false} disabled={busy} placeholder={(!saved && agent.runtime) || "Detect automatically"} className="h-8 min-w-0 flex-1 bg-tile md:text-[13px]" value={executable} onChange={(event) => { setExecutable(event.target.value); setAnswered(false); }} />
-        <Tip label="Choose a file"><Button type="button" variant="outline" size="icon-sm" aria-label="Choose the ACP runtime" disabled={busy} onClick={() => void choose()}><FolderOpen /></Button></Tip>
-      </div>
-      <p className="mt-1 text-[12px] leading-[1.5] text-muted-foreground">Leave empty to use the one Glade finds.</p>
-      <PanelError>{error || picker.error}</PanelError>
-      <div className={PANEL_ACTIONS}>
-        <p role="status" className="mr-auto text-[12px] text-muted-foreground">{busy ? `Waiting for ${name} to answer…` : answered ? `${name} answered.` : ""}</p>
-        <Button type="button" variant="ghost" size="sm" onClick={onDone}>{changed ? "Cancel" : "Close"}</Button>
-        {/* After a failed check, the same runtime can be tried again. */}
-        <ActionButton type="submit" variant="default" busy={busy} disabled={!changed && !error}>Save</ActionButton>
-      </div>
-    </form>
   );
 }

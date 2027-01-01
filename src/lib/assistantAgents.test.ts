@@ -36,7 +36,7 @@ describe("describeAgent", () => {
   it("offers an install from the registry when nothing can run yet", () => {
     expect(describeAgent(agent({ installed: false, runtime: null, installable: true }))).toMatchObject({ state: "Not installed", action: "install", detail: "Installs from the ACP Registry" });
     expect(describeAgent(agent({ installed: true, runtime: null, installable: true })).detail).toBe("Glade can add what it needs to connect");
-    expect(describeAgent(agent({ installed: true, runtime: null, installable: false }))).toMatchObject({ state: "Not set up", action: null });
+    expect(describeAgent(agent({ installed: true, runtime: null, installable: false }))).toMatchObject({ state: "Not set up", action: null, detail: "The ACP Registry has no download for this computer" });
   });
 
   it("says when Glade installed the agent", () => {
@@ -101,7 +101,7 @@ describe("the agent a new chat starts with", () => {
   const start = async (agents: AgentInfo[], last: string) => {
     vi.resetModules();
     localStorage.clear();
-    vi.mocked(invoke).mockImplementation(async (command) => command === "assistant_agents" ? agents : command === "assistant_get_config" ? { agent: last, runtimes: {} } : null);
+    vi.mocked(invoke).mockImplementation(async (command) => command === "assistant_agents" ? agents : command === "assistant_get_config" ? { agent: last } : null);
     return import("./assistantAgents");
   };
   const claude = agent({ id: "claude" });

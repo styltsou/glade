@@ -212,7 +212,7 @@ it("goes on with another connected agent's model, and new chats start there", as
     switch (command) {
       case "assistant_status": return { agent: args.agent, available: true, supported: true };
       case "assistant_agents": return ["codex", "claude"].map((id) => ({ id, runtime: `/bin/${id}`, installed: true, supported: true, auth: "signed-in" }));
-      case "assistant_get_config": return { agent: last, runtimes: {} };
+      case "assistant_get_config": return { agent: last };
       case "assistant_set_default_agent": last = args.agent; return null;
       case "assistant_warm": return true;
       case "assistant_agent_options": return offered[args.provider];
