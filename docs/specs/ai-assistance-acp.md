@@ -74,7 +74,7 @@ For trying current source builds without a release, see [Try the latest Glade](.
   - **Failures:** an edit that can't be placed (text not found, or found more than once) changes nothing and says why.
   - **Live check:** OpenCode, using Glade's instructions, removed the checked items from a test list correctly.
 - **File actions (chats from before 2026-11-30):** the agent could rename titles, files and folders (`<glade-rename>`), move notes and folders into a folder (`<glade-move>`), delete them to the system trash (`<glade-delete>`), and create notes with their text or folders (`<glade-create>`). Renames, moves and deletes act only on attached notes and folders containing them; creating works anywhere in the open folder, never over an existing file, and creates missing parent folders. These run in order once the answer is complete. Each message carries the folder layout (up to 300 folders).
-  - **Approval:** file and folder renames, moves and deletes wait for one approval card per answer: Allow once, Allow for this chat, Always allow (revocable in Settings → AI) or Don't allow. Title changes and text edits do not wait.
+  - **Approval:** file and folder renames, moves and deletes wait for one approval card per answer: Allow once, Allow for this chat or Don't allow (an Always allow choice was removed on 2027-01-01). Title changes and text edits do not wait.
   - **Creating** needs no approval.
   - **Undo:** moves are undone by moving back, deletes by restoring from the trash, a created note by moving it to the trash while unchanged, and a created folder by removing it while empty.
 - **Note identity:** a note is identified by its path; Glade writes no IDs into notes.

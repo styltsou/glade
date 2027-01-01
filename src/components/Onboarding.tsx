@@ -201,7 +201,7 @@ export function Onboarding() {
               <div className="-my-2"><LookAgain /></div>
             </div>
             <p className="mt-1 mb-2.5 text-[13px] leading-relaxed text-muted-foreground">
-              Ask about your notes and change them with a coding agent you already use. It works in your notes folder with its own tools and asks before anything beyond editing notes. You can set this up later in Settings → AI.
+              Ask about your notes and change them with a coding agent you already use. It works in your notes folder with its own tools, and the mode you pick in the chat decides when it asks first. You can set this up later in Settings → AI.
             </p>
             <AgentList selected={assistant.agent} onSelect={chooseAgent} />
           </section>

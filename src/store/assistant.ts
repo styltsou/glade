@@ -108,8 +108,6 @@ interface AssistantState {
   /** Saved chats of each folder or file, most recent first. */
   history: Record<string, ChatSummary[]>;
   runs: Record<string, ChatRun | undefined>;
-  /** Kinds of file action allowed without asking, in every chat, until revoked in Settings. */
-  alwaysAllowed: ApprovalKind[];
   /** The agent in use (from its status), and the mode chosen for each agent, by agent id. */
   agent: string | null;
   modes: Record<string, string>;
@@ -122,7 +120,6 @@ interface AssistantState {
   answerApproval(scope: string, messageId: string, decision: ApprovalDecision): void;
   /** Answers an agent's permission request with one of its options, or none to decline. */
   answerPermission(scope: string, messageId: string, requestId: string, optionId: string | null): void;
-  revokeAlwaysAllowed(kind: ApprovalKind): void;
   toggle(): void;
   setOpen(open: boolean): void;
   setWidth(width: number): void;
@@ -316,7 +313,6 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   chats: {},
   history: {},
   runs: {},
-  alwaysAllowed: [],
   agent: null,
   modes: {},
   optionDefaults: {},
@@ -348,7 +344,6 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
       set((s) => ({ chats: { ...s.chats, [scope]: { ...chat, ...(allowed ? { allowed } : {}), messages: chat.messages.map((m) => m.id === messageId ? { ...m, approval: { ...m.approval!, decision } } : m) } } }));
       touch(scope);
     }
-    if (decision === "always") set((s) => ({ alwaysAllowed: [...new Set([...s.alwaysAllowed, ...kinds])] }));
     resolve(decision);
   },
   answerPermission: (scope, messageId, requestId, optionId) => {
@@ -361,7 +356,6 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
     touch(scope);
     void answerPermission(requestId, option ? option.id : null);
   },
-  revokeAlwaysAllowed: (kind) => set((s) => ({ alwaysAllowed: s.alwaysAllowed.filter((k) => k !== kind) })),
   moveReferences: (move) => {
     const nextScope = movedScope(move.scope, move);
     set((s) => {
@@ -701,7 +695,7 @@ export const useAssistant = create<AssistantState>()(persist((set, get) => {
   name: "glade-assistant-v1",
   version: 1,
   // Chats live in Glade's app data; the window only remembers the panel.
-  partialize: ({ open, width, layout, alwaysAllowed, modes, optionDefaults }) => ({ open, width, layout, alwaysAllowed, modes, optionDefaults }),
+  partialize: ({ open, width, layout, modes, optionDefaults }) => ({ open, width, layout, modes, optionDefaults }),
   // Version 0 kept chats in window storage. They move to app data once, then leave it.
   migrate: (persisted, version) => {
     const state = (persisted ?? {}) as { open?: boolean; width?: number; chats?: Record<string, Conversation> };

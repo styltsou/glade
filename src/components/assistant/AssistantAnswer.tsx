@@ -82,11 +82,11 @@ function EditLine({ edit }: { edit: AppliedEdit }) {
 const DECIDED: Record<ApprovalDecision, string> = {
   once: "Allowed once",
   chat: "Allowed for the rest of this chat",
-  always: "Always allowed. You can change this in Settings → AI.",
+  always: "Always allowed",
   deny: "Not allowed",
 };
 
-/** File actions waiting for a yes: allow once, for this chat, always, or not at all. */
+/** File actions waiting for a yes: allow once, for this chat, or not at all. */
 function ApprovalCard({ approval, waiting, onAnswer }: { approval: NonNullable<ChatMessage["approval"]>; waiting: boolean; onAnswer: (decision: ApprovalDecision) => void }) {
   const decided = approval.decision;
   const state = decided ?? (waiting ? "waiting" : "expired");
@@ -105,9 +105,6 @@ function ApprovalCard({ approval, waiting, onAnswer }: { approval: NonNullable<C
         <div className="assistant-approval-actions">
           <Button size="sm" autoFocus onClick={() => onAnswer("once")}>Allow once</Button>
           <Button size="sm" variant="outline" onClick={() => onAnswer("chat")}>Allow for this chat</Button>
-          <Tip label="Allow this kind of change in every chat. Settings → AI can take it back.">
-            <Button size="sm" variant="outline" onClick={() => onAnswer("always")}>Always allow</Button>
-          </Tip>
           <Button size="sm" variant="ghost" onClick={() => onAnswer("deny")}>Don't allow</Button>
         </div>
       )}

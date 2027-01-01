@@ -61,7 +61,7 @@ vi.mock("@/lib/assistant", async (original) => ({
 }));
 
 beforeEach(() => {
-  localStorage.clear(); saved.clear(); useAssistant.setState({ chats: {}, history: {}, runs: {}, alwaysAllowed: [], agent: null, optionDefaults: {} }); vi.mocked(runAssistant).mockClear();
+  localStorage.clear(); saved.clear(); useAssistant.setState({ chats: {}, history: {}, runs: {}, agent: null, optionDefaults: {} }); vi.mocked(runAssistant).mockClear();
   store.moveEntry.mockReset().mockResolvedValue(null);
   store.deleteEntry.mockReset().mockResolvedValue(null);
   store.commitTitle.mockReset().mockImplementation(async (path, title) => {

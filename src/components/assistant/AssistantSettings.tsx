@@ -12,17 +12,9 @@ import { AGENTS_CHANGED, rescanAgents, type AgentInfo, type AssistantConfig } fr
 import { AgentList, LookAgain } from "@/components/assistant/AgentList";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { useAssistant } from "@/store/assistant";
-import type { ApprovalKind } from "@/lib/assistantEdits";
 
-const ALLOWED_LABELS: Record<ApprovalKind, string> = {
-  rename: "Renaming files and folders",
-  move: "Moving files and folders",
-  delete: "Deleting files and folders",
-};
-
-/** Settings → AI: the agents, what they may do, and the saved chats. */
+/** Settings → AI: the agents and the saved chats. What an agent may do is its mode, picked in the chat. */
 export function AssistantSettings() {
-  const alwaysAllowed = useAssistant((s) => s.alwaysAllowed);
   const [config, setConfig] = useState<AssistantConfig>();
   const [error, setError] = useState("");
 
@@ -56,17 +48,6 @@ export function AssistantSettings() {
           options={(agent, done) => <AgentOptions agent={agent} config={config} onSave={save} onDone={done} />}
         />
         <ErrorLine className="pt-2">{error}</ErrorLine>
-      </Section>
-
-      <Section
-        heading="Permissions"
-        description="The mode you pick in the chat decides when an agent asks first. Some modes allow commands, moves and deletions inside your notes folder without asking."
-      >
-        {alwaysAllowed.map((kind) => (
-          <Row key={kind} label={ALLOWED_LABELS[kind]} hint="Allowed in older chats without asking.">
-            <Button variant="outline" size="sm" aria-label={`Ask again before ${ALLOWED_LABELS[kind].toLowerCase()}`} onClick={() => useAssistant.getState().revokeAlwaysAllowed(kind)}>Ask again</Button>
-          </Row>
-        ))}
       </Section>
 
       <SavedChats />
@@ -137,7 +118,7 @@ function AgentOptions({ agent, config, onSave, onDone }: { agent: AgentInfo; con
         <p role="status" className="mr-auto text-[12px] text-muted-foreground">{busy ? `Waiting for ${name} to answer…` : answered ? `${name} answered.` : ""}</p>
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>{changed ? "Cancel" : "Close"}</Button>
         {/* After a failed check, the same runtime can be tried again. */}
-        <ActionButton type="submit" variant="default" busy={busy} disabled={!changed && !error}>Save and check</ActionButton>
+        <ActionButton type="submit" variant="default" busy={busy} disabled={!changed && !error}>Save</ActionButton>
       </div>
     </form>
   );

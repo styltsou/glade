@@ -93,7 +93,7 @@ const requests = [
   { kind: "delete" as const, target: "folder" as const, label: "Delete folder “old drafts” (to the system trash)" },
 ];
 
-it("asks before file actions: once, for this chat, always, or not", async () => {
+it("asks before file actions: once, for this chat, or not", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(host);
   const onApprove = vi.fn();
@@ -102,7 +102,7 @@ it("asks before file actions: once, for this chat, always, or not", async () => 
   expect(host.querySelector(".assistant-approval-title")!.textContent).toBe("Allow these changes?");
   expect([...host.querySelectorAll(".assistant-approval-list li")].map((li) => li.textContent)).toEqual(requests.map((r) => r.label));
   const buttons = [...host.querySelectorAll<HTMLButtonElement>(".assistant-approval-actions button")];
-  expect(buttons.map((b) => b.textContent)).toEqual(["Allow once", "Allow for this chat", "Always allow", "Don't allow"]);
+  expect(buttons.map((b) => b.textContent)).toEqual(["Allow once", "Allow for this chat", "Don't allow"]);
   await act(async () => buttons[1].click());
   expect(onApprove).toHaveBeenCalledWith("chat");
 });

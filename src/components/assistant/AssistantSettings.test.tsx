@@ -8,8 +8,7 @@ import { AssistantSettings } from "./AssistantSettings";
 
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
-const state = vi.hoisted(() => ({ alwaysAllowed: [] as string[] }));
-vi.mock("@/store/assistant", () => ({ useAssistant: (select: (value: typeof state) => unknown) => select(state) }));
+vi.mock("@/store/assistant", () => ({ useAssistant: {} }));
 
 let config: AssistantConfig;
 let refusal: string | null;
@@ -32,7 +31,6 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   config = { agent: "codex", executable: "" };
   refusal = null;
-  state.alwaysAllowed = [];
   vi.mocked(invoke).mockReset().mockImplementation(async (command, args) => {
     if (command === "assistant_get_config") return config;
     if (command === "assistant_save_config") { config = (args as { config: AssistantConfig }).config; return null; }
@@ -50,16 +48,6 @@ async function show() {
   await act(async () => root.render(<TooltipProvider><AssistantSettings /></TooltipProvider>));
   await act(async () => { await vi.waitFor(() => expect(host.querySelector('[aria-busy="true"]')).toBeNull()); });
 }
-
-it("explains agent-controlled permissions, and lists what older chats were allowed", async () => {
-  await show();
-  expect(host.textContent).toContain("Some modes allow commands, moves and deletions inside your notes folder without asking.");
-  expect(button("Ask again before deleting files and folders")).toBeUndefined();
-  await act(async () => root.unmount());
-  state.alwaysAllowed = ["delete"];
-  await show();
-  expect(button("Ask again before deleting files and folders")).toBeDefined();
-});
 
 it("switches to another agent, without the last one's runtime", async () => {
   config = { agent: "codex", executable: "/mine/codex" };
@@ -87,19 +75,19 @@ it("saves an agent's options and checks that it answers with them", async () => 
   await show();
   await click("Options for Codex");
   expect(field("ACP runtime").placeholder).toBe("/bin/codex");
-  expect(button("Save and check")!.disabled).toBe(true);
+  expect(button("Save")!.disabled).toBe(true);
 
   refusal = "The agent did not start";
   await type("ACP runtime", " /mine/codex ");
-  await click("Save and check");
+  await click("Save");
   expect(saves()).toEqual([{ agent: "codex", executable: "/mine/codex" }]);
   expect(host.querySelector('form [role="alert"]')!.textContent).toBe("The agent did not start");
 
   refusal = null;
-  await click("Save and check");
+  await click("Save");
   expect(saves()).toHaveLength(1);
   expect(host.textContent).toContain("Codex answered.");
-  expect(button("Save and check")!.disabled).toBe(true);
+  expect(button("Save")!.disabled).toBe(true);
   expect(host.querySelector('form [role="alert"]')).toBeNull();
   await click("Close");
   expect(host.querySelector("form:not([inert] *)")).toBeNull();
