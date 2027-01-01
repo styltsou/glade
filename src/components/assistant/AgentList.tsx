@@ -192,7 +192,7 @@ function AgentRow({ agent, options, rescan }: AgentListProps & { agent: AgentInf
           <RowActions away={!!panel}>
             {hasOptions && <Button ref={setEdit} variant={needs === "options" ? "secondary" : needs || byHand ? "ghost" : "outline"} size="sm" aria-label={`Options for ${agent.name}`} aria-expanded={editing} onClick={() => setEditing(true)}>Options</Button>}
             {/* A page on the web, so a link and not a button. */}
-            {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}><ExternalLink aria-hidden className="size-3.5" />Install instructions</Button>}
+            {byHand === "install" && <Button variant="link" size="sm" role="link" className="px-0 has-[>svg]:px-0" onClick={() => void attempt(() => openUrl(ANTIGRAVITY_GUIDE))}>Install instructions<ExternalLink aria-hidden className="size-3.5" /></Button>}
             {byHand === "sign-in" && <Button variant="outline" size="sm" onClick={() => void signIn({ id: "glade-terminal-login", name: "Sign in", description: null, kind: "terminal" })}>Sign in</Button>}
             {action === "install" && <Button variant="secondary" size="sm" onClick={install}>Install</Button>}
             {action === "sign-in" && <Button variant="secondary" size="sm" onClick={() => void signIn()}>Sign in</Button>}
