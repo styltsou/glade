@@ -126,6 +126,9 @@ const PAINTS = {
   deep: [tint("var(--icon-deep)", "#222"), tint("calc(var(--icon-deep) - 14%)", "#222")],
   pdf: ["#f0705f", "#cf3f2e"],
   red: ["#ff8d7b", "#d43a2b"],
+  // A pin's lacquer, as on a racing car, and the same in its own shade.
+  rosso: ["#ff4b3e", "#cc0e14"],
+  rossoShade: ["#dc1a1c", "#960a10"],
   green: ["#86d691", "#2f9a48"],
   blue: ["#8cbff6", "#3a78d0"],
   gold: ["#ffdf80", "#eca524"],

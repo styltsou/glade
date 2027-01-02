@@ -25,8 +25,8 @@ const added = (thing: ReactNode) => <>
 const PIN = (
   <g transform="rotate(38 12 12)">
     <path fill={paint("steel")} d="M10.8 14h2.4l-.7 9.4a.5.5 0 0 1-1 0Z" />
-    <path fill={paint("front")} d="M8.7 4h6.6l.8 6.4c1.9.7 3 2 3.2 3.7.1.8-.4 1.4-1.2 1.4H5.9c-.8 0-1.3-.6-1.2-1.4.2-1.7 1.3-3 3.2-3.7Z" />
-    <rect fill={paint("back")} x="7.2" y="1" width="9.6" height="3.8" rx="1.9" />
+    <path fill={paint("rosso")} d="M8.7 4h6.6l.8 6.4c1.9.7 3 2 3.2 3.7.1.8-.4 1.4-1.2 1.4H5.9c-.8 0-1.3-.6-1.2-1.4.2-1.7 1.3-3 3.2-3.7Z" />
+    <rect fill={paint("rossoShade")} x="7.2" y="1" width="9.6" height="3.8" rx="1.9" />
     <path stroke="#fff" opacity="0.5" strokeWidth="1.2" strokeLinecap="round" d="m10.3 6.4-.5 4.2" />
   </g>
 );
