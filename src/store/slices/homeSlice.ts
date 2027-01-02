@@ -5,6 +5,8 @@ import * as T from "@/lib/tabs";
 
 export interface HomeSlice {
   pinnedNotes: NoteCard[];
+  /** Whether this folder's pins were read, so that having none is known and not just early. */
+  isPinnedLoaded: boolean;
   /** Cards of the folder overviews on screen, by folder ("" = the root). A folder not read yet has no entry. */
   folderNotes: Record<string, NoteCard[]>;
   /** The folder shown in the focused pane, for commands. A folder overview shows its own tab's folder instead. */
@@ -30,6 +32,7 @@ export function mapCards(folderNotes: Record<string, NoteCard[]>, change: (cards
 
 export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set, get) => ({
   pinnedNotes: [],
+  isPinnedLoaded: false,
   folderNotes: {},
   currentFolder: null,
 
@@ -38,7 +41,7 @@ export const createHomeSlice: StateCreator<StoreState, [], [], HomeSlice> = (set
     try {
       const pinnedNotes = await invoke<NoteCard[]>("get_pinned_notes");
       if (get().target !== target || get().filesVersion !== filesVersion) return;
-      set({ pinnedNotes });
+      set({ pinnedNotes, isPinnedLoaded: true });
       
       // Sync pinnedNotePaths with actual pinned notes from disk
       const pinnedPaths = pinnedNotes.map((n: NoteCard) => n.path);

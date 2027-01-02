@@ -11,6 +11,8 @@ export interface VaultSlice {
   isVaultLoaded: boolean;
   vaultError: string | null;
   tags: TagCount[];
+  /** Whether this folder's tags were read, so that having none is known and not just early. */
+  isTagsLoaded: boolean;
   activeTagFilters: string[];
   searchResults: NoteData[];
   sidebarQuery: string;
@@ -62,6 +64,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
   isVaultLoaded: false,
   vaultError: null,
   tags: [],
+  isTagsLoaded: false,
   activeTagFilters: [],
   searchResults: [],
   sidebarQuery: "",
@@ -110,12 +113,12 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
         );
 
         if (prunedFilters.length !== activeTagFilters.length) {
-          set({ tags, activeTagFilters: prunedFilters });
+          set({ tags, isTagsLoaded: true, activeTagFilters: prunedFilters });
         } else {
-          set({ tags });
+          set({ tags, isTagsLoaded: true });
         }
       } else {
-        set({ tags });
+        set({ tags, isTagsLoaded: true });
       }
     } catch (e) {
       if (get().target !== target || get().filesVersion !== filesVersion) return;

@@ -3,7 +3,7 @@ import { ShortcutText } from "@/components/ui/kbd";
 import { Tip } from "@/components/ui/tooltip";
 import { bindingFor } from "@/lib/keybindings";
 import { pageShownIn } from "@/lib/tabs";
-import { cn } from "@/lib/utils";
+import { cn, SIDEBAR_ROW, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
 import { useStore } from "@/store";
 
 /** The folder's graph and calendar: places to go, so they stay at the top while the lists below grow and fold. */
@@ -33,13 +33,10 @@ function PageLink({ page, label, command, onOpen }: {
         type="button"
         aria-current={active ? "page" : undefined}
         onClick={onOpen}
-        // As the pinned rows below.
         className={cn(
-          "flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-[7px] text-left text-sm transition-colors",
-          active
-            ? "bg-sidebar-accent font-[450] text-foreground"
-            : "font-normal text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-          shown === "other" && "bg-sidebar-accent/35",
+          "flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-[7px] text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          active ? "font-[450]" : "font-normal",
+          shown ? SIDEBAR_SHOWN_ROW[shown] : SIDEBAR_ROW,
         )}
       >
         <KindIcon kind={page} className={cn("size-4 shrink-0", active && "[stroke-width:2.25]")} />

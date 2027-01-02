@@ -7,6 +7,7 @@ import { KindIcon } from "@/components/KindIcon";
 import { openSyncSettings } from "@/components/SettingsDialog";
 import { baseName } from "@/lib/paths";
 import { RISE } from "@/lib/surfaces";
+import { cn, SIDEBAR_HOVER } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +37,7 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
         aria-label={`${label} menu`}
-        className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07] data-[state=open]:bg-foreground/[0.11]"
+        className={cn(SIDEBAR_HOVER, "flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold tracking-[-0.01em] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-foreground/[0.09]")}
       >
         <KindIcon kind="folder" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{label}</span>

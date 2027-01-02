@@ -33,6 +33,7 @@ beforeEach(() => {
     openDelete,
     pinnedNotesCollapsed: false,
     isVaultLoading: false,
+    isPinnedLoaded: true,
     pinnedNotes: [pin("work/v1.2", "v1.2", true), pin("plan.md", "The Plan")],
   });
   host = document.createElement("div");
@@ -64,10 +65,10 @@ it("folds from its heading", () => {
 });
 
 it("marks the pinned folder that is open", () => {
-  expect(row("v1.2").classList).not.toContain("bg-sidebar-accent");
+  expect(row("v1.2").classList).not.toContain("bg-foreground/[0.09]");
   const tab = makeTab(null, "work/v1.2");
   act(() => useStore.setState({ tabsState: { groups: [{ id: "g", tabs: [tab], activeId: tab.id }], focused: 0, ratio: 0.5 } }));
-  expect(row("v1.2").classList).toContain("bg-sidebar-accent");
+  expect(row("v1.2").classList).toContain("bg-foreground/[0.09]");
 });
 
 it("gives a pinned folder a folder's actions", async () => {
@@ -99,4 +100,25 @@ it("opens pins in a new tab or to the side with the tree's keys", () => {
   expect(openNote.mock.calls).toEqual([["plan.md", "tab"], ["plan.md", "tab"], ["plan.md", "tab"], ["plan.md", "side"]]);
   expect(navigateToFolder).not.toHaveBeenCalled();
   expect(selectNote).not.toHaveBeenCalled();
+});
+
+it("is just there when a folder opens, and slides for the first and the last pin", async () => {
+  const section = () => row("Pinned")?.closest<HTMLElement>("[style]");
+  const pins = useStore.getState().pinnedNotes;
+  // Another folder: nothing is known yet, then its pins come in.
+  act(() => useStore.setState({ pinnedNotes: [], isPinnedLoaded: false }));
+  expect(row("Pinned")).toBeUndefined();
+  act(() => useStore.setState({ pinnedNotes: pins, isPinnedLoaded: true }));
+  expect(section()!.style.height).toBe("auto");
+
+  // The last one goes: it stays for as long as it takes to fold away.
+  act(() => useStore.setState({ pinnedNotes: [] }));
+  expect(row("The Plan")).toBeDefined();
+  expect(section()!.hasAttribute("inert")).toBe(true);
+  await vi.waitFor(() => expect(row("Pinned")).toBeUndefined());
+
+  // The first one comes back in from nothing.
+  act(() => useStore.setState({ pinnedNotes: pins }));
+  expect(section()!.style.height).toBe("0px");
+  await vi.waitFor(() => expect(section()!.style.height).toBe("auto"));
 });

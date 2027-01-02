@@ -27,7 +27,7 @@
 ### Find and organize notes
 
 - **Graph** and **Calendar** are at the top of the sidebar, above your pinned notes, one click away.
-- The sidebar is calmer: no lines between its parts, every name and icon in one column, and **Pinned** is as tall as the notes in it instead of a height you drag.
+- The sidebar is calmer: no lines between its parts, every name and icon in one column, and **Pinned** is as tall as the notes in it instead of a height you drag. **Pinned** and **Tags** slide in with the first pin or tag and out with the last.
 - Glade fits in half of a small screen: its window can be 480px wide instead of 800px. The sidebar closes by itself when the pages run out of room and comes back when there is space; you can still open it meanwhile.
 - Narrow tabs always show which note they are. Long names fade out under the close button, only the active tab keeps that button in view, and the smallest tabs show their icon until you point at them for a moment.
 - Open the Links drawer to see both the notes that link to the current note and the notes it links to. Resize the drawer or the table of contents as you work.

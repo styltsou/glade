@@ -103,7 +103,7 @@ function Indicator({ folder, onOpenChange }: Props & { folder: SyncFolder }) {
                 // Closing the menu gives the focus back, which is no reason to open the tooltip.
                 onFocus={(event) => { if (!event.currentTarget.matches(":focus-visible")) event.preventDefault(); }}
                 // Open from aria-expanded: the tooltip writes its own data-state over the menu's.
-                className="press ml-0.5 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.11] aria-expanded:text-foreground"
+                className="press ml-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground active:bg-foreground/[0.09] focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:bg-foreground/[0.09] aria-expanded:text-foreground"
               >
                 <SyncBadge provider={folder.provider} state={state} />
               </button>

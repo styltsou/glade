@@ -1,3 +1,4 @@
+import { AnimatePresence } from "motion/react";
 import { shownIn } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
 import { Tip } from "@/components/ui/tooltip";
@@ -25,10 +26,11 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { Reveal } from "@/components/sync/Morph";
 import { NoteTipLabel } from "./NoteTipLabel";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE, SIDEBAR_HEADING } from "@/lib/utils";
+import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE, SIDEBAR_HEADING, SIDEBAR_HOVER, SIDEBAR_ROW, SIDEBAR_SECTION, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
 import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -40,18 +42,17 @@ export function PinnedSection() {
   const pinnedNotes = useStore((state) => state.pinnedNotes);
   const unpinNote = useStore((state) => state.unpinNote);
   const isVaultsLoading = useStore((state) => state.isVaultLoading);
+  const isPinnedLoaded = useStore((state) => state.isPinnedLoaded);
   const pinnedNotesCollapsed = useStore((state) => state.pinnedNotesCollapsed);
   const togglePinnedNotesCollapsed = useStore((state) => state.togglePinnedNotesCollapsed);
 
-  if (pinnedNotes.length === 0 && !isVaultsLoading) return null;
-
-  return (
-    <div className="mt-3 shrink-0 px-1.5">
+  const section = (
+    <div className={cn(SIDEBAR_SECTION, "px-1.5")}>
       <button
         type="button"
         onClick={() => togglePinnedNotesCollapsed()}
         aria-expanded={!pinnedNotesCollapsed}
-        className={cn(SIDEBAR_HEADING, "flex h-8 w-full cursor-pointer items-center rounded-md px-2.5 text-left outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50")}
+        className={cn(SIDEBAR_HEADING, SIDEBAR_HOVER, "flex h-8 w-full cursor-pointer items-center rounded-lg px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
       >
         Pinned
         <ChevronDown aria-hidden className={cn("ml-auto size-3.5 shrink-0", SIDEBAR_CHEVRON, pinnedNotesCollapsed && "-rotate-90")} />
@@ -65,7 +66,7 @@ export function PinnedSection() {
       >
         <div className="overflow-hidden">
           {/* As tall as its pins, and never so tall that the notes below have no room. */}
-          <div className="max-h-[40vh] overflow-y-auto pt-0.5">
+          <div className="max-h-[40vh] overflow-y-auto pt-1">
             {isVaultsLoading ? (
               <div className="space-y-4 px-2.5 py-2">
                 <Skeleton className="h-4 w-full rounded-md" />
@@ -89,6 +90,14 @@ export function PinnedSection() {
         </div>
       </div>
     </div>
+  );
+
+  // What a folder opens with is just there. Only the first pin after that, and the last one to go, move what is below.
+  if (!isPinnedLoaded) return isVaultsLoading ? <div className="shrink-0">{section}</div> : null;
+  return (
+    <AnimatePresence initial={false}>
+      {pinnedNotes.length > 0 && <Reveal key="pinned" className="shrink-0">{section}</Reveal>}
+    </AnimatePresence>
   );
 }
 
@@ -139,11 +148,8 @@ function PinnedItem({
               onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab())}
               className={cn(
                 "flex items-center w-full rounded-lg py-[7px] px-2.5 text-sm text-left transition-colors cursor-pointer",
-                active
-                  ? "bg-sidebar-accent text-foreground font-[450]"
-                  : "text-sidebar-foreground font-normal hover:text-foreground hover:bg-sidebar-accent/60 group-data-[state=open]/menu:bg-sidebar-accent group-data-[state=open]/menu:text-foreground",
-                // The other pane's, as in the tree below.
-                shown === "other" && "bg-sidebar-accent/35",
+                active ? "font-[450]" : "font-normal",
+                shown ? SIDEBAR_SHOWN_ROW[shown] : SIDEBAR_ROW,
               )}
             >
               {/* A heavier line beside the active name's heavier text. */}

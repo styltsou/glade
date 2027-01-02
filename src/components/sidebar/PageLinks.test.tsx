@@ -40,7 +40,7 @@ it("marks the other pane's page more lightly", () => {
   act(() => link("Graph").click());
   act(() => useStore.setState((s) => ({ tabsState: openToTheSide(s.tabsState, "a.md") })));
   expect(current()).toEqual([]);
-  expect(link("Graph").className).toContain("bg-sidebar-accent/35");
+  expect(link("Graph").className).toContain("bg-foreground/[0.035]");
   act(() => useStore.setState((s) => ({ tabsState: focusGroup(s.tabsState, 0) })));
   expect(current()).toEqual(["Graph"]);
 });

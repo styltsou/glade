@@ -29,7 +29,7 @@ import {
 import { FileIcon } from "@/components/FileIcon";
 import { KindIcon } from "@/components/KindIcon";
 import { findEntryByPath, sortEntries } from "./file-tree-helpers";
-import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
+import { cn, SIDEBAR_COLLAPSE, SIDEBAR_ROW, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
 import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -54,14 +54,6 @@ export function FileTreeNodeStatic({ entry }: { entry: VaultEntry }) {
     </div>
   );
 }
-
-const PLAIN_ROW =
-  "text-sidebar-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] group-data-[state=open]/menu:bg-foreground/[0.09] group-data-[state=open]/menu:text-foreground";
-/** The row of what a pane shows. The other pane's is much quieter: only one row says where you are. */
-const SHOWN_ROW = {
-  focused: "bg-foreground/[0.09] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.04)]",
-  other: `bg-foreground/[0.035] ${PLAIN_ROW}`,
-};
 
 function useFileTreeStore() {
   const openNote = useStore((state) => state.openNote);
@@ -215,7 +207,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
                   data-holds-focused={holdsFocused || undefined}
                   className={cn(
                     "flex items-center gap-1.5 w-full rounded-lg px-2.5 py-[7px] text-sm font-medium tracking-[-0.005em] transition-colors cursor-pointer",
-                    shown ? SHOWN_ROW[shown] : PLAIN_ROW,
+                    shown ? SIDEBAR_SHOWN_ROW[shown] : SIDEBAR_ROW,
                   )}
                 >
                   <KindIcon kind="folder" open={expanded} className="size-4 shrink-0" />
@@ -354,7 +346,7 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
               className={cn(
                 "flex items-center w-full rounded-lg py-[7px] px-2.5 text-sm tracking-[-0.005em] text-left transition-colors cursor-pointer",
                 isActive ? "font-[450]" : "font-normal",
-                shown ? SHOWN_ROW[shown] : PLAIN_ROW,
+                shown ? SIDEBAR_SHOWN_ROW[shown] : SIDEBAR_ROW,
               )}
             >
               {/* A heavier line beside the active name's heavier text. */}

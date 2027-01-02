@@ -8,7 +8,7 @@ import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { cn, SIDEBAR_HEADING } from "@/lib/utils";
+import { cn, SIDEBAR_HEADING, SIDEBAR_SECTION } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { VaultEntry } from "@/types";
@@ -322,7 +322,7 @@ export function FileTree() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="mt-3 mb-0.5 flex h-8 shrink-0 items-center justify-between pr-[9px] pl-4">
+      <div className={cn(SIDEBAR_SECTION, "mb-1 box-content flex h-8 shrink-0 items-center justify-between pr-[9px] pl-4")}>
         <span className={SIDEBAR_HEADING}>Notes</span>
         <div className="flex items-center gap-0.5">
           {!isVaultsLoading && (
@@ -330,7 +330,7 @@ export function FileTree() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
-                    className="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
+                    className="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] transition-colors cursor-pointer"
                     onClick={() => openCreateFolder()}
                   >
                     <FolderPlus className="h-4 w-4" />
@@ -343,7 +343,7 @@ export function FileTree() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
-                    className="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors cursor-pointer"
+                    className="size-7 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:bg-foreground/[0.09] transition-colors cursor-pointer"
                     onClick={() => createNote()}
                   >
                     <PlusIcon className="h-4 w-4" />

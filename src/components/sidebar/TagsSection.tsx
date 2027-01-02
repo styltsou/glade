@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence } from "motion/react";
 import { ChevronDown, Pencil as PencilIcon, X } from "lucide-react";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
+import { Reveal } from "@/components/sync/Morph";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -13,11 +15,12 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
-import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE } from "@/lib/utils";
+import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE, SIDEBAR_HOVER, SIDEBAR_ROW, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
 
 /** The folder's tags, most used first. Picking some narrows the file tree to notes that have all of them. */
 export function TagsSection() {
   const tags = useStore((s) => s.tags);
+  const isTagsLoaded = useStore((s) => s.isTagsLoaded);
   const activeTagFilters = useStore((s) => s.activeTagFilters);
   const toggleTagFilter = useStore((s) => s.toggleTagFilter);
   const clearTagFilters = useStore((s) => s.clearTagFilters);
@@ -30,16 +33,14 @@ export function TagsSection() {
     [tags],
   );
 
-  if (sorted.length === 0) return null;
-
-  return (
-    <div className="shrink-0 bg-sidebar px-1.5 pt-1">
+  const section = (
+    <div className="bg-sidebar px-1.5 pt-1">
       {/* Built like the folder menu's trigger below it: same height, icon and chevron sizes. */}
       <div className="relative">
         <button
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
-          className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07]"
+          className={cn(SIDEBAR_HOVER, "flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
         >
           <KindIcon kind="tag" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">Tags</span>
@@ -76,7 +77,7 @@ export function TagsSection() {
         )}
       >
         <div className="overflow-hidden">
-          <div className="max-h-40 space-y-0.5 overflow-y-auto pb-1 pt-0.5">
+          <div className="max-h-40 space-y-0.5 overflow-y-auto py-1">
             {sorted.map((tag) => {
               const active = activeTagFilters.includes(tag.name);
               return (
@@ -87,10 +88,10 @@ export function TagsSection() {
                       aria-pressed={active}
                       tabIndex={collapsed ? -1 : 0}
                       className={cn(
-                        "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors",
+                        "flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-sm",
                         active
-                          ? "bg-sidebar-accent font-medium text-foreground"
-                          : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground",
+                          ? cn(SIDEBAR_SHOWN_ROW.focused, "font-medium")
+                          : cn(SIDEBAR_ROW, "data-[state=open]:bg-foreground/[0.09] data-[state=open]:text-foreground"),
                       )}
                     >
                       {/* Lowercase tags have few ascenders, so the line box looks low: lift the text a pixel. */}
@@ -111,10 +112,17 @@ export function TagsSection() {
           </div>
         </div>
       </div>
-
-      <RenameTagDialog tag={renaming} onClose={() => setRenaming(null)} />
     </div>
   );
+
+  // As with the pins: what a folder opens with is just there.
+  if (!isTagsLoaded) return null;
+  return <>
+    <AnimatePresence initial={false}>
+      {sorted.length > 0 && <Reveal key="tags" className="shrink-0">{section}</Reveal>}
+    </AnimatePresence>
+    <RenameTagDialog tag={renaming} onClose={() => setRenaming(null)} />
+  </>;
 }
 
 function RenameTagDialog({ tag, onClose }: { tag: string | null; onClose: () => void }) {
