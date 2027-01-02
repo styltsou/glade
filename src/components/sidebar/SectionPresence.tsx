@@ -1,13 +1,10 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { inWholePixels } from "@/components/sync/Morph";
 import { cn } from "@/lib/utils";
 
-/** Most of the way is done in the first third, and the rest is a soft landing. */
-const EASE = [0.32, 0.72, 0, 1] as const;
-const ENTER = { duration: 0.24, ease: EASE };
-/** Going is quicker: there is nothing left to look at. */
-const LEAVE = { duration: 0.18, ease: EASE };
+/** Coming and going alike. Most of the way is done in the first third, and the rest is a soft landing. */
+const MOVE = { duration: 0.18, ease: [0.32, 0.72, 0, 1] } as const;
 
 /** How far a section drifts into its place. */
 const DRIFT = 8;
@@ -25,13 +22,21 @@ interface SectionPresenceProps {
  * around the section belongs inside, as padding.
  */
 export function SectionPresence({ show, ...section }: SectionPresenceProps) {
-  return <AnimatePresence initial={false}>{show && <Section {...section} />}</AnimatePresence>;
+  const mounted = useRef(false);
+  useEffect(() => void (mounted.current = true), []);
+  return <AnimatePresence initial={false}>{show && <Section arrives={mounted.current} {...section} />}</AnimatePresence>;
 }
 
-function Section({ at, children }: Omit<SectionPresenceProps, "show">) {
+function Section({ arrives, at, children }: Omit<SectionPresenceProps, "show"> & { arrives: boolean }) {
   const present = useIsPresent();
   const closed = useReducedMotion() ? { opacity: 0 } : { height: 0 };
   const inner = useRef<HTMLDivElement>(null);
+  // Mounting the rows takes a frame or two. Begun along with that, the movement would skip its start and jump.
+  const [ready, setReady] = useState(!arrives);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   // Only the space is animated. All else follows from how much of it there is, so nothing can get
   // out of step, also when the section is called back half-way.
@@ -51,8 +56,9 @@ function Section({ at, children }: Omit<SectionPresenceProps, "show">) {
       className={cn("flex shrink-0 flex-col", at === "bottom" && "justify-end")}
       style={{ height }}
       initial={closed}
-      animate={{ height: "auto", opacity: 1, transition: ENTER }}
-      exit={{ ...closed, transition: LEAVE }}
+      animate={ready ? { height: "auto", opacity: 1 } : closed}
+      exit={closed}
+      transition={MOVE}
       onUpdate={inWholePixels}
     >
       <motion.div ref={inner} className="shrink-0" style={{ opacity, y }}>{children}</motion.div>
