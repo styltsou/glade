@@ -13,7 +13,8 @@
 - **Calendar**, at the top of the sidebar or with Ctrl/Cmd+Shift+C, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
 - Drag a note to another day to change its date, or use **Change date** in its right-click menu. **Remove from calendar** takes the date away and keeps the note. Both can be undone, and nothing else in the file changes.
 - The plus in a day's corner, or **New note on this day** in its right-click menu, starts a note with that date.
-- It works from the keyboard: arrows move between days, Page Up and Page Down between months, and Enter lists everything on a day.
+- Click the month and year at the top to go to any month. Those with notes have a dot.
+- It works from the keyboard: arrows move between days, Page Up and Page Down between months, with Shift between years, and Enter lists everything on a day.
 - Properties can be a **Date**, with a small month to pick the day from. Weeks start on Monday or Sunday, as you choose in Settings → Notes.
 
 ### Daily notes

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, Plus } from "lucide-react";
+import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronDown, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, Plus } from "lucide-react";
 import { FileIcon } from "@/components/FileIcon";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { calendarDays, type CalendarDay, type DatedNote } from "@/lib/calendar";
 import { addMonths, isWritableDay, longDayLabel, MONTHS, readDate, type Day } from "@/lib/calendarDates";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import { DatePicker, DATE_POPOVER, monthButton } from "./DatePicker";
 import { dayCell, MonthGrid, type DayState } from "./MonthGrid";
+import { MonthPicker } from "./MonthPicker";
 import { useToday, useWeekStart } from "./useToday";
 
 const NOTHING: CalendarDay = { daily: null, notes: [] };
@@ -47,6 +48,7 @@ export function CalendarView({ root }: { root: string }) {
   const today = useToday();
   const weekStart = useWeekStart();
   const days = useMemo(() => calendarDays(entries, info && isSetUp(info) ? dailySettings(info) : null, naming), [entries, info, naming]);
+  const marked = useMemo(() => new Set([...days.keys()].map((key) => key.slice(0, 7))), [days]);
   const month = at?.month ?? today;
   const cursor = at?.day ?? today;
 
@@ -54,6 +56,7 @@ export function CalendarView({ root }: { root: string }) {
   const { narrow, fits } = useRoom(body);
   const [list, setList] = useState<{ key: string; cell: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
+  const [picking, setPicking] = useState(false);
   const [menu, setMenu] = useState<{ key: string; note: DatedNote | null; cell: HTMLElement } | null>(null);
 
   // Obsidian may have changed its part.
@@ -80,8 +83,24 @@ export function CalendarView({ root }: { root: string }) {
   return (
     <section ref={body} aria-label={`Calendar of ${baseName(root)}`} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <header className="flex h-14 shrink-0 items-center gap-1 pr-3 pl-5">
-        <h1 aria-live="polite" className="min-w-0 flex-1 truncate text-xl font-semibold tracking-[-0.015em]">
-          {MONTHS[month.month - 1]} <span className="font-normal text-muted-foreground">{month.year}</span>
+        <h1 aria-live="polite" className="flex min-w-0 flex-1 text-xl font-semibold tracking-[-0.015em]">
+          <Popover open={picking} onOpenChange={setPicking}>
+            <PopoverTrigger className="group/title -ml-2 flex h-9 min-w-0 cursor-pointer items-center rounded-lg px-2 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-foreground/[0.09]">
+              <span className="truncate">{MONTHS[month.month - 1]} <span className="font-normal text-muted-foreground">{month.year}</span></span>
+              <ChevronDown aria-hidden className="ml-1.5 size-4 shrink-0 text-muted-foreground group-hover/title:text-foreground group-data-[state=open]/title:text-foreground" />
+            </PopoverTrigger>
+            <PopoverContent align="start" collisionPadding={8} className={DATE_POPOVER} aria-label="Go to month" onOpenAutoFocus={(event) => event.preventDefault()}>
+              <MonthPicker
+                value={month}
+                today={today}
+                marked={marked}
+                onPick={(to) => {
+                  setPicking(false);
+                  turn((to.year - month.year) * 12 + to.month - month.month);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         </h1>
         <Button variant="ghost" size="sm" className="mr-1 text-muted-foreground hover:text-foreground" onClick={() => show(today)}>Today</Button>
         <Tip label="Previous month"><button type="button" aria-label="Previous month" data-turn="-1" className={monthButton} onClick={() => turn(-1)}><ChevronLeft className="size-4" /></button></Tip>

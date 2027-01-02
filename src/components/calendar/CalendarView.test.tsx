@@ -80,6 +80,34 @@ it("goes to other months and back to today", async () => {
   expect(title()).toBe("December 2026");
 });
 
+it("goes to a month far away from its title", async () => {
+  const picker = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Go to month"]');
+  const months = () => [...picker()!.querySelectorAll<HTMLElement>('[role="gridcell"]')];
+  const on = () => document.activeElement!.getAttribute("aria-label");
+  await act(async () => button("January 2027").click());
+  expect(months().filter((m) => m.getAttribute("aria-label")!.endsWith("has notes")).map((m) => m.textContent)).toEqual(["Jan"]);
+  expect(months()[0].getAttribute("aria-selected")).toBe("true");
+  expect(months()[0].getAttribute("aria-current")).toBe("date");
+  expect(on()).toBe("January 2027, has notes");
+
+  // Looking at other years changes nothing yet.
+  await act(async () => button("Previous year").click());
+  await act(async () => button("Previous year").click());
+  expect(title()).toBe("January 2027");
+  await act(async () => button("September 2025").click());
+  expect(title()).toBe("September 2025");
+  expect(picker()).toBeNull();
+
+  await act(async () => button("September 2025").click());
+  for (const [key, month] of [["ArrowRight", "October 2025"], ["ArrowDown", "January 2026"], ["PageDown", "January 2027"], ["ArrowUp", "October 2026"], ["Home", "January 2027"], ["PageUp", "January 2026"]]) {
+    await press(key);
+    expect(on(), key).toMatch(new RegExp(`^${month}`));
+  }
+  expect(months().filter((m) => m.tabIndex === 0)).toHaveLength(1);
+  await act(async () => (document.activeElement as HTMLElement).click());
+  expect(title()).toBe("January 2026");
+});
+
 it("is used from the keyboard", async () => {
   act(() => cell("2027-01-12").focus());
   for (const [key, init, day] of [

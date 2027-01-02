@@ -128,6 +128,7 @@ While a property is edited, the button beside its name is a menu with **Text**, 
 ### Month view
 
 - The header has the month and year, buttons for the previous and next month, and **Today**.
+- Clicking the month and year opens a year of months, to go to one far away. It has buttons for the previous and next year and a dot on months with notes. The calendar changes only when a month is picked.
 - Six weeks are always shown, so the grid doesn't change height between months. Days of other months are muted.
 - Today is marked with the accent color. It moves on at midnight, or within a minute of the computer waking up after it. A calendar on today goes along, also to a new month; one on another day or month stays there.
 - A day with a daily note has a dot by its number. Its other notes are listed below by title or file name, following **Show notes by**, sorted by time if they have one, then by name.
@@ -157,7 +158,7 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 - **New note on this day** makes an untitled note with that `date`, in the folder new notes go to. It is named by its first title, and is removed again if left exactly as it was made.
 - If a note's properties can't be edited safely, nothing is changed and a message says why.
 
-**Keyboard.** The grid is one stop for `Tab`. Arrows move between days and across months, `Page Up` and `Page Down` change the month, `Home` goes to today, and `Enter` opens the day's list, with the daily note first. Everything dragging does is also in **Change date**, a button on each note in that list. Screen readers hear the full date, whether there is a daily note, and how many other notes there are.
+**Keyboard.** The grid is one stop for `Tab`. Arrows move between days and across months, `Page Up` and `Page Down` change the month, and with `Shift` the year, `Home` goes to today, and `Enter` opens the day's list, with the daily note first. Everything dragging does is also in **Change date**, a button on each note in that list. In the year of months, arrows move between months and across years, `Page Up` and `Page Down` change the year, and `Home` goes to this month. Screen readers hear the full date, whether there is a daily note, and how many other notes there are.
 
 Changing months is instant, without a slide: it is done often, and from the keyboard.
 
