@@ -1,4 +1,3 @@
-import { AnimatePresence } from "motion/react";
 import { shownIn } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
 import { Tip } from "@/components/ui/tooltip";
@@ -26,7 +25,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Reveal } from "@/components/sync/Morph";
+import { SectionPresence } from "./SectionPresence";
 import { NoteTipLabel } from "./NoteTipLabel";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -94,11 +93,7 @@ export function PinnedSection() {
 
   // What a folder opens with is just there. Only the first pin after that, and the last one to go, move what is below.
   if (!isPinnedLoaded) return isVaultsLoading ? <div className="shrink-0">{section}</div> : null;
-  return (
-    <AnimatePresence initial={false}>
-      {pinnedNotes.length > 0 && <Reveal key="pinned" className="shrink-0">{section}</Reveal>}
-    </AnimatePresence>
-  );
+  return <SectionPresence show={pinnedNotes.length > 0}>{section}</SectionPresence>;
 }
 
 /**

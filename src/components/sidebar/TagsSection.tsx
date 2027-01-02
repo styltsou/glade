@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence } from "motion/react";
 import { ChevronDown, Pencil as PencilIcon, X } from "lucide-react";
 import { KindIcon } from "@/components/KindIcon";
 import { useStore } from "@/store";
-import { Reveal } from "@/components/sync/Morph";
+import { SectionPresence } from "./SectionPresence";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -118,9 +117,7 @@ export function TagsSection() {
   // As with the pins: what a folder opens with is just there.
   if (!isTagsLoaded) return null;
   return <>
-    <AnimatePresence initial={false}>
-      {sorted.length > 0 && <Reveal key="tags" className="shrink-0">{section}</Reveal>}
-    </AnimatePresence>
+    <SectionPresence show={sorted.length > 0}>{section}</SectionPresence>
     <RenameTagDialog tag={renaming} onClose={() => setRenaming(null)} />
   </>;
 }

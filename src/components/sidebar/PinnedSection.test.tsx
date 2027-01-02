@@ -103,7 +103,7 @@ it("opens pins in a new tab or to the side with the tree's keys", () => {
 });
 
 it("is just there when a folder opens, and slides for the first and the last pin", async () => {
-  const section = () => row("Pinned")?.closest<HTMLElement>("[style]");
+  const section = () => row("Pinned")?.closest<HTMLElement>(".shrink-0[style]");
   const pins = useStore.getState().pinnedNotes;
   // Another folder: nothing is known yet, then its pins come in.
   act(() => useStore.setState({ pinnedNotes: [], isPinnedLoaded: false }));
@@ -120,5 +120,7 @@ it("is just there when a folder opens, and slides for the first and the last pin
   // The first one comes back in from nothing.
   act(() => useStore.setState({ pinnedNotes: pins }));
   expect(section()!.style.height).toBe("0px");
+  // Not seen until there is room for all of it.
+  expect((section()!.firstElementChild as HTMLElement).style.opacity).toBe("0");
   await vi.waitFor(() => expect(section()!.style.height).toBe("auto"));
 });
