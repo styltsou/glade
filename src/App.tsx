@@ -26,6 +26,7 @@ import { ShortcutsDialog } from "@/components/ShortcutsDialog";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DailyNotesSetup } from "@/components/DailyNotesSetup";
+import { NoteOnDialog } from "@/components/calendar/NoteOnDialog";
 import { RootMissing } from "@/components/RootMissing";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
@@ -103,6 +104,7 @@ function SharedDialogs() {
       <ShortcutsDialog />
       <SettingsDialog />
       <DailyNotesSetup />
+      <NoteOnDialog />
       <ConfirmDialog />
     </>
   );

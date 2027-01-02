@@ -6,6 +6,7 @@ Glade is a viewer and editor for markdown files that already exist on disk. File
 
 - **[PRD](./PRD.md)** — What Glade is, the file-first pivot, features and scope.
 - **[Architecture Overview](./architecture_overview.md)** — How Tauri, Rust and React fit together, and how saving keeps files clean.
+- **[UX rules](./ux-rules.md)** — Where new notes go and how things open, the same everywhere in the app.
 - **[File Watching](./file-watching.md)** — Which views refresh after disk changes, editor conflicts, the no-watcher fallback and validation.
 - **[Get Keys for Folder Sync](./folder-sync-setup.md)** — Registering an app with Google or Dropbox and entering its keys, written for an agent with a browser to follow; building Glade with keys, and what to check.
 - **[Command Line](./command-line.md)** — Moving notes without breaking links, backlinks and broken links from the terminal.

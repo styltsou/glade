@@ -188,6 +188,7 @@ pub fn run() {
             commands::get_daily_notes,
             commands::set_daily_notes,
             commands::set_daily_folder_hidden,
+            commands::set_calendar_notes,
             commands::create_daily_note,
             commands::discard_untouched_note,
             commands::change_note_date,

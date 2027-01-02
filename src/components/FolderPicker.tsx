@@ -92,7 +92,8 @@ export function FolderPicker({ value, onPick, className, ...trigger }: {
   );
 }
 
-function FolderList({ value, parent, search, onParent, onPick }: {
+/** The list itself, for `FolderPicker` and for a dialog that only asks for a folder. */
+export function FolderList({ value, parent, search, onParent, onPick }: {
   value: string;
   parent: string | null;
   search: React.RefObject<HTMLInputElement>;
@@ -158,7 +159,7 @@ function FolderList({ value, parent, search, onParent, onPick }: {
       shouldFilter={false}
       value={active}
       onValueChange={setActive}
-      className="h-auto max-h-[min(22rem,var(--radix-popover-content-available-height))] bg-transparent"
+      className="h-auto max-h-[min(22rem,var(--radix-popover-content-available-height,100vh))] bg-transparent"
     >
       <CommandInput ref={search} value={typed} onValueChange={(text) => { setTyped(text); setError(""); onParent(null); }} placeholder="Find or create a folder" />
       <CommandList ref={list} className="h-auto min-h-0 flex-1 p-1">

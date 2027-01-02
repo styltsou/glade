@@ -20,7 +20,7 @@ import { Row, Section } from "@/components/SettingsParts";
 import { AppIconSetting } from "@/components/AppIconSetting";
 import { useWeekStart } from "@/components/calendar/useToday";
 import type { WeekStart } from "@/lib/calendarDates";
-import { DailyNotesSettings } from "@/components/DailyNotesSettings";
+import { CalendarNotesSettings, DailyNotesSettings } from "@/components/DailyNotesSettings";
 
 export const openSettings = () => useStore.getState().setSettingsOpen(true);
 type SectionId = "appearance" | "notes" | "sync" | "ai";
@@ -188,6 +188,7 @@ export function SettingsDialog() {
                         <Segmented label="Week starts on" value={weekStart} onChange={setWeekStart} options={WEEK_STARTS} />
                       </Row>
                     </Section>
+                    <CalendarNotesSettings />
                     <DailyNotesSettings />
                   </>}
                   {id === "sync" && <SyncSettings />}

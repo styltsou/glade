@@ -57,6 +57,8 @@ A value from Obsidian is read each time, so a change made there is followed unti
 
 **Picking the folder.** The folder is picked from a list of all folders in the open one, shown as a tree with the root first. Typing finds a folder by its name or path. A new folder can be made in the list itself: **New folder** makes one in the root, the plus on a row makes one inside that folder, and a typed name or path that doesn't exist can be created. It is made on disk right away and picked. A folder that is set but doesn't exist yet, such as the suggestion, is listed as **Not created yet**.
 
+**Picking the template.** The template is picked from a list of the notes, with **None** at the top and those in a `templates` folder first. **New template** makes `templates/daily.md` with a date heading and two sections, and picks it. From Settings it also opens for editing. An existing file is never replaced: the next one is `daily 2.md`.
+
 **Picking the format.** The format is picked from a list. Each choice shows the name it gives the day, with its tokens beside it. Another format that works, such as one from Obsidian, is listed first while it is set. A new one can't be typed.
 
 **Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. A value that differs from Obsidian's, or else from the suggested default, can be reset to it. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
@@ -160,7 +162,7 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 - While dragging, holding the note over the previous or next month button changes the month. `Escape` cancels.
 - A daily note can't be dragged: its day is its name. To move one, rename its file.
 - After a date is changed or removed here, a notice offers **Undo**. It puts the old value back only if the property hasn't changed since, also in a note that was renamed or moved meanwhile. The notice goes away when the window opens another folder.
-- **New note on this day** makes an untitled note with that `date`, in the folder new notes go to. It is named by its first title, and is removed again if left exactly as it was made.
+- **New note on this day** makes an untitled note with that `date`, in the folder set for them in Settings → Notes under **Calendar notes**, at first the root. With **Ask where each time** on, it first asks for the folder, with the set one suggested. The folder is made if it is gone, and the setting follows when it is renamed or moved. The note is named by its first title, and is removed again if left exactly as it was made.
 - If a note's properties can't be edited safely, nothing is changed and a message says why.
 
 **Keyboard.** The grid is one stop for `Tab`. Arrows move between days and across months, `Page Up` and `Page Down` change the month, and with `Shift` the year, `Home` goes to today, and `Enter` opens the day's list, with the daily note first. Everything dragging does is also in **Change date**, a button on each note in that list. In the year of months, arrows move between months and across years, `Page Up` and `Page Down` change the year, and `Home` goes to this month. Screen readers hear the full date, whether there is a daily note, and how many other notes there are.

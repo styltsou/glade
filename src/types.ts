@@ -115,6 +115,13 @@ export interface DailyNotesValues {
   template: string | null;
 }
 
+export interface CalendarNotes {
+  /** "" is the root folder. */
+  folder: string;
+  /** Ask each time, with `folder` suggested. */
+  ask: boolean;
+}
+
 export interface DailyNotesInfo {
   /** Set in Glade, kept outside the folder. */
   own: DailyNotesValues;
@@ -124,6 +131,8 @@ export interface DailyNotesInfo {
   obsidian_folder: boolean;
   /** The daily notes folder is left out of the sidebar. */
   hidden?: boolean;
+  /** Where notes made on a day in the calendar go. */
+  calendar?: CalendarNotes;
 }
 
 /** What a window shows: an opened folder or a single loose file (null = Home). */

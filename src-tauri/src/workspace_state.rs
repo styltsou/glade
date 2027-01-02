@@ -23,6 +23,16 @@ pub struct DailyNotes {
     pub template: Option<String>,
 }
 
+/// Where notes made on a day in the calendar go. No folder is the root.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CalendarNotes {
+    #[serde(default)]
+    pub folder: String,
+    /// Ask each time, with `folder` suggested.
+    #[serde(default)]
+    pub ask: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct WorkspaceState {
     /// Absolute root path this state belongs to (informational; the directory
@@ -71,6 +81,8 @@ pub struct WorkspaceState {
     /// The daily notes folder is left out of the sidebar's tree.
     #[serde(default)]
     pub hide_daily_folder: bool,
+    #[serde(default)]
+    pub calendar_notes: CalendarNotes,
 }
 
 /// The parts of a folder's state the UI owns and saves as a whole. Pins and the
@@ -262,14 +274,17 @@ fn moved(path: &str, from: &str, to: &str) -> Option<String> {
 }
 
 impl WorkspaceState {
-    /// What is kept about a note or folder follows it: its pin, and being the daily notes folder or
-    /// their template. Obsidian's own settings are never written, so a place that comes from there
+    /// What is kept about a note or folder follows it: its pin, and being the daily notes folder,
+    /// their template or the folder for the calendar's notes. Obsidian's own settings are never written, so a place that comes from there
     /// becomes a value of Glade's.
     fn follow(&mut self, obsidian: &DailyNotes, from: &str, to: &str) {
         for pin in &mut self.pinned {
             if let Some(path) = moved(pin, from, to) {
                 *pin = path;
             }
+        }
+        if let Some(folder) = moved(&self.calendar_notes.folder, from, to) {
+            self.calendar_notes.folder = folder;
         }
         let used = |own: &Option<String>, theirs: &Option<String>| {
             own.as_deref().or(theirs.as_deref()).map(|path| path.trim().trim_matches('/').to_string())
@@ -344,6 +359,19 @@ mod tests {
         assert_eq!(after(daily(None, Some("t/day")), none(), "t/day.md", "t/today.md"), daily(None, Some("t/today")));
         assert_eq!(after(daily(None, Some("t/day.md")), none(), "t/day.md", "day.md"), daily(None, Some("day.md")));
         assert_eq!(after(daily(None, Some("t/day")), none(), "t", "templates"), daily(None, Some("templates/day")));
+    }
+
+    #[test]
+    fn the_calendars_folder_follows_a_move() {
+        let after = |folder: &str, from: &str, to: &str| {
+            let mut state = WorkspaceState { calendar_notes: CalendarNotes { folder: folder.into(), ask: true }, ..Default::default() };
+            state.follow(&DailyNotes::default(), from, to);
+            (state.calendar_notes.folder, state.calendar_notes.ask)
+        };
+        assert_eq!(after("me/events", "me", "I"), ("I/events".into(), true));
+        assert_eq!(after("events", "events2", "x"), ("events".into(), true));
+        // The root moves nowhere.
+        assert_eq!(after("", "a", "b"), ("".into(), true));
     }
 
     #[test]

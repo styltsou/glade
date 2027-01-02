@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DateFormatSelect } from "@/components/DateFormatSelect";
 import { FolderPicker } from "@/components/FolderPicker";
+import { TemplatePicker } from "@/components/TemplatePicker";
 import { Row, Section } from "@/components/SettingsParts";
 import { noTemplate } from "@/components/DailyNotesSetup";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { dayOf } from "@/lib/calendarDates";
 import { dailyNotes, dailyPath, dailySettings, formatError, isSetUp, ownValues, pathError, suggestedSettings, type DailySettings } from "@/lib/dailyNotes";
@@ -16,6 +16,32 @@ import { readTemplate } from "@/store/slices/dailySlice";
 
 type Key = keyof DailySettings;
 const NONE = { folder: null, format: null, template: null };
+
+/** A new template is there to be written. */
+const edit = (path: string) => {
+  useStore.getState().setSettingsOpen(false);
+  void useStore.getState().openNote(path, "tab");
+};
+
+/** Where the calendar's own new notes go. Other notes go beside what is open. */
+export function CalendarNotesSettings() {
+  const root = useStore((s) => (s.target?.kind === "folder" ? s.target.path : null));
+  const info = useStore((s) => s.daily);
+  if (!root || !info) return null;
+  const values = info.calendar ?? { folder: "", ask: false };
+  const save = (next: Partial<typeof values>) =>
+    void useStore.getState().saveCalendarNotes({ ...values, ...next }).catch((e) => toast.error("Couldn't save the setting", { description: String(e) }));
+  return (
+    <Section heading={`Calendar notes in “${baseName(root)}”`} description="For New note on this day. Daily notes have a folder of their own.">
+      <Row label="New notes go in" hint={values.ask ? "Suggested when you are asked." : undefined}>
+        <FolderPicker aria-label="New notes go in" className={cn(CONTROL, "h-8")} value={values.folder} onPick={(folder) => save({ folder })} />
+      </Row>
+      <Row label="Ask where each time">
+        <Switch aria-label="Ask where each time" checked={values.ask} onCheckedChange={(ask) => save({ ask })} />
+      </Row>
+    </Section>
+  );
+}
 
 /** The open folder's own settings, unlike the rest of this page. */
 export function DailyNotesSettings() {
@@ -71,8 +97,8 @@ export function DailyNotesSettings() {
           <Switch aria-label="Show in sidebar" checked={!info.hidden} onCheckedChange={(shown) => void useStore.getState().setDailyHidden(!shown).catch((e) => toast.error("Couldn't change the sidebar", { description: String(e) }))} />
         </Row>
       )}
-      <Setting key={`template ${root}`} label="Template" hint="A note to copy, with {{date}}, {{time}} and {{title}} filled in." {...field("template")}>
-        {(props, save, touched) => <TextValue {...props} value={values.template} placeholder="None" onSave={save} onType={touched} />}
+      <Setting key={`template ${root}`} label="Template" hint="A note whose text each new daily note starts with. {{date}}, {{time}} and {{title}} in it are filled in." {...field("template")}>
+        {(props, save) => <TemplatePicker {...props} className={cn(CONTROL, "h-8")} value={values.template} onPick={(path) => { if (path !== values.template) save(path); }} onMade={edit} />}
       </Setting>
     </Section>
   );
@@ -96,7 +122,7 @@ function Setting({ label, value, hint, problem, fromObsidian, onSave, onReset, c
   fromObsidian: boolean;
   onSave: (value: string) => Promise<void>;
   onReset?: () => Promise<void>;
-  children: (props: ControlProps, save: (value: string) => void, touched: () => void) => ReactNode;
+  children: (props: ControlProps, save: (value: string) => void) => ReactNode;
 }) {
   const [failed, setFailed] = useState("");
   useEffect(() => setFailed(""), [value]);
@@ -119,32 +145,8 @@ function Setting({ label, value, hint, problem, fromObsidian, onSave, onReset, c
     >
       <div className="flex items-center gap-2">
         {onReset && <Button variant="ghost" size="sm" aria-label={`Reset ${label.toLowerCase()}`} onClick={() => void run(onReset)}>Reset</Button>}
-        {children({ "aria-label": label, "aria-invalid": !!error }, (next) => void run(() => onSave(next)), () => setFailed(""))}
+        {children({ "aria-label": label, "aria-invalid": !!error }, (next) => void run(() => onSave(next)))}
       </div>
     </Row>
-  );
-}
-
-/** Saved when it is left or Enter is pressed. */
-function TextValue({ value, onSave, onType, ...input }: ControlProps & { value: string; placeholder: string; onSave: (value: string) => void; onType: () => void }) {
-  const [typed, setTyped] = useState(value);
-  useEffect(() => setTyped(value), [value]);
-  const commit = () => {
-    if (typed.trim() === value) setTyped(value);
-    else onSave(typed);
-  };
-  return (
-    <Input
-      {...input}
-      className={cn(CONTROL, "h-8")}
-      value={typed}
-      spellCheck={false}
-      autoComplete="off"
-      onChange={(event) => { setTyped(event.target.value); onType(); }}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
-      }}
-    />
   );
 }

@@ -1,9 +1,9 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { DateFormatSelect } from "@/components/DateFormatSelect";
 import { FolderPicker } from "@/components/FolderPicker";
+import { TemplatePicker } from "@/components/TemplatePicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DEFAULT_FORMAT, dailyPath, dailySettings, formatError, isSetUp, ownValues, pathError, suggestedSettings, templatePath, type DailySettings } from "@/lib/dailyNotes";
 import { useStore } from "@/store";
@@ -103,14 +103,7 @@ export function DailyNotesSetup() {
           </Field>
           <Field id="daily-template" label="Template" error={errors.template}>
             {(props) => (
-              <Input
-                {...props}
-                value={picked.template}
-                placeholder="None, or a note such as templates/day"
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => change("template", event.target.value)}
-              />
+              <TemplatePicker {...props} className="w-full" value={picked.template} onPick={(v) => change("template", v)} />
             )}
           </Field>
           <p className="min-h-5 text-[13px] break-words text-muted-foreground" aria-live="polite">

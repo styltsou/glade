@@ -1,5 +1,9 @@
 # Glade contributor notes
 
+## UX rules
+
+- Read `docs/ux-rules.md` before adding a way to create or open something, and follow it. When a rule changes, update it in the same task.
+
 ## AI feature work
 
 - Read `docs/specs/ai-native-agent-tools.md` first. It is the direction for AI work (the Zed route): what to keep from the current design, what is being retired, and the order of work.

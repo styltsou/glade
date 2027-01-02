@@ -1,6 +1,7 @@
 import { StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
+import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
 import { DATE_KEY, noteDate } from "@/lib/calendar";
 import { dayLabel, dayOf, isoDay, readDate, sameDay, sameMonth, withDay, type Day } from "@/lib/calendarDates";
 import { relocatePath } from "@/lib/fileChanges";
@@ -20,8 +21,11 @@ export interface CalendarSlice {
    * shows it with: when the file says something else by now, nothing is changed.
    */
   changeNoteDate: (path: string, date: string, day: Day | null) => Promise<void>;
-  /** An untitled note with that `date`, in the folder new notes go to. */
-  newNoteOn: (day: Day, mode?: OpenMode) => Promise<void>;
+  /** An untitled note with that `date`, in `folder`, or the one that is set for them. Asks for it first when that is set. */
+  newNoteOn: (day: Day, mode?: OpenMode, folder?: string) => Promise<void>;
+  /** The day a new note waits for a folder on. */
+  noteOnAsking: { day: Day; mode?: OpenMode } | null;
+  closeNoteOnAsking: () => void;
 }
 
 const errorText = (e: unknown) => String(e).replace(/^(Error|Invalid path|Not found): /, "");
@@ -83,9 +87,24 @@ export const createCalendarSlice: StateCreator<StoreState, [], [], CalendarSlice
       }
     },
 
-    newNoteOn: async (day, mode = "calendar") => {
+    noteOnAsking: null,
+    closeNoteOnAsking: () => set({ noteOnAsking: null }),
+
+    newNoteOn: async (day, mode = "calendar", picked) => {
+      const was = target();
+      const place = (get().daily ?? (await get().loadDaily()))?.calendar;
+      if (target() !== was) return;
+      if (picked === undefined && place?.ask) return set({ noteOnAsking: { day, mode } });
+      const folder = (picked ?? place?.folder) || undefined;
+      try {
+        // It may have been deleted since it was set.
+        if (folder && !findEntryByPath(get().entries, folder)) await get().makeFolder(folder);
+      } catch (e) {
+        return void toast.error("Couldn't create the note", { description: errorText(e) });
+      }
+      if (target() !== was) return;
       const content = `---\n${DATE_KEY}: ${isoDay(day)}\n---\n`;
-      const path = await get().createNote(undefined, content, mode);
+      const path = await get().createNote(folder, content, mode);
       // Left as it is, it goes again like any other empty note.
       const made = path ? get().noteCache[path] : null;
       if (path && made && readDate(noteDate(made))) keepFresh(path, content, []);

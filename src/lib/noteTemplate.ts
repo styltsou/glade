@@ -1,5 +1,8 @@
 import { dayOf, formatMoment, type Day } from "@/lib/calendarDates";
 
+/** What a new template for daily notes starts with: an example of a placeholder, and of what to fill in. */
+export const STARTER = "# {{date:dddd D MMMM}}\n\n## Plan\n\n- \n\n## Notes\n";
+
 const PLACEHOLDER = /\{\{\s*(?:(title)|(date|time)\s*(?::([^{}]*))?)\s*\}\}/gi;
 
 /**

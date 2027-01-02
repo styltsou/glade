@@ -3,10 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { dayOf, isoDay, type Day } from "@/lib/calendarDates";
 import { dailyPath, dailySettings, isSetUp, nearestDaily, templatePath } from "@/lib/dailyNotes";
-import { fillTemplate } from "@/lib/noteTemplate";
+import { fillTemplate, STARTER } from "@/lib/noteTemplate";
 import { splitExtension } from "@/lib/paths";
 import * as T from "@/lib/tabs";
-import type { DailyNotesInfo, DailyNotesValues, NoteData } from "@/types";
+import type { CalendarNotes, DailyNotesInfo, DailyNotesValues, NoteData, VaultEntry } from "@/types";
 import type { StoreState } from "../index";
 import { discardsDone, keepFresh } from "./noteSlice";
 
@@ -19,6 +19,9 @@ export interface DailySlice {
   /** Rejects when they can't be saved. */
   saveDaily: (values: DailyNotesValues) => Promise<void>;
   setDailyHidden: (hidden: boolean) => Promise<void>;
+  saveCalendarNotes: (values: CalendarNotes) => Promise<void>;
+  /** Make a note to start a daily note template from, in the `templates` folder. Resolves to its path. */
+  makeTemplate: () => Promise<string>;
   /**
    * After a rename or move: the folder and template have followed in the backend. Says so when
    * Obsidian has one of them too, which Glade doesn't change there.
@@ -64,6 +67,23 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
   setDailyHidden: async (hidden) => {
     await invoke("set_daily_folder_hidden", { hidden });
     await get().loadDaily();
+  },
+
+  saveCalendarNotes: async (values) => {
+    await invoke("set_calendar_notes", { values });
+    await get().loadDaily();
+  },
+
+  makeTemplate: async () => {
+    const isTemplates = (entry: VaultEntry) => entry.is_dir && entry.name.toLowerCase() === "templates";
+    if (!get().entries.some(isTemplates)) await get().makeFolder("templates");
+    const folder = get().entries.find(isTemplates);
+    const dir = folder?.path ?? "templates";
+    const taken = new Set((folder?.children ?? []).map((entry) => entry.path.toLowerCase()));
+    let path = `${dir}/daily.md`;
+    for (let n = 2; taken.has(path.toLowerCase()); n++) path = `${dir}/daily ${n}.md`;
+    get().addCreatedNote(await invoke<NoteData>("create_note_with", { path, content: STARTER }));
+    return path;
   },
 
   followDailyMove: async () => {

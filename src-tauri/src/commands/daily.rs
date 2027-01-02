@@ -9,7 +9,7 @@ use serde::Serialize;
 use super::note::{create_note_at, note_data, relative_of, NOTE_EDIT_LOCK};
 use crate::error::AppError;
 use crate::types::NoteData;
-use crate::workspace_state::{self, obsidian_settings, DailyNotes};
+use crate::workspace_state::{self, obsidian_settings, CalendarNotes, DailyNotes};
 use crate::{naming, vault};
 
 #[derive(Debug, Serialize)]
@@ -19,6 +19,7 @@ pub struct DailyNotesInfo {
     obsidian_folder: bool,
     /// The folder is left out of the sidebar.
     hidden: bool,
+    calendar: CalendarNotes,
 }
 
 #[tauri::command]
@@ -27,6 +28,7 @@ pub async fn get_daily_notes(window: tauri::Window) -> Result<DailyNotesInfo, Ap
     let state = workspace_state::load(&root)?;
     Ok(DailyNotesInfo {
         hidden: state.hide_daily_folder,
+        calendar: state.calendar_notes,
         own: state.daily_notes,
         obsidian: obsidian_settings(&root),
         obsidian_folder: root.join(".obsidian").is_dir(),
@@ -44,6 +46,13 @@ pub async fn set_daily_notes(window: tauri::Window, values: DailyNotes) -> Resul
 pub async fn set_daily_folder_hidden(window: tauri::Window, hidden: bool) -> Result<(), AppError> {
     let root = crate::workspace::root_for(&window)?;
     workspace_state::update(&root, |state| state.hide_daily_folder = hidden)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_calendar_notes(window: tauri::Window, values: CalendarNotes) -> Result<(), AppError> {
+    let root = crate::workspace::root_for(&window)?;
+    workspace_state::update(&root, |state| state.calendar_notes = values)?;
     Ok(())
 }
 
