@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, PanelTop, Plus } from "lucide-react";
 import { FileIcon } from "@/components/FileIcon";
 import { Button } from "@/components/ui/button";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { calendarDays, type CalendarDay, type DatedNote } from "@/lib/calendar";
@@ -68,7 +68,7 @@ export function CalendarView({ root }: { root: string }) {
   const [list, setList] = useState<{ key: string; cell: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
   const [picking, setPicking] = useState(false);
-  const [menu, setMenu] = useState<{ key: string; note: DatedNote | null; cell: HTMLElement } | null>(null);
+  const [menu, setMenu] = useState<{ key: string; note: DatedNote | null } | null>(null);
   // `menu` outlives it, for what is in it while it goes away.
   const [menuOpen, setMenuOpen] = useState(false);
   /** What the open menu is about, which stays lit. */
@@ -137,7 +137,7 @@ export function CalendarView({ root }: { root: string }) {
             if (!cell) return event.preventDefault();
             const key = cell.dataset.day!;
             const path = (event.target as Element).closest<HTMLElement>("[data-note]")?.dataset.note;
-            setMenu({ key, cell, note: days.get(key)?.notes.find((note) => note.path === path) ?? null });
+            setMenu({ key, note: days.get(key)?.notes.find((note) => note.path === path) ?? null });
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">
@@ -206,7 +206,7 @@ export function CalendarView({ root }: { root: string }) {
         {menu && menuDay && (
           <ContextMenuContent className="min-w-48">
             {menu.note
-              ? <NoteMenu note={menu.note} onMove={() => setMoving({ note: menu.note!, at: noteRect(menu.cell, menu.note!.path) })} />
+              ? <NoteMenu note={menu.note} />
               : <DayMenu day={menuDay} exists={!!days.get(menu.key)?.daily} />}
           </ContextMenuContent>
         )}
@@ -277,9 +277,6 @@ function useLast<T>(value: T | null): T | null {
   if (value) last.current = value;
   return last.current;
 }
-
-const noteRect = (cell: HTMLElement, path: string) =>
-  ([...cell.querySelectorAll<HTMLElement>("[data-note]")].find((el) => el.dataset.note === path) ?? cell).getBoundingClientRect();
 
 /** How many notes a day has room for under its number, or whether it has none for names at all. */
 function useRoom(body: React.RefObject<HTMLElement>) {
@@ -477,7 +474,7 @@ function DayList({ day, year, found, onDone, onMove }: { day: Day; year: number;
               </div>
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-48">
-              <NoteMenu note={note} onMove={() => onMove({ note, at: box.current!.getBoundingClientRect() })} onDone={onDone} />
+              <NoteMenu note={note} onDone={onDone} />
             </ContextMenuContent>
           </ContextMenu>
         ))}
@@ -493,7 +490,7 @@ function DayList({ day, year, found, onDone, onMove }: { day: Day; year: number;
 
 const icon = "mr-2 h-4 w-4";
 
-function NoteMenu({ note, onMove, onDone }: { note: DatedNote; onMove: () => void; onDone?: () => void }) {
+function NoteMenu({ note, onDone }: { note: DatedNote; onDone?: () => void }) {
   const open = (as: Press) => {
     onDone?.();
     openNote(note.path, as);
@@ -502,10 +499,43 @@ function NoteMenu({ note, onMove, onDone }: { note: DatedNote; onMove: () => voi
     <ContextMenuItem onSelect={() => open({})}><FileText className={icon} />Open</ContextMenuItem>
     <OpenElsewhere open={open} />
     <ContextMenuSeparator />
-    {/* Once the menu has gone, or it would take the focus from the picker. */}
-    <ContextMenuItem onSelect={() => setTimeout(onMove)}><CalendarClock className={icon} />Change date</ContextMenuItem>
-    <ContextMenuItem onSelect={() => void useStore.getState().changeNoteDate(note.path, note.date, null)}><CalendarX2 className={icon} />Remove from calendar</ContextMenuItem>
+    <ContextMenuSub>
+      <ContextMenuSubTrigger className="gap-2"><CalendarClock className={icon} />Change date</ContextMenuSubTrigger>
+      {/* Portalled: the menu clips what overflows it. */}
+      <ContextMenuPortal>
+        <ContextMenuSubContent
+          className={DATE_POPOVER}
+          collisionPadding={8}
+          // The keyboard gives the level itself the focus; it goes on to the day. The picker can't take it as it mounts, while the first level still holds on to it.
+          onFocus={(event) => {
+            if (event.target === event.currentTarget) event.currentTarget.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus();
+          }}
+        >
+          <MenuDatePicker note={note} onDone={onDone} />
+        </ContextMenuSubContent>
+      </ContextMenuPortal>
+    </ContextMenuSub>
+    <ContextMenuItem variant="destructive" onSelect={() => void useStore.getState().changeNoteDate(note.path, note.date, null)}><CalendarX2 className={icon} />Remove from calendar</ContextMenuItem>
   </>;
+}
+
+/** The date picker as part of a menu. It keeps its keys: the menu would take letters, arrows and Tab for itself. */
+function MenuDatePicker({ note, onDone }: { note: DatedNote; onDone?: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={box} onKeyDown={(event) => event.stopPropagation()}>
+      <DatePicker
+        field
+        value={readDate(note.date)!.day}
+        onPick={(day) => {
+          void useStore.getState().changeNoteDate(note.path, note.date, day);
+          // A context menu has no other way to be closed from inside.
+          box.current!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          onDone?.();
+        }}
+      />
+    </div>
+  );
 }
 
 function OpenElsewhere({ open }: { open: (as: Press) => void }) {

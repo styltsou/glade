@@ -159,6 +159,21 @@ it("offers what a day and a note can do", async () => {
   expect(actions.changeNoteDate).toHaveBeenCalledWith("Trip.md", "2027-01-08T09:30", null);
 });
 
+it("changes a note's date from a second level of its menu", async () => {
+  await act(async () => void cell("2027-01-08").querySelector("[data-note]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  const trigger = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Change date")!;
+  await act(async () => trigger.focus());
+  await press("ArrowRight");
+  expect((document.activeElement as HTMLElement).dataset.day).toBe("2027-01-08");
+  // The picker's keys are its own: the arrows go between days and don't close the level.
+  await press("ArrowLeft");
+  expect((document.activeElement as HTMLElement).dataset.day).toBe("2027-01-07");
+  await press("ArrowDown");
+  await press("Enter");
+  expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Trip.md", "2027-01-08T09:30", { year: 2027, month: 1, day: 14 });
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
 it("drags a note to another day, unless Escape is pressed", async () => {
   const row = () => cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!;
   const pointer = (type: string, target: EventTarget, x: number) => act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0, button: 0 })));
@@ -219,4 +234,17 @@ it("keeps what a menu is about lit while the menu is open", async () => {
   expect(lit(cell("2027-01-08"), "bg-foreground/[0.04]")).toBe(false);
   await close();
   expect(lit(trip, "bg-foreground/[0.11]")).toBe(false);
+});
+
+it("changes a date from the same menu in a day's list, and closes the list", async () => {
+  useStore.setState({ calendarAt: { day: { ...today, day: 5 }, month: today } });
+  await act(async () => cell("2027-01-05").focus());
+  await press("Enter");
+  const row = [...document.querySelectorAll('[role="dialog"] [data-row]')].find((el) => el.textContent === "Alpha")!;
+  await act(async () => void row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Change date")!.focus());
+  await press("ArrowRight");
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [data-day="2027-01-20"]')][0].click());
+  expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Alpha.md", "2027-01-05", { year: 2027, month: 1, day: 20 });
+  expect(document.querySelector('[role="menu"], [role="dialog"]')).toBeNull();
 });
