@@ -74,13 +74,7 @@ const ART = {
   "new-folder": added(SMALL.folder),
   "open-file": SMALL.note,
   "open-folder": SMALL.folder,
-  "switch-folder": <>
-    {SMALL.folder}
-    {/* White with an edge in the folder's shade, which a pale accent needs. */}
-    {([["back", 3.9], [null, 1.9]] as const).map(([edge, width]) => (
-      <path key={width} fill="none" stroke={edge ? paint(edge) : "#fff"} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" d="M6.4 15.3h11.2M9 12.7l-2.6 2.6L9 17.9M15 12.7l2.6 2.6-2.6 2.6" />
-    ))}
-  </>,
+  "switch-folder": solid("M2.8 6.2h18M17.1 2.5l3.7 3.7-3.7 3.7M21.2 16.8h-18M6.9 13.1l-3.7 3.7 3.7 3.7", { width: 3.1 }),
   "open-graph": SMALL.graph,
   "open-calendar": SMALL.calendar,
   // One leaf of a tear-off calendar: a single day, where the calendar has them all.
