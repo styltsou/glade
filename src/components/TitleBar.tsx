@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ShortcutText } from "@/components/ui/kbd";
-import { bindingFor, formatShortcut } from "@/lib/keybindings";
+import { bindingFor, formatShortcut, isLinux } from "@/lib/keybindings";
+import { cn } from "@/lib/utils";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowLeft, ArrowRight, Minus, Square, X, Maximize2 } from "lucide-react";
 import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
@@ -155,27 +156,46 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
         {AI_ENABLED && navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
         {/* Window controls: these keep working while a modal is open. */}
         <div data-window-controls className="flex shrink-0 items-center gap-1">
-          <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={iconButton}>
-            <Minus className="h-4 w-4" />
+          <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={ROUND ? roundButton : iconButton}>
+            <ControlFace><Minus className={ROUND ? "size-3.5" : "size-4"} /></ControlFace>
           </button></Tip>
           <Tip label={isMaximized ? "Restore" : "Maximize"}><button
             onClick={handleMaximize}
             aria-label={isMaximized ? "Restore" : "Maximize"}
-            className={iconButton}
+            className={ROUND ? roundButton : iconButton}
           >
-            {isMaximized ? <Square className="h-3 w-3" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <ControlFace>{isMaximized ? <Square className={ROUND ? "size-2.5" : "size-3"} /> : <Maximize2 className={ROUND ? "size-3" : "size-3.5"} />}</ControlFace>
           </button></Tip>
           <Tip label="Close" align="end"><button
             onClick={handleClose}
             aria-label="Close"
-            className="press flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-white"
+            className={ROUND ? roundButton : "press flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-white"}
           >
-            <X className="h-4 w-4" />
+            <ControlFace danger><X className={ROUND ? "size-3.5" : "size-4"} /></ControlFace>
           </button></Tip>
         </div>
       </div>
       </div>
     </div>
+  );
+}
+
+/** On Linux the window's buttons are round and always filled a little, as in GNOME's own windows. */
+const ROUND = isLinux();
+/** As large to click as the others: only the circle in it is smaller. */
+const roundButton = "press group/control flex size-8 items-center justify-center rounded-full text-foreground/75 transition-colors hover:text-foreground";
+
+function ControlFace({ danger, children }: { danger?: boolean; children: React.ReactNode }) {
+  if (!ROUND) return children;
+  return (
+    <span className={cn(
+      "flex size-6 items-center justify-center rounded-full bg-foreground/[0.08] transition-colors",
+      danger
+        ? "group-hover/control:bg-destructive group-hover/control:text-white group-active/control:bg-destructive/85"
+        : "group-hover/control:bg-foreground/[0.14] group-active/control:bg-foreground/[0.2]",
+    )}>
+      {children}
+    </span>
   );
 }
 
