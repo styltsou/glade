@@ -141,7 +141,8 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 
 | Action | Result |
 |---|---|
-| Click a day, or the plus in its corner | Opens its daily note, or creates it |
+| Click a day | Opens its daily note, or creates it |
+| Click the plus in a day's corner | **New note on this day** |
 | Click a note | Opens it |
 | `Alt`-click either | Opens it in the other pane |
 | Drag a note to another day | Changes its `date` |

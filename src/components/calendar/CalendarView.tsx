@@ -113,6 +113,7 @@ export function CalendarView({ root }: { root: string }) {
               weekClassName="min-h-0 flex-1 border-b border-border/60 last:border-b-0"
               dayClassName={({ key, outside }) => cn(
                 "group/day relative flex min-h-0 min-w-0 cursor-default flex-col overflow-hidden border-r border-border/60 outline-none last:border-r-0",
+                HOVER,
                 "hover:bg-foreground/[0.025] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
                 outside && "bg-foreground/[0.018]",
                 list?.key === key && "bg-foreground/[0.04]",
@@ -141,6 +142,10 @@ export function CalendarView({ root }: { root: string }) {
                   dragging={drag.path}
                   onNotePointerDown={drag.start}
                   justDropped={drag.justDropped}
+                  onAdd={() => {
+                    setAt({ day, month });
+                    void useStore.getState().newNoteOn(day);
+                  }}
                   onMore={(cell) => {
                     setAt({ day, month });
                     setList({ key: state.key, cell });
@@ -248,7 +253,10 @@ function useRoom(body: React.RefObject<HTMLElement>) {
   return room;
 }
 
-function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDown, justDropped, onMore }: {
+/** Just enough to take the edge off. Out faster than in, or the days the pointer crosses leave a trail. */
+const HOVER = "transition-[background-color] duration-[50ms] ease-[ease] hover:duration-[80ms]";
+
+function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDown, justDropped, onAdd, onMore }: {
   day: Day;
   state: DayState;
   found: CalendarDay;
@@ -257,6 +265,7 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
   dragging: string | null;
   onNotePointerDown: (event: ReactPointerEvent, note: DatedNote, from: string) => void;
   justDropped: () => boolean;
+  onAdd: () => void;
   onMore: (cell: HTMLElement) => void;
 }) {
   const { daily, notes } = found;
@@ -283,19 +292,25 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
   return <>
     <div className="flex h-[34px] shrink-0 items-center gap-1 pr-2 pl-1.5">
       {number}
-      {daily ? mark : (
-        <Tip label="Create daily note">
-          {/* Its click is the day's own. */}
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label="Create daily note"
-            className="-mr-1 ml-auto flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 outline-none group-hover/day:opacity-100 hover:bg-control hover:text-foreground active:bg-control-hover [[data-dragging-tab]_&]:opacity-0"
-          >
-            <Plus aria-hidden className="size-3.5" />
-          </button>
-        </Tip>
-      )}
+      {daily && mark}
+      <Tip label="New note on this day">
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="New note on this day"
+          onClick={(event) => {
+            // The day's own click is its daily note.
+            event.stopPropagation();
+            onAdd();
+          }}
+          className={cn(
+            "-mr-1 ml-auto flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-control hover:text-foreground active:bg-control-hover",
+            "scale-90 opacity-0 transition-[opacity,scale,background-color,color] duration-[50ms] ease-(--ease-ui) group-hover/day:scale-100 group-hover/day:opacity-100 group-hover/day:duration-[80ms] active:scale-95 motion-reduce:scale-100 [[data-dragging-tab]_&]:opacity-0",
+          )}
+        >
+          <Plus aria-hidden className="size-3.5" />
+        </button>
+      </Tip>
     </div>
     <div className="flex min-h-0 flex-col gap-0.5 px-1">
       {shown.map((note) => (
@@ -311,6 +326,7 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
             }}
             className={cn(
               "flex h-5 w-full min-w-0 items-center gap-1.5 rounded px-1.5 text-left text-xs leading-5 outline-none",
+              HOVER,
               "bg-foreground/[0.055] hover:bg-foreground/[0.11]",
               state.outside && "text-muted-foreground",
               dragging === note.path && "opacity-40",

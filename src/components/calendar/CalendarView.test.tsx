@@ -21,7 +21,7 @@ const entries = [
   note("Trip.md", "2027-01-08T09:30"),
 ];
 const cell = (key: string) => host.querySelector<HTMLElement>(`[data-day="${key}"]`)!;
-const text = (key: string) => [...cell(key).querySelectorAll(`button:not([aria-label="Create daily note"])`)].map((button) => button.textContent);
+const text = (key: string) => [...cell(key).querySelectorAll(`button:not([aria-label="New note on this day"])`)].map((button) => button.textContent);
 const press = (key: string, init: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })));
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const title = () => host.querySelector("h1")!.textContent;
@@ -60,14 +60,14 @@ it("shows the month with its notes, and today", () => {
 it("opens a day's daily note and its notes, to the side with Alt", async () => {
   await act(async () => cell("2027-01-06").click());
   expect(actions.openDaily).toHaveBeenLastCalledWith({ year: 2027, month: 1, day: 6 }, "tab");
-  // The plus does the same, once.
-  await act(async () => cell("2027-01-07").querySelector<HTMLElement>('[aria-label="Create daily note"]')!.click());
-  expect(actions.openDaily).toHaveBeenLastCalledWith({ year: 2027, month: 1, day: 7 }, "tab");
+  // The plus adds another note instead, also on a day that has its daily one.
+  await act(async () => cell("2027-01-05").querySelector<HTMLElement>('[aria-label="New note on this day"]')!.click());
+  expect(actions.newNoteOn).toHaveBeenCalledExactlyOnceWith({ year: 2027, month: 1, day: 5 });
   await act(async () => cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!.click());
   expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "tab");
   await act(async () => void cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true })));
   expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "side");
-  expect(actions.openDaily).toHaveBeenCalledTimes(2);
+  expect(actions.openDaily).toHaveBeenCalledTimes(1);
 });
 
 it("goes to other months and back to today", async () => {
