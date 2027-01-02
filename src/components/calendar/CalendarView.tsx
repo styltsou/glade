@@ -270,8 +270,9 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
 }) {
   const { daily, notes } = found;
   const number = (
+    // At 12px WebKitGTK draws the digits a third of a pixel low in today's circle; at 13px they are centered.
     <span className={cn(
-      "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs tabular-nums",
+      "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] tabular-nums",
       state.today ? "bg-primary font-semibold text-primary-foreground" : state.outside ? "text-muted-foreground/60" : "text-foreground/80",
     )}>{day.day}</span>
   );
@@ -304,7 +305,7 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
             onAdd();
           }}
           className={cn(
-            "-mr-1 ml-auto flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-control hover:text-foreground active:bg-control-hover",
+            "-mr-1 ml-auto flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-primary/15 hover:text-primary active:bg-primary/25",
             "scale-90 opacity-0 transition-[opacity,scale,background-color,color] duration-[50ms] ease-(--ease-ui) group-hover/day:scale-100 group-hover/day:opacity-100 group-hover/day:duration-[80ms] active:scale-95 motion-reduce:scale-100 [[data-dragging-tab]_&]:opacity-0",
           )}
         >
