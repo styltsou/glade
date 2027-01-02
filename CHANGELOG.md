@@ -10,7 +10,7 @@
 
 ### Calendar
 
-- **Open calendar**, in the command palette and the folder's menu or with Ctrl/Cmd+Shift+C, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
+- **Calendar**, at the top of the sidebar or with Ctrl/Cmd+Shift+C, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
 - Drag a note to another day to change its date, or use **Change date** in its right-click menu. **Remove from calendar** takes the date away and keeps the note. Both can be undone, and nothing else in the file changes.
 - **New note on this day** in a day's right-click menu starts a note with that date.
 - It works from the keyboard: arrows move between days, Page Up and Page Down between months, and Enter lists everything on a day.
@@ -26,6 +26,7 @@
 
 ### Find and organize notes
 
+- **Graph** and **Calendar** are at the top of the sidebar, above your pinned notes, one click away.
 - Glade fits in half of a small screen: its window can be 480px wide instead of 800px. The sidebar closes by itself when the pages run out of room and comes back when there is space; you can still open it meanwhile.
 - Narrow tabs always show which note they are. Long names fade out under the close button, only the active tab keeps that button in view, and the smallest tabs show their icon until you point at them for a moment.
 - Open the Links drawer to see both the notes that link to the current note and the notes it links to. Resize the drawer or the table of contents as you work.

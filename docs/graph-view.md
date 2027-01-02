@@ -2,9 +2,10 @@
 
 ## Implemented behavior
 
-The opened root folder has one global **Graph** tab. **Open graph** in the
-sidebar's folder menu, the command palette, and the Ctrl/Cmd+Shift+G shortcut
-all open or focus the same tab, even when it is in another pane. A loose file
+The opened root folder has one global **Graph** tab. **Graph** at the top of
+the sidebar, **Open graph** in its folder menu and the command palette, and the
+Ctrl/Cmd+Shift+G shortcut all open or focus the same tab, even when it is in
+another pane. A loose file
 has no global graph. Graph tabs use the existing tab pinning, dragging,
 splitting, navigation history, closing/reopening and per-folder restoration.
 

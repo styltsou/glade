@@ -6,6 +6,7 @@ import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
 import { useStore } from "@/store";
 import { useAssistant } from "@/store/assistant";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { PageLinks } from "@/components/sidebar/PageLinks";
 import { PinnedSection } from "@/components/sidebar/PinnedSection";
 import { TagsSection } from "@/components/sidebar/TagsSection";
 import { FileTree } from "@/components/sidebar/FileTree";
@@ -125,6 +126,7 @@ export function Sidebar({ sidebarPreview }: { sidebarPreview: SidebarPreview }) 
           // While docking, both vertical edges move with the sidebar's width.
           className={`absolute z-30 flex flex-col overflow-hidden bg-sidebar pt-px ring-1 ring-inset select-none motion-reduce:transition-none [[data-resizing]_&]:transition-none ${sidebarCollapsed ? "transition-[opacity,transform,visibility] duration-150 ease-out" : "transition-[left,top,bottom,width,border-radius,box-shadow,opacity,transform,visibility] duration-(--dur-sidebar) ease-(--ease-ui)"} ${floating ? "rounded-lg ring-border/70 shadow-xl" : "rounded-none ring-transparent"}`}
         >
+          <PageLinks />
           <PinnedSection />
           <div className="flex-1 overflow-hidden flex flex-col">
             <FileTree />

@@ -149,6 +149,12 @@ export function shownIn(state: TabsState, path: string): "focused" | "other" | n
 	return state.groups.some((group) => itemOf(activeTabOf(group)) === path) ? "other" : null;
 }
 
+/** The same for the graph or the calendar. */
+export function pageShownIn(state: TabsState, page: Page): "focused" | "other" | null {
+	if (activeTab(state)[page]) return "focused";
+	return state.groups.some((group) => activeTabOf(group)[page]) ? "other" : null;
+}
+
 function mapGroup(state: TabsState, index: number, fn: (g: Group) => Group): TabsState {
 	return { ...state, groups: state.groups.map((g, i) => (i === index ? fn(g) : g)) };
 }
