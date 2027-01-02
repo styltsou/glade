@@ -617,10 +617,10 @@ function useNoteDrag(body: React.RefObject<HTMLElement>, turn: React.RefObject<(
     const { clientX, clientY } = event;
     // Where the note is and how big, so that its copy stays under the pointer where it was taken.
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    // The page's colour under it: the note's own is see-through.
+    // Tinted and ringed to be told from the notes it passes over. The page's colour goes under the see-through tint.
     const look = (
-      <div className="rounded bg-background" style={{ width, height }}>
-        <div className={noteClass(outside)}><NoteFace note={note} /></div>
+      <div className="rounded bg-background ring-1 ring-primary" style={{ width, height }}>
+        <div className={cn(noteClass(outside), "bg-primary/15")}><NoteFace note={note} /></div>
       </div>
     );
     let started = false;

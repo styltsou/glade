@@ -191,7 +191,7 @@ it("drags a note to another day, unless Escape is pressed", async () => {
   expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Trip.md", "2027-01-08T09:30", { year: 2027, month: 1, day: 15 });
 });
 
-it("drags a copy that looks like the note, kept where it was taken", async () => {
+it("drags a tinted copy of the note, kept where it was taken", async () => {
   const row = cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!;
   row.getBoundingClientRect = () => new DOMRect(100, 200, 150, 20);
   document.elementFromPoint = (() => null) as never;
@@ -204,7 +204,10 @@ it("drags a copy that looks like the note, kept where it was taken", async () =>
   const drawn = createRoot(look);
   await act(async () => drawn.render(<>{ghost.look}</>));
   expect(look.textContent).toBe(row.textContent);
-  expect((look.firstElementChild!.firstElementChild as HTMLElement).className).toBe(row.className.replace(" opacity-40", ""));
+  // The note's own classes, with the accent's tint for its shade.
+  const copy = (look.firstElementChild!.firstElementChild as HTMLElement).className.split(" ");
+  expect(copy).toContain("bg-primary/15");
+  expect(row.className.split(" ").filter((c) => !copy.includes(c))).toEqual(["bg-foreground/[0.055]", "opacity-40"]);
   act(() => drawn.unmount());
   look.remove();
   await pointer("pointerup", window, 160, 255);
@@ -235,6 +238,34 @@ it("closes the date level once the pointer has left it, but not while a date is 
   expect(level()).toBeNull();
   // The menu itself stays, with the keyboard.
   expect(document.activeElement!.getAttribute("role")).toBe("menu");
+});
+
+it("looks around with the date field, and only a day cell sets the date", async () => {
+  useStore.setState({ calendarAt: { day: { ...today, day: 5 }, month: today } });
+  await act(async () => cell("2027-01-05").focus());
+  await press("Enter");
+  await act(async () => button("Change the date of Alpha").click());
+  const picker = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Change the date of Alpha"]')!;
+  const field = () => picker().querySelector("input")!;
+  const type = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), value);
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const shown = () => picker().querySelector('[role="grid"]')!.getAttribute("aria-label");
+  const marked = () => [...picker().querySelectorAll("[data-day]")].filter((el) => el.className.includes("ring-primary/60")).map((el) => el.getAttribute("data-day"));
+  await type("2028");
+  expect(shown()).toBe("January 2028");
+  await type("2028-3");
+  expect(shown()).toBe("March 2028");
+  expect(marked()).toEqual([]);
+  await type("2028-03-15");
+  expect(marked()).toEqual(["2028-03-15"]);
+  await act(async () => field().focus());
+  await press("Enter");
+  expect(actions.changeNoteDate).not.toHaveBeenCalled();
+  expect((document.activeElement as HTMLElement).dataset.day).toBe("2028-03-15");
+  await act(async () => picker().querySelector<HTMLElement>('[data-day="2028-03-15"]')!.click());
+  expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Alpha.md", "2027-01-05", { year: 2028, month: 3, day: 15 });
 });
 
 it("says what appears here while there is nothing", async () => {
