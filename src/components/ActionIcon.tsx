@@ -174,9 +174,9 @@ const ART = {
   </>,
   "close-folder": solid("m5 5 14 14M19 5 5 19", { width: 4.8 }),
   "toggle-home": <>
-    <rect fill={paint("back")} x="16" y="2.5" width="3.4" height="7" rx="0.8" />
+    <rect fill={paint("rossoShade")} x="16" y="2.5" width="3.4" height="7" rx="0.8" />
     <path className="page" fill={paint("paper")} d="M4 10.5 12 4l8 6.5v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
-    <path fill="none" stroke={paint("front")} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" d="M2.2 11.8 12 3.2l9.8 8.6" />
+    <path fill="none" stroke={paint("rosso")} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" d="M2.2 11.8 12 3.2l9.8 8.6" />
     <path fill={paint("wood")} d="M9.3 22.5v-6.2a1.5 1.5 0 0 1 1.5-1.5h2.4a1.5 1.5 0 0 1 1.5 1.5v6.2Z" />
     <circle fill="#fff" opacity="0.8" cx="13.3" cy="18.8" r="0.7" />
   </>,
