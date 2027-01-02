@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   BookOpen,
   Calendar1,
@@ -42,7 +43,6 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import type { Action } from "@/components/ActionIcon";
@@ -65,6 +65,7 @@ const ACTION_LINES: Record<Action, LucideIcon> = {
   "new-folder": FolderPlus,
   "open-file": FileText,
   "open-folder": FolderOpen,
+  "switch-folder": ArrowLeftRight,
   "open-graph": Network,
   "open-calendar": CalendarDays,
   "daily-note": Calendar1,
@@ -87,7 +88,6 @@ const ACTION_LINES: Record<Action, LucideIcon> = {
   "pin-folder": Pin,
   "unpin-folder": PinOff,
   "reveal-folder": FolderSearch,
-  "close-folder": X,
   "toggle-home": Home,
   "toggle-sidebar": PanelLeft,
   "split-right": Columns2,
@@ -113,7 +113,8 @@ const ACTION_LABELS: Record<Action, string> = {
   "new-board": "New board",
   "new-folder": "New folder",
   "open-file": "Open file",
-  "open-folder": "Switch folder",
+  "open-folder": "Open folder",
+  "switch-folder": "Switch folder",
   "open-graph": "Open graph",
   "open-calendar": "Open calendar",
   "daily-note": "Today's daily note",
@@ -136,7 +137,6 @@ const ACTION_LABELS: Record<Action, string> = {
   "pin-folder": "Pin folder",
   "unpin-folder": "Unpin folder",
   "reveal-folder": "Reveal in file manager",
-  "close-folder": "Close folder",
   "toggle-home": "Go to Home",
   "toggle-sidebar": "Toggle sidebar",
   "split-right": "Split right",

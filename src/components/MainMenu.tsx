@@ -5,6 +5,7 @@ import { MainMenuIcon } from "@/components/MainMenuIcon";
 import { ShortcutText } from "@/components/ui/kbd";
 import { bindingFor } from "@/lib/keybindings";
 import { cn } from "@/lib/utils";
+import { useStore } from "@/store";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,6 +58,7 @@ const MENUS: { label: string; groups: Entry[][] }[] = [
  */
 export function MainMenu({ className, onOpenChange }: { className?: string; onOpenChange?: (open: boolean) => void }) {
   const [aboutOpen, setAboutOpen] = useState(false);
+  const inFolder = useStore((s) => s.target?.kind === "folder");
 
   return (
     <>
@@ -84,6 +86,11 @@ export function MainMenu({ className, onOpenChange }: { className?: string; onOp
                   {entries.map((entry) => <CommandItem key={String(entry)} entry={entry} />)}
                 </Fragment>
               ))}
+              {/* Not in the palette: it is rare, and Home is the quick way out. */}
+              {label === "File" && <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={!inFolder} onSelect={() => void useStore.getState().closeTarget()}>Close folder</DropdownMenuItem>
+              </>}
             </Submenu>
           ))}
           <Submenu label="Help">

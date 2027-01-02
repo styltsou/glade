@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useStore } from "@/store";
@@ -57,7 +57,7 @@ it("dims what doesn't apply, and keeps its place", async () => {
   const items = await submenu("File");
   expect(items.map(labelOf)).toEqual([
     "New note", "New board", "New folder", "Open folder", "Open file", "Open recent",
-    "Rename folder", "Duplicate note", "Delete folder", "New tab", "Close tab", "Reopen closed tab",
+    "Rename folder", "Duplicate note", "Delete folder", "New tab", "Close tab", "Reopen closed tab", "Close folder",
   ]);
   expect(enabled(items)).toEqual(["Open folder", "Open file", "Open recent"]);
 });
@@ -83,4 +83,13 @@ it("opens About", async () => {
   const about = (await submenu("Help")).find((el) => labelOf(el) === "About Glade")!;
   await act(async () => about.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Version");
+});
+
+it("closes the open folder, from File", async () => {
+  const closeTarget = vi.fn(async () => {});
+  useStore.setState({ closeTarget });
+  await openMenu(folder);
+  const close = (await submenu("File")).find((el) => labelOf(el) === "Close folder")!;
+  await act(async () => close.click());
+  expect(closeTarget).toHaveBeenCalledOnce();
 });

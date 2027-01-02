@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Calendar1, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Pin, PinOff, X } from "lucide-react";
+import { ArrowLeftRight, Calendar1, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Pin, PinOff } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
@@ -29,7 +29,6 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
   const openSwitcher = useStore((s) => s.openSwitcher);
   const pinFolder = useStore((s) => s.pinFolder);
   const unpinFolder = useStore((s) => s.unpinFolder);
-  const closeTarget = useStore((s) => s.closeTarget);
   if (path === null) return null;
   const label = baseName(path);
 
@@ -89,11 +88,8 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={openSwitcher}>
-          <ActionIcon action="open-folder" line={ArrowLeftRight} className="size-4" /> Switch folder
+          <ActionIcon action="switch-folder" line={ArrowLeftRight} className="size-4" /> Switch folder
           <DropdownMenuShortcut>{formatShortcut(bindingFor("open-recent")!)}</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={closeTarget}>
-          <ActionIcon action="close-folder" line={X} className="size-4" /> <span className="max-w-56 truncate">Close “{label}”</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

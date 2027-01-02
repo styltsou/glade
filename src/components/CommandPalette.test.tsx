@@ -314,7 +314,7 @@ describe("CommandPalette current note actions", () => {
     }
   });
 
-  it("offers no table of contents or reading mode on a board, and leaves closing the folder to its menu", async () => {
+  it("offers no table of contents or reading mode on a board, and leaves closing the folder to the main menu", async () => {
     setupSplitNotes();
     const board = {
       ...useStore.getState().activeNote!, body: "## Todo\n\n- [ ] One\n",
