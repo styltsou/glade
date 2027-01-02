@@ -1,4 +1,4 @@
-# Manual review: images, boards and narrow windows
+# Manual review: images, boards, narrow windows and the calendar
 
 Things to try by hand in the desktop app. Automated tests cover how files are read and written; they can't say how it looks or feels. Tick what works, and write what bothers you under **Notes** at the end.
 
@@ -123,5 +123,51 @@ Tabs as they narrow (open five or six, then shrink the window):
 - [ ] The tooltip stays as the × replaces the icon, and “Close” slides in before the name. On wider tabs it goes away over the ×, as before.
 
 To look at in the code: `src/hooks/useSidebarRoom.ts` (when it closes, the two widths) and `setSidebarCramped` in `src/store/slices/sidebarSlice.ts` (what it goes back to). The tabs are in `src/styles/tabs.css`.
+
+## 12. Calendar, daily notes and templates (2027-01-02)
+
+None of this has been reviewed by hand yet. Automated tests cover the files and the logic, and parts were looked at in a browser over a stand-in. The newest parts have not been tried in the desktop app. Restart Glade first, as its Rust side changed too.
+
+**The calendar**
+
+- [ ] Open it with a few dated notes. The month reads well, in light and dark.
+- [ ] Right-click a day: it stays lit while its menu is open.
+- [ ] Shrink the pane: days turn to dots, and a click opens the day's list.
+- [ ] Click a note: it opens in the calendar's tab, and Back returns. In a split it opens in the other pane.
+
+**Changing a note's date**
+
+- [ ] Drag a note to another day. The dragged copy looks like the note, with a tint and a thin ring in the accent color. Is that too much, or too little?
+- [ ] Hold it over the previous or next month button: the month changes. Escape cancels.
+- [ ] Right-click a note → **Change date**: the picker opens as a second level. Move the pointer away: it closes at once, but not while you are on your way to it.
+- [ ] Type a year, a month, then a day in the picker's field: the view follows and the day is highlighted. Nothing is set until you click a day. The date in a note's Properties uses the same picker.
+- [ ] **Remove from calendar** is red, and **Undo** in the notice brings the date back.
+
+**Double-click**
+
+- [ ] Double-click a note, board or PDF in the sidebar, and a pinned one: it opens in a new tab, and the tab you were on keeps what it showed. Is the short switch of the first click disturbing?
+- [ ] The same for a note in the calendar, and for a day that has its daily note.
+
+**New note on a day**
+
+- [ ] The plus in a day makes a note in the root, until you choose a folder.
+- [ ] Settings → Notes → **Calendar notes**: choose a folder. The next one goes there.
+- [ ] Turn on **Ask where each time**: a dialog opens with your folder suggested. Enter takes it, typing finds another, and **New folder** works. Is it quick enough to use every time?
+- [ ] After choosing, the keyboard is in the new note's title.
+- [ ] Rename that folder in the sidebar: the setting follows.
+
+**Daily notes and templates**
+
+- [ ] In a folder without daily notes, run **Today's daily note**: the first-time dialog is clear, the template part too.
+- [ ] Settings → Notes → **Template** → **New template**: it makes `templates/daily.md`, picks it, closes Settings and opens it. Is the starter text a good one?
+- [ ] Make the daily note of another day: it starts with the template, with that day's date.
+- [ ] Look away from an untouched daily note: it is gone again.
+- [ ] **Reset** shows only beside a setting you changed.
+- [ ] Turn off **Show in sidebar**: the daily notes folder leaves the sidebar, while search and the calendar still find its notes. Does the text under the switch say enough?
+- [ ] Settings → Notes as a whole: is it too long now, and are **Calendar**, **Calendar notes** and **Daily notes** easy to tell apart?
+
+**The rules behind it**
+
+- [ ] Read [UX rules](./ux-rules.md), which describe how things work today. Is there one you want different? For example, the plus at the top of the sidebar always uses the root, while `Ctrl+N` uses the folder of the active tab, though the plus shows `Ctrl+N` as its shortcut.
 
 ## Notes
