@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { ShortcutText } from "@/components/ui/kbd";
-import { bindingFor, formatShortcut, isLinux } from "@/lib/keybindings";
-import { cn } from "@/lib/utils";
+import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, ArrowRight, Minus, Square, X, Maximize2 } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { SidebarToggleIcon } from "@/components/SidebarToggleIcon";
 import { useStore } from "@/store";
 import { MainMenu } from "@/components/MainMenu";
 import { TabStrip } from "@/components/TabStrip";
+import { CONTROLS_END, CONTROLS_WIDTH, WindowControls } from "@/components/WindowControls";
 import { baseName } from "@/lib/paths";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { historyTarget, type View } from "@/lib/tabs";
@@ -71,14 +71,13 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
   const leftWidth = sidebarVisible && !chatLeft ? `var(--sidebar-live-width, ${sidebarWidth}px)` : collapsedWidth;
   const paneOffset = sidebarVisible && !chatLeft ? 0 : FRAME_GAP - collapsedWidth;
 
-  // The window's buttons lie over the strip's end. A panel open on that side is wider than
-  // they are, and the strip already stops short of it. Mirrored, the sidebar toggle is there too.
-  const controlsWidth = 148 + (folderOpen && chatLeft ? 36 : 0);
-  const trailingInset = (chatLeft ? sidebarVisible : assistantOpen) ? 0 : controlsWidth - FRAME_GAP;
+  // The window's buttons lie over the strip's end, which already stops short of a panel open on
+  // that side. The chat is always wider than they are, the sidebar not quite. Mirrored, the
+  // sidebar toggle is there too.
+  const controlsWidth = 36 + CONTROLS_WIDTH + (folderOpen && chatLeft ? 36 : 0);
+  const panel = chatLeft ? (sidebarVisible ? sidebarWidth : 0) : assistantOpen ? Infinity : 0;
+  const trailingInset = Math.max(0, controlsWidth - FRAME_GAP - panel);
 
-  const handleMinimize = () => appWindow.minimize();
-  const handleMaximize = () => appWindow.toggleMaximize();
-  const handleClose = () => appWindow.close();
   const handleDragStart = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
     // Menus and popups are portaled, but React still bubbles their events here.
@@ -145,57 +144,19 @@ export function TitleBar({ sidebarPreview }: { sidebarPreview: SidebarPreview })
       )}
       </div>
       {target && !homeOpen ? <TabStrip trailingInset={trailingInset} paneOffset={paneOffset} /> : <div className="h-full flex-1" />}
-      <div className="absolute right-1 top-0 flex h-full items-center">
+      <div style={{ right: CONTROLS_END }} className="absolute top-0 flex h-full items-center">
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex h-full shrink-0 items-center gap-1">
         {folderOpen && chatLeft && <Tip label={<span className="flex items-center gap-2">Toggle sidebar<span className="opacity-60">{formatShortcut(bindingFor("toggle-sidebar")!)}</span></span>}><button
           onClick={() => { sidebarPreview.dismiss(); toggleSidebarCollapsed(); }}
           data-sidebar-preview-zone onPointerEnter={sidebarPreview.enter} onPointerLeave={sidebarPreview.leave}
           aria-label="Toggle sidebar" aria-expanded={!sidebarCollapsed} className={iconButton}
         ><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={!sidebarCollapsed} /></span></button></Tip>}
         {AI_ENABLED && navOpen && <Tip label={<span className="flex items-center gap-2">Toggle assistant<span className="opacity-60">{formatShortcut(bindingFor("toggle-assistant")!)}</span></span>}><button onClick={() => useAssistant.getState().toggle()} aria-label="Toggle assistant" aria-expanded={assistantOpen} className={iconButton}><span className="inline-flex -scale-x-100"><SidebarToggleIcon expanded={assistantOpen} /></span></button></Tip>}
-        {/* Window controls: these keep working while a modal is open. */}
-        <div data-window-controls className="flex shrink-0 items-center gap-1">
-          <Tip label="Minimize"><button onClick={handleMinimize} aria-label="Minimize" className={ROUND ? roundButton : iconButton}>
-            <ControlFace><Minus className={ROUND ? "size-3.5" : "size-4"} /></ControlFace>
-          </button></Tip>
-          <Tip label={isMaximized ? "Restore" : "Maximize"}><button
-            onClick={handleMaximize}
-            aria-label={isMaximized ? "Restore" : "Maximize"}
-            className={ROUND ? roundButton : iconButton}
-          >
-            <ControlFace>{isMaximized ? <Square className={ROUND ? "size-2.5" : "size-3"} /> : <Maximize2 className={ROUND ? "size-3" : "size-3.5"} />}</ControlFace>
-          </button></Tip>
-          <Tip label="Close" align="end"><button
-            onClick={handleClose}
-            aria-label="Close"
-            className={ROUND ? roundButton : "press flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-white"}
-          >
-            <ControlFace danger><X className={ROUND ? "size-3.5" : "size-4"} /></ControlFace>
-          </button></Tip>
-        </div>
+        <WindowControls maximized={isMaximized} />
       </div>
       </div>
     </div>
-  );
-}
-
-/** On Linux the window's buttons are round and always filled a little, as in GNOME's own windows. */
-const ROUND = isLinux();
-/** As large to click as the others: only the circle in it is smaller. */
-const roundButton = "press group/control flex size-8 items-center justify-center rounded-full text-foreground/75 transition-colors hover:text-foreground";
-
-function ControlFace({ danger, children }: { danger?: boolean; children: React.ReactNode }) {
-  if (!ROUND) return children;
-  return (
-    <span className={cn(
-      "flex size-6 items-center justify-center rounded-full bg-foreground/[0.08] transition-colors",
-      danger
-        ? "group-hover/control:bg-destructive group-hover/control:text-white group-active/control:bg-destructive/85"
-        : "group-hover/control:bg-foreground/[0.14] group-active/control:bg-foreground/[0.2]",
-    )}>
-      {children}
-    </span>
   );
 }
 

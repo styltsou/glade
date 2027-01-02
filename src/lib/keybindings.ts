@@ -117,6 +117,10 @@ export function isLinux(): boolean {
   return typeof navigator !== "undefined" && /linux/i.test(navigator.platform);
 }
 
+export function isWindows(): boolean {
+  return typeof navigator !== "undefined" && /^win/i.test(navigator.platform);
+}
+
 export function matchesShortcut(event: KeyboardEvent, kb: Shortcut): boolean {
   if (kb.code !== undefined) {
     if (event.code !== kb.code) return false;
