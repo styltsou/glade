@@ -4,10 +4,11 @@ import { dragGhost } from "@/lib/paneDnd";
 import { FileIcon } from "@/components/FileIcon";
 import { KindIcon } from "@/components/KindIcon";
 
-/** Label that follows the pointer while a tab is being dragged. */
+/** What follows the pointer while something is being dragged. */
 export function DragGhost() {
   const g = useSyncExternalStore(dragGhost.subscribe, dragGhost.get);
   if (!g) return null;
+  if ("look" in g) return createPortal(<div className="pointer-events-none fixed z-[9999]" style={{ left: g.x, top: g.y }}>{g.look}</div>, document.body);
   return createPortal(
     <div
       className="pointer-events-none fixed z-[9999] flex max-w-64 items-center gap-1.5 rounded-lg bg-popover px-2.5 py-1.5 text-[13px] text-popover-foreground shadow-[var(--elev-pop)]"

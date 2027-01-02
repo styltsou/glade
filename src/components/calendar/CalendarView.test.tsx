@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -6,6 +6,7 @@ import type { VaultEntry } from "@/types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 
+import { dragGhost } from "@/lib/paneDnd";
 import { useStore } from "@/store";
 import { CalendarView } from "./CalendarView";
 
@@ -188,6 +189,52 @@ it("drags a note to another day, unless Escape is pressed", async () => {
   await pointer("pointermove", window, 50);
   await pointer("pointerup", window, 50);
   expect(actions.changeNoteDate).toHaveBeenCalledExactlyOnceWith("Trip.md", "2027-01-08T09:30", { year: 2027, month: 1, day: 15 });
+});
+
+it("drags a copy that looks like the note, kept where it was taken", async () => {
+  const row = cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!;
+  row.getBoundingClientRect = () => new DOMRect(100, 200, 150, 20);
+  document.elementFromPoint = (() => null) as never;
+  const pointer = (type: string, target: EventTarget, x: number, y: number) => act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 })));
+  await pointer("pointerdown", row, 110, 205);
+  await pointer("pointermove", window, 160, 255);
+  const ghost = dragGhost.get() as { x: number; y: number; look: ReactNode };
+  expect([ghost.x, ghost.y]).toEqual([150, 250]);
+  const look = document.body.appendChild(document.createElement("div"));
+  const drawn = createRoot(look);
+  await act(async () => drawn.render(<>{ghost.look}</>));
+  expect(look.textContent).toBe(row.textContent);
+  expect((look.firstElementChild!.firstElementChild as HTMLElement).className).toBe(row.className.replace(" opacity-40", ""));
+  act(() => drawn.unmount());
+  look.remove();
+  await pointer("pointerup", window, 160, 255);
+  expect(dragGhost.get()).toBeNull();
+});
+
+it("closes the date level once the pointer has left it, but not while a date is typed", async () => {
+  await act(async () => void cell("2027-01-08").querySelector("[data-note]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  const trigger = document.querySelector<HTMLElement>("[data-date-item]")!;
+  const level = () => document.querySelector<HTMLElement>("[data-date-level]");
+  // React makes enter and leave out of over and out.
+  const move = (type: "pointerover" | "pointerout", target: Element) => act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body })));
+  const wait = () => act(async () => void (await new Promise((done) => setTimeout(done, 200))));
+  await act(async () => trigger.click());
+  // Across from the item to the picker.
+  await move("pointerout", trigger);
+  await move("pointerover", level()!);
+  await wait();
+  expect(level()).not.toBeNull();
+  await act(async () => level()!.querySelector("input")!.focus());
+  await move("pointerout", level()!);
+  await wait();
+  expect(level()).not.toBeNull();
+  await act(async () => level()!.querySelector<HTMLElement>('[aria-label="Next month"]')!.focus());
+  await move("pointerover", level()!);
+  await move("pointerout", level()!);
+  await wait();
+  expect(level()).toBeNull();
+  // The menu itself stays, with the keyboard.
+  expect(document.activeElement!.getAttribute("role")).toBe("menu");
 });
 
 it("says what appears here while there is nothing", async () => {

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Page, TabDrop } from "@/lib/tabs";
 
 /**
@@ -42,8 +43,11 @@ export function sameDrop(a: TabDrop | null, b: TabDrop | null): boolean {
   return a.kind === "strip" ? a.index === (b as typeof a).index && a.x === (b as typeof a).x : a.zone === (b as typeof a).zone;
 }
 
-/** The floating label that follows the pointer while a tab is dragged. */
-type Ghost = { label: string; path?: string | null; folder: boolean; page?: Page | null; x: number; y: number } | null;
+/**
+ * What follows the pointer during a drag: a label for a tab, or `look`, a copy of the
+ * dragged thing itself. A label goes beside the pointer; a copy has its corner at (x, y).
+ */
+type Ghost = ({ x: number; y: number } & ({ label: string; path?: string | null; folder: boolean; page?: Page | null } | { look: ReactNode })) | null;
 let ghost: Ghost = null;
 const listeners = new Set<() => void>();
 export const dragGhost = {

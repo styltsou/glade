@@ -314,7 +314,7 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
   dragging: string | null;
   /** The note whose menu is open. */
   held: string | null;
-  onNotePointerDown: (event: ReactPointerEvent, note: DatedNote, from: string) => void;
+  onNotePointerDown: (event: ReactPointerEvent, note: DatedNote, from: DayState) => void;
   justDropped: () => boolean;
   onAdd: (event: MouseEvent) => void;
   onMore: (cell: HTMLElement) => void;
@@ -388,23 +388,15 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
             type="button"
             tabIndex={-1}
             data-note={note.path}
-            onPointerDown={(event) => onNotePointerDown(event, note, state.key)}
+            onPointerDown={(event) => onNotePointerDown(event, note, state)}
             onClick={(event) => {
               event.stopPropagation();
               if (!justDropped()) openNote(note.path, event);
             }}
             onAuxClick={onMiddle((event) => openNote(note.path, event))}
-            className={cn(
-              "flex h-5 w-full min-w-0 items-center gap-1.5 rounded px-1.5 text-left text-xs leading-5 outline-none",
-              HOVER,
-              "bg-foreground/[0.055] hover:bg-foreground/[0.11]",
-              held === note.path && "bg-foreground/[0.11]",
-              state.outside && "text-muted-foreground",
-              dragging === note.path && "opacity-40",
-            )}
+            className={cn(noteClass(state.outside), held === note.path && "bg-foreground/[0.11]", dragging === note.path && "opacity-40")}
           >
-            <span data-truncate className="min-w-0 flex-1 truncate">{note.label}</span>
-            {note.time && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{note.time}</span>}
+            <NoteFace note={note} />
           </button>
         </TruncatedTip>
       ))}
@@ -422,6 +414,21 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
         </button>
       )}
     </div>
+  </>;
+}
+
+/** A note in its day. What is dragged of it looks the same. */
+const noteClass = (outside: boolean) => cn(
+  "flex h-5 w-full min-w-0 items-center gap-1.5 rounded px-1.5 text-left text-xs leading-5 outline-none",
+  HOVER,
+  "bg-foreground/[0.055] hover:bg-foreground/[0.11]",
+  outside && "text-muted-foreground",
+);
+
+function NoteFace({ note }: { note: DatedNote }) {
+  return <>
+    <span data-truncate className="min-w-0 flex-1 truncate">{note.label}</span>
+    {note.time && <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{note.time}</span>}
   </>;
 }
 
@@ -499,13 +506,49 @@ function NoteMenu({ note, onDone }: { note: DatedNote; onDone?: () => void }) {
     <ContextMenuItem onSelect={() => open({})}><FileText className={icon} />Open</ContextMenuItem>
     <OpenElsewhere open={open} />
     <ContextMenuSeparator />
-    <ContextMenuSub>
-      <ContextMenuSubTrigger className="gap-2"><CalendarClock className={icon} />Change date</ContextMenuSubTrigger>
+    <DateSubmenu note={note} onDone={onDone} />
+    <ContextMenuItem variant="destructive" onSelect={() => void useStore.getState().changeNoteDate(note.path, note.date, null)}><CalendarX2 className={icon} />Remove from calendar</ContextMenuItem>
+  </>;
+}
+
+/** Long enough to cross from the item to the picker, in ms. */
+const LEAVE_MS = 120;
+
+/**
+ * "Change date" and its level. A menu keeps a level open until the pointer is on another item; this one
+ * is large, and goes as soon as the pointer has left both, unless a date is being typed in it.
+ */
+function DateSubmenu({ note, onDone }: { note: DatedNote; onDone?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const stay = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const leave = (event: ReactPointerEvent) => {
+    if (event.pointerType === "touch") return;
+    stay();
+    timer.current = setTimeout(() => {
+      const item = document.querySelector<HTMLElement>("[data-date-item]");
+      const focused = document.activeElement;
+      const inside = !!document.querySelector("[data-date-level]")?.contains(focused);
+      if (inside && focused instanceof HTMLInputElement) return;
+      // To the first level: the item loses its highlight, and the focus doesn't go with the picker, and the keys with it.
+      if (inside || focused === item) item?.closest<HTMLElement>('[role="menu"]')?.focus();
+      setOpen(false);
+    }, LEAVE_MS);
+  };
+  return (
+    <ContextMenuSub open={open} onOpenChange={setOpen}>
+      <ContextMenuSubTrigger data-date-item className="gap-2" onPointerEnter={stay} onPointerLeave={leave}>
+        <CalendarClock className={icon} />Change date
+      </ContextMenuSubTrigger>
       {/* Portalled: the menu clips what overflows it. */}
       <ContextMenuPortal>
         <ContextMenuSubContent
+          data-date-level
           className={DATE_POPOVER}
           collisionPadding={8}
+          onPointerEnter={stay}
+          onPointerLeave={leave}
           // The keyboard gives the level itself the focus; it goes on to the day. The picker can't take it as it mounts, while the first level still holds on to it.
           onFocus={(event) => {
             if (event.target === event.currentTarget) event.currentTarget.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus();
@@ -515,8 +558,7 @@ function NoteMenu({ note, onDone }: { note: DatedNote; onDone?: () => void }) {
         </ContextMenuSubContent>
       </ContextMenuPortal>
     </ContextMenuSub>
-    <ContextMenuItem variant="destructive" onSelect={() => void useStore.getState().changeNoteDate(note.path, note.date, null)}><CalendarX2 className={icon} />Remove from calendar</ContextMenuItem>
-  </>;
+  );
 }
 
 /** The date picker as part of a menu. It keeps its keys: the menu would take letters, arrows and Tab for itself. */
@@ -570,9 +612,17 @@ function useNoteDrag(body: React.RefObject<HTMLElement>, turn: React.RefObject<(
   const cancel = useRef<() => void>();
   useEffect(() => () => cancel.current?.(), []);
 
-  const start = (event: ReactPointerEvent, note: DatedNote, from: string) => {
+  const start = (event: ReactPointerEvent, note: DatedNote, { key: from, outside }: DayState) => {
     if (event.button !== 0) return;
     const { clientX, clientY } = event;
+    // Where the note is and how big, so that its copy stays under the pointer where it was taken.
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    // The page's colour under it: the note's own is see-through.
+    const look = (
+      <div className="rounded bg-background" style={{ width, height }}>
+        <div className={noteClass(outside)}><NoteFace note={note} /></div>
+      </div>
+    );
     let started = false;
     let target: string | null = null;
     let turning: { by: number; timer: ReturnType<typeof setInterval> } | null = null;
@@ -606,7 +656,7 @@ function useNoteDrag(body: React.RefObject<HTMLElement>, turn: React.RefObject<(
         setPath(note.path);
         document.documentElement.dataset.draggingTab = "";
       }
-      dragGhost.set({ label: note.label, path: note.path, folder: false, x: ev.clientX, y: ev.clientY });
+      dragGhost.set({ look, x: left + ev.clientX - clientX, y: top + ev.clientY - clientY });
       const under = document.elementFromPoint(ev.clientX, ev.clientY);
       const inside = under && body.current?.contains(under) ? under : null;
       target = inside?.closest<HTMLElement>("[data-day]")?.dataset.day ?? null;
