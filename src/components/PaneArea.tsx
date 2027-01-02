@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useStore } from "@/store";
 import { isPdfPath } from "@/lib/paths";
 import { activeTabOf } from "@/lib/tabs";
@@ -15,7 +15,10 @@ import { useAssistant } from "@/store/assistant";
 
 const Editor = lazy(() => import("@/components/Editor").then((m) => ({ default: m.Editor })));
 const PdfViewer = lazy(() => import("@/components/PdfViewer").then((m) => ({ default: m.PdfViewer })));
-const CalendarView = lazy(() => import("@/components/calendar/CalendarView").then((m) => ({ default: m.CalendarView })));
+const loadCalendar = () => import("@/components/calendar/CalendarView");
+const CalendarView = lazy(() => loadCalendar().then((m) => ({ default: m.CalendarView })));
+/** How long after a folder is listed the calendar's code is fetched, in ms: once what is on screen is done. */
+const CALENDAR_AHEAD = 1000;
 const GraphView = lazy(() => import("@/components/GraphView").then((m) => ({ default: m.GraphView })));
 
 /** One page per editor group, with a draggable gap of frame between two. */
@@ -23,6 +26,7 @@ export function PaneArea() {
   const state = useStore((s) => s.tabsState);
   const targetKind = useStore((s) => s.target?.kind);
   const rootPath = useStore((s) => s.target?.path);
+  const listed = useStore((s) => s.isVaultLoaded);
   const focusGroup = useStore((s) => s.focusGroup);
   const setTabRatio = useStore((s) => s.setTabRatio);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,6 +34,13 @@ export function PaneArea() {
   const split = state.groups.length > 1;
   const sidebarVisible = useSidebarVisible();
   const leftEdgeOccupied = useAssistant((s) => AI_ENABLED && s.layout === "chat-left" ? s.open : sidebarVisible);
+
+  // The calendar is a click away in the sidebar, and would open as an empty page while its code comes in.
+  useEffect(() => {
+    if (!listed) return;
+    const timer = setTimeout(() => void loadCalendar().catch(() => {}), CALENDAR_AHEAD);
+    return () => clearTimeout(timer);
+  }, [listed]);
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     const container = containerRef.current;
