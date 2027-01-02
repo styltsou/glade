@@ -37,7 +37,7 @@ const folder = { kind: "folder", path: "/home/me/Notes" } as const;
 it("keeps the folder menu to the folder, by name", async () => {
   await render(<FolderMenu />, folder);
   expect(await items()).toEqual([
-    "Folder overview", "Open graph", "Open calendar", "Today's daily note", "Pin “Notes”", "Reveal in file manager", "Switch folder", "Close “Notes”",
+    "Folder overview", "Today's daily note", "Pin “Notes”", "Reveal in file manager", "Switch folder", "Close “Notes”",
   ]);
 });
 
@@ -67,7 +67,7 @@ it("draws its icons in the chosen style", async () => {
   await act(async () => useStore.setState({ sync: { providers: [], folder: null } }));
   const icons = () => [...document.querySelectorAll('[role="menuitem"] svg')];
   expect(icons().map((el) => el.getAttribute("data-action"))).toEqual([
-    "folder-overview", "open-graph", "open-calendar", "daily-note", "pin-folder", "reveal-folder", "sync-folder", "open-folder", "close-folder",
+    "folder-overview", "daily-note", "pin-folder", "reveal-folder", "sync-folder", "open-folder", "close-folder",
   ]);
   await act(async () => useStore.setState({ iconStyle: "minimal" }));
   expect(icons().every((el) => el.classList.contains("lucide"))).toBe(true);

@@ -56,6 +56,13 @@ it("opens a pinned folder's overview, and a pinned note as a note", () => {
   expect(navigateToFolder).toHaveBeenCalledOnce();
 });
 
+it("folds from its heading", () => {
+  expect(row("Pinned").getAttribute("aria-expanded")).toBe("true");
+  act(() => row("Pinned").click());
+  expect(row("Pinned").getAttribute("aria-expanded")).toBe("false");
+  expect(useStore.getState().pinnedNotesCollapsed).toBe(true);
+});
+
 it("marks the pinned folder that is open", () => {
   expect(row("v1.2").classList).not.toContain("bg-sidebar-accent");
   const tab = makeTab(null, "work/v1.2");

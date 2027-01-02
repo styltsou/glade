@@ -8,7 +8,6 @@ export interface SidebarSlice {
   pinnedNotesCollapsed: boolean;
   tagsCollapsed: boolean;
   sidebarWidth: number;
-  pinnedHeight: number;
   isSidebarLoaded: boolean;
   expandedFolders: string[];
   pinnedNotePaths: string[];
@@ -27,7 +26,6 @@ export interface SidebarSlice {
   addPinnedNote: (path: string) => void;
   removePinnedNote: (path: string) => void;
   setSidebarWidth: (width: number) => void;
-  setPinnedHeight: (height: number) => void;
 }
 import type { StoreState } from "../index";
 
@@ -37,7 +35,6 @@ export const createSidebarSlice: StateCreator<StoreState, [], [], SidebarSlice> 
   pinnedNotesCollapsed: false,
   tagsCollapsed: true,
   sidebarWidth: 260,
-  pinnedHeight: 150,
   isSidebarLoaded: true,
   expandedFolders: [],
   pinnedNotePaths: [],
@@ -92,9 +89,5 @@ export const createSidebarSlice: StateCreator<StoreState, [], [], SidebarSlice> 
 
   setSidebarWidth: (width: number) => {
     set({ sidebarWidth: width });
-  },
-
-  setPinnedHeight: (height: number) => {
-    set({ pinnedHeight: height });
   },
 });

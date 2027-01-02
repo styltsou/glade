@@ -1,7 +1,5 @@
 import { shownIn } from "@/lib/tabs";
 import { isPdfPath } from "@/lib/paths";
-import { useState, useEffect, useRef } from "react";
-import { IconSwap } from "@/components/ui/icon-swap";
 import { Tip } from "@/components/ui/tooltip";
 import { MarqueeText } from "@/components/ui/marquee-text";
 import {
@@ -10,7 +8,6 @@ import {
   FilePen as FilePenIcon,
   PinOff as PinOffIcon,
   Trash2 as TrashIcon,
-  ChevronRight,
   ChevronDown,
   PanelTop as NewTabIcon,
   Columns2 as ColumnsIcon,
@@ -31,14 +28,11 @@ import {
 import { NoteTipLabel } from "./NoteTipLabel";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn, SIDEBAR_COLLAPSE } from "@/lib/utils";
+import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE, SIDEBAR_HEADING } from "@/lib/utils";
 import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
 import type { NoteCard } from "@/types";
-
-const PINNED_MIN_HEIGHT = 40;
-const PINNED_MAX_HEIGHT = 400;
 
 export function PinnedSection() {
   const selectNote = useStore((state) => state.selectNote);
@@ -48,64 +42,20 @@ export function PinnedSection() {
   const isVaultsLoading = useStore((state) => state.isVaultLoading);
   const pinnedNotesCollapsed = useStore((state) => state.pinnedNotesCollapsed);
   const togglePinnedNotesCollapsed = useStore((state) => state.togglePinnedNotesCollapsed);
-  const pinnedHeight = useStore((state) => state.pinnedHeight);
-  const setPinnedHeight = useStore((state) => state.setPinnedHeight);
-
-  const [isResizing, setIsResizing] = useState(false);
-  const resizeStartRef = useRef<{ mouseY: number; height: number } | null>(null);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    resizeStartRef.current = { mouseY: e.clientY, height: pinnedHeight };
-    setIsResizing(true);
-  };
-
-  useEffect(() => {
-    if (!isResizing || !resizeStartRef.current) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const delta = e.clientY - resizeStartRef.current!.mouseY;
-      const newHeight = Math.max(PINNED_MIN_HEIGHT, Math.min(PINNED_MAX_HEIGHT, resizeStartRef.current!.height + delta));
-      setPinnedHeight(newHeight);
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-      resizeStartRef.current = null;
-    };
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    document.body.style.cursor = "row-resize";
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      document.body.style.cursor = "default";
-    };
-  }, [isResizing, setPinnedHeight]);
 
   if (pinnedNotes.length === 0 && !isVaultsLoading) return null;
 
   return (
-    <div className="shrink-0 mb-1 border-b border-border/60 bg-sidebar relative">
-      <div className="flex items-center">
-        <button
-          onClick={() => togglePinnedNotesCollapsed()}
-          className="flex-1 flex items-center gap-1.5 group text-left transition-colors hover:bg-sidebar-accent/60 px-2 py-2 cursor-pointer"
-        >
-          <IconSwap
-            show={pinnedNotesCollapsed ? "collapsed" : "expanded"}
-            icons={{
-              collapsed: <ChevronRight className="size-3 text-muted-foreground/60 group-hover:text-foreground" />,
-              expanded: <ChevronDown className="size-3 text-muted-foreground/60 group-hover:text-foreground" />,
-            }}
-          />
-          <span className="text-[13px] font-medium text-muted-foreground group-hover:text-foreground">
-            Pinned
-          </span>
-        </button>
-      </div>
+    <div className="mt-3 shrink-0 px-1.5">
+      <button
+        type="button"
+        onClick={() => togglePinnedNotesCollapsed()}
+        aria-expanded={!pinnedNotesCollapsed}
+        className={cn(SIDEBAR_HEADING, "flex h-8 w-full cursor-pointer items-center rounded-md px-2.5 text-left outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50")}
+      >
+        Pinned
+        <ChevronDown aria-hidden className={cn("ml-auto size-3.5 shrink-0", SIDEBAR_CHEVRON, pinnedNotesCollapsed && "-rotate-90")} />
+      </button>
 
       <div
         className={cn(
@@ -114,26 +64,15 @@ export function PinnedSection() {
         )}
       >
         <div className="overflow-hidden">
-          <div
-            style={{ height: pinnedHeight }}
-            className={cn(
-              "px-2 overflow-y-auto flex flex-col min-h-0 w-full",
-              pinnedNotes.length === 0 && isVaultsLoading
-                ? "pb-0 pt-0 overflow-hidden"
-                : "pb-3 pt-0.5"
-            )}
-          >
+          {/* As tall as its pins, and never so tall that the notes below have no room. */}
+          <div className="max-h-[40vh] overflow-y-auto pt-0.5">
             {isVaultsLoading ? (
-              <div className="space-y-4 px-0">
-                <div className="flex items-center w-full px-2">
-                  <Skeleton className="h-4 w-full rounded-md" />
-                </div>
-                <div className="flex items-center w-full px-2">
-                  <Skeleton className="h-4 w-full rounded-md" />
-                </div>
+              <div className="space-y-4 px-2.5 py-2">
+                <Skeleton className="h-4 w-full rounded-md" />
+                <Skeleton className="h-4 w-full rounded-md" />
               </div>
             ) : (
-              <div className="space-y-0.5">
+              <div className="flex flex-col gap-0.5">
                 {pinnedNotes.map((note: NoteCard) => (
                   <PinnedItem
                     key={note.path}
@@ -149,17 +88,6 @@ export function PinnedSection() {
           </div>
         </div>
       </div>
-
-      {/* Resize handle */}
-      {!pinnedNotesCollapsed && (
-        <div
-          onMouseDown={handleMouseDown}
-          className={cn(
-            "absolute bottom-0 left-0 right-0 h-1 cursor-row-resize hover:bg-primary/30 transition-colors z-20",
-            isResizing && "bg-primary/50"
-          )}
-        />
-      )}
     </div>
   );
 }
@@ -220,7 +148,7 @@ function PinnedItem({
             >
               {/* A heavier line beside the active name's heavier text. */}
               {folder ? (
-                <KindIcon kind="folder" className={cn("mr-1.5 size-3.5 shrink-0", active && "[stroke-width:2.25]")} richClassName="size-4" />
+                <KindIcon kind="folder" className={cn("mr-1.5 size-4 shrink-0", active && "[stroke-width:2.25]")} />
               ) : (
                 <FileIcon path={path} plain={false} className={cn("mr-1.5 size-3.5 shrink-0", active && "[stroke-width:2.25]")} richClassName="size-4" />
               )}

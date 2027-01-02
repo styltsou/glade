@@ -21,5 +21,11 @@ export function formatDate(dateStr: string) {
  */
 export const SIDEBAR_COLLAPSE = "grid transition-[grid-template-rows,opacity] duration-[80ms] ease-[var(--ease-ui)]";
 
+/**
+ * The heading of a section in the sidebar. Everything there starts 16px in: 6px beside a row, 10px in
+ * it. What is at a heading's right end is centered over the chevrons, 23px from the edge.
+ */
+export const SIDEBAR_HEADING = "text-[13px] font-medium text-muted-foreground";
+
 /** The chevron that turns with a `SIDEBAR_COLLAPSE` section. */
 export const SIDEBAR_CHEVRON = "transition-transform duration-[80ms] ease-[var(--ease-ui)]";

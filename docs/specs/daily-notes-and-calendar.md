@@ -123,7 +123,7 @@ While a property is edited, the button beside its name is a menu with **Text**, 
 
 ## Calendar
 
-**Calendar** is at the top of the sidebar, below **Graph**. The two stay there, above the pinned notes, and the one that is shown is marked like an open note. **Open calendar** is also in the command palette and the folder menu, below **Open graph**. Its shortcut is `Cmd/Ctrl+Shift+C`, beside the graph's `Cmd/Ctrl+Shift+G`. Like the graph, there is one calendar tab per window. Opening it again focuses that tab, and it is restored with the folder's other tabs, always on the current month.
+**Calendar** is at the top of the sidebar, below **Graph**. The two stay there, above the pinned notes, and the one that is shown is marked like an open note. **Open calendar** is also in the command palette, below **Open graph**. Its shortcut is `Cmd/Ctrl+Shift+C`, beside the graph's `Cmd/Ctrl+Shift+G`. Like the graph, there is one calendar tab per window. Opening it again focuses that tab, and it is restored with the folder's other tabs, always on the current month.
 
 ### Month view
 

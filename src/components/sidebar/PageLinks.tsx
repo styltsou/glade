@@ -12,7 +12,7 @@ export function PageLinks() {
   const openCalendar = useStore((s) => s.openCalendar);
   return (
     // The first row is centered on the 40px toolbar beside it.
-    <nav aria-label="Pages" className="flex shrink-0 flex-col gap-0.5 border-b border-border/60 px-2 pt-[3px] pb-2">
+    <nav aria-label="Pages" className="flex shrink-0 flex-col gap-0.5 px-1.5 pt-[3px]">
       <PageLink page="graph" label="Graph" command="open-graph" onOpen={openGraph} />
       <PageLink page="calendar" label="Calendar" command="open-calendar" onOpen={openCalendar} />
     </nav>
@@ -35,14 +35,14 @@ function PageLink({ page, label, command, onOpen }: {
         onClick={onOpen}
         // As the pinned rows below.
         className={cn(
-          "flex w-full cursor-pointer items-center rounded-lg px-2.5 py-[7px] text-left text-sm transition-colors",
+          "flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-[7px] text-left text-sm transition-colors",
           active
             ? "bg-sidebar-accent font-[450] text-foreground"
             : "font-normal text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
           shown === "other" && "bg-sidebar-accent/35",
         )}
       >
-        <KindIcon kind={page} className={cn("mr-1.5 size-3.5 shrink-0", active && "[stroke-width:2.25]")} richClassName="size-4" />
+        <KindIcon kind={page} className={cn("size-4 shrink-0", active && "[stroke-width:2.25]")} />
         {label}
       </button>
     </Tip>

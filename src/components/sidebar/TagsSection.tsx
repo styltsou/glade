@@ -39,7 +39,7 @@ export function TagsSection() {
         <button
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
-          className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07]"
+          className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07]"
         >
           <KindIcon kind="tag" className="size-4 shrink-0 text-muted-foreground" />
           <span className="truncate">Tags</span>

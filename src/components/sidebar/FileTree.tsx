@@ -8,7 +8,7 @@ import { FileTreeNode } from "./FileTreeNode";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { cn } from "@/lib/utils";
+import { cn, SIDEBAR_HEADING } from "@/lib/utils";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { VaultEntry } from "@/types";
@@ -78,7 +78,7 @@ function FileTreeSkeleton() {
         <div
           key={i}
           className="flex items-center w-full px-2"
-          style={{ paddingLeft: `${8 + row.indent * 17}px` }}
+          style={{ paddingLeft: `${10 + row.indent * 17}px` }}
         >
           <Skeleton className={`h-4 rounded-md ${row.width} bg-foreground/10`} />
         </div>
@@ -322,11 +322,8 @@ export function FileTree() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Same 40px row as the breadcrumb toolbar beside it (and the title bar above), so the three line up. */}
-      <div className="flex h-10 items-center justify-between px-2 pl-4 shrink-0">
-        <span className="text-[13px] font-medium text-muted-foreground">
-          Notes
-        </span>
+      <div className="mt-3 mb-0.5 flex h-8 shrink-0 items-center justify-between pr-[9px] pl-4">
+        <span className={SIDEBAR_HEADING}>Notes</span>
         <div className="flex items-center gap-0.5">
           {!isVaultsLoading && (
             <>
@@ -363,7 +360,7 @@ export function FileTree() {
 
       {/* A floating scrollbar, in the right padding: rows keep the same space on
           both sides, and don't move when folding starts or ends an overflow. */}
-      <ScrollArea type="auto" viewportRef={scrollRef} className="min-h-0 flex-1" viewportClassName="px-2 pb-1">
+      <ScrollArea type="auto" viewportRef={scrollRef} className="min-h-0 flex-1" viewportClassName="px-1.5 pb-1">
         {isVaultsLoading ? (
           <FileTreeSkeleton />
         ) : sortedEntries.length === 0 ? (

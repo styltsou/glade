@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Calendar1, CalendarDays, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Network, Pin, PinOff, X } from "lucide-react";
+import { ArrowLeftRight, Calendar1, ChevronsUpDown, CloudUpload, FolderSearch, LayoutGrid, Pin, PinOff, X } from "lucide-react";
 import { bindingFor, formatShortcut } from "@/lib/keybindings";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "@/store";
@@ -36,7 +36,7 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
     <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger
         aria-label={`${label} menu`}
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2.5 text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07] data-[state=open]:bg-foreground/[0.11]"
+        className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold tracking-[-0.01em] outline-none hover:bg-foreground/[0.07] data-[state=open]:bg-foreground/[0.11]"
       >
         <KindIcon kind="folder" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{label}</span>
@@ -61,14 +61,6 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
           useStore.getState().openFolderTab(null);
         }}>
           <ActionIcon action="folder-overview" line={LayoutGrid} className="size-4" /> Folder overview
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => useStore.getState().openGraph()}>
-          <ActionIcon action="open-graph" line={Network} className="size-4" /> Open graph
-          <DropdownMenuShortcut>{formatShortcut(bindingFor("open-graph")!)}</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => useStore.getState().openCalendar()}>
-          <ActionIcon action="open-calendar" line={CalendarDays} className="size-4" /> Open calendar
-          <DropdownMenuShortcut>{formatShortcut(bindingFor("open-calendar")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void useStore.getState().openDaily()}>
           <ActionIcon action="daily-note" line={Calendar1} className="size-4" /> Today's daily note

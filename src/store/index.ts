@@ -66,7 +66,6 @@ export const useStore = create<StoreState>()(
         pinnedNotesCollapsed: state.pinnedNotesCollapsed,
         tagsCollapsed: state.tagsCollapsed,
         sidebarWidth: state.sidebarWidth,
-        pinnedHeight: state.pinnedHeight,
         pinnedNotePaths: state.pinnedNotePaths,
         propertiesCollapsed: state.propertiesCollapsed,
         syncedBefore: state.syncedBefore,
