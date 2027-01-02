@@ -13,7 +13,7 @@ const tags = [{ name: "travel", count: 2 }];
 let host: HTMLDivElement;
 let root: Root;
 const heading = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Tags");
-const section = () => heading()!.closest<HTMLElement>(".shrink-0[style]")!;
+const section = () => heading()!.closest<HTMLElement>(".flex.shrink-0[style]")!;
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,7 +38,7 @@ it("is just there when a folder opens, and slides for the first and the last tag
 
   act(() => useStore.setState({ tags }));
   expect(section().style.height).toBe("0px");
-  // Not seen until there is room for all of it.
+  // It fades in while that opens.
   expect((section().firstElementChild as HTMLElement).style.opacity).toBe("0");
   await vi.waitFor(() => expect(section().style.height).toBe("auto"));
 });

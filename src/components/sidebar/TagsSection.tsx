@@ -117,7 +117,7 @@ export function TagsSection() {
   // As with the pins: what a folder opens with is just there.
   if (!isTagsLoaded) return null;
   return <>
-    <SectionPresence show={sorted.length > 0}>{section}</SectionPresence>
+    <SectionPresence at="bottom" show={sorted.length > 0}>{section}</SectionPresence>
     <RenameTagDialog tag={renaming} onClose={() => setRenaming(null)} />
   </>;
 }

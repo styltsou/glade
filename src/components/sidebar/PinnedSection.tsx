@@ -93,7 +93,7 @@ export function PinnedSection() {
 
   // What a folder opens with is just there. Only the first pin after that, and the last one to go, move what is below.
   if (!isPinnedLoaded) return isVaultsLoading ? <div className="shrink-0">{section}</div> : null;
-  return <SectionPresence show={pinnedNotes.length > 0}>{section}</SectionPresence>;
+  return <SectionPresence at="top" show={pinnedNotes.length > 0}>{section}</SectionPresence>;
 }
 
 /**
