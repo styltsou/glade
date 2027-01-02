@@ -203,3 +203,20 @@ it("starts weeks on either day", async () => {
   await act(async () => useStore.setState({ weekStart: "sunday" }));
   expect([first(), host.querySelector("[data-day]")!.getAttribute("data-day")]).toEqual(["Sunday", "2026-12-27"]);
 });
+
+it("keeps what a menu is about lit while the menu is open", async () => {
+  const lit = (el: Element, shade: string) => el.className.split(" ").includes(shade);
+  const open = (target: Element) => act(async () => void target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  const close = () => act(async () => void document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  await open(cell("2027-01-06"));
+  expect(lit(cell("2027-01-06"), "bg-foreground/[0.04]")).toBe(true);
+  await close();
+  expect(lit(cell("2027-01-06"), "bg-foreground/[0.04]")).toBe(false);
+  // A note's menu lights the note, not its day.
+  const trip = cell("2027-01-08").querySelector("[data-note]")!;
+  await open(trip);
+  expect(lit(trip, "bg-foreground/[0.11]")).toBe(true);
+  expect(lit(cell("2027-01-08"), "bg-foreground/[0.04]")).toBe(false);
+  await close();
+  expect(lit(trip, "bg-foreground/[0.11]")).toBe(false);
+});

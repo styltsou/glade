@@ -69,6 +69,10 @@ export function CalendarView({ root }: { root: string }) {
   const [moving, setMoving] = useState<Moving | null>(null);
   const [picking, setPicking] = useState(false);
   const [menu, setMenu] = useState<{ key: string; note: DatedNote | null; cell: HTMLElement } | null>(null);
+  // `menu` outlives it, for what is in it while it goes away.
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** What the open menu is about, which stays lit. */
+  const held = menuOpen ? menu : null;
 
   // What is there when the calendar opens, or only goes then, is not seen coming or going.
   const ready = loaded && !!info;
@@ -125,7 +129,7 @@ export function CalendarView({ root }: { root: string }) {
         <Tip label="Next month"><button type="button" aria-label="Next month" data-turn="1" className={monthButton} onClick={() => turn(1)}><ChevronRight className="size-4" /></button></Tip>
       </header>
 
-      <ContextMenu>
+      <ContextMenu onOpenChange={setMenuOpen}>
         <ContextMenuTrigger
           asChild
           onContextMenuCapture={(event) => {
@@ -153,7 +157,7 @@ export function CalendarView({ root }: { root: string }) {
                 HOVER,
                 "hover:bg-foreground/[0.025] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
                 outside && "bg-foreground/[0.018]",
-                list?.key === key && "bg-foreground/[0.04]",
+                (list?.key === key || (held?.key === key && !held.note)) && "bg-foreground/[0.04] hover:bg-foreground/[0.04]",
                 drag.over === key && "bg-primary/10 ring-1 ring-primary/50 ring-inset hover:bg-primary/10",
               )}
               describe={({ key }) => {
@@ -183,6 +187,7 @@ export function CalendarView({ root }: { root: string }) {
                   narrow={narrow}
                   fits={fits}
                   dragging={drag.path}
+                  held={held?.note?.path ?? null}
                   onNotePointerDown={drag.start}
                   justDropped={drag.justDropped}
                   onAdd={(event) => {
@@ -299,7 +304,7 @@ function useRoom(body: React.RefObject<HTMLElement>) {
 /** Just enough to take the edge off. Out faster than in, or the days the pointer crosses leave a trail. */
 const HOVER = "transition-[background-color] duration-[50ms] ease-[ease] hover:duration-[80ms]";
 
-function DayContent({ day, state, found, coming, still, narrow, fits, dragging, onNotePointerDown, justDropped, onAdd, onMore }: {
+function DayContent({ day, state, found, coming, still, narrow, fits, dragging, held, onNotePointerDown, justDropped, onAdd, onMore }: {
   day: Day;
   state: DayState;
   found: CalendarDay;
@@ -310,6 +315,8 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
   narrow: boolean;
   fits: number;
   dragging: string | null;
+  /** The note whose menu is open. */
+  held: string | null;
   onNotePointerDown: (event: ReactPointerEvent, note: DatedNote, from: string) => void;
   justDropped: () => boolean;
   onAdd: (event: MouseEvent) => void;
@@ -394,6 +401,7 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
               "flex h-5 w-full min-w-0 items-center gap-1.5 rounded px-1.5 text-left text-xs leading-5 outline-none",
               HOVER,
               "bg-foreground/[0.055] hover:bg-foreground/[0.11]",
+              held === note.path && "bg-foreground/[0.11]",
               state.outside && "text-muted-foreground",
               dragging === note.path && "opacity-40",
             )}
