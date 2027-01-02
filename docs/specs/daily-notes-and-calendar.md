@@ -59,7 +59,7 @@ A value from Obsidian is read each time, so a change made there is followed unti
 
 **Picking the format.** The format is picked from a list. Each choice shows the name it gives the day, with its tokens beside it. Another format that works, such as one from Obsidian, is listed first while it is set. A new one can't be typed.
 
-**Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. Each of Glade's own values can be reset. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
+**Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. A value that differs from Obsidian's, or else from the suggested default, can be reset to it. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
 
 **Renaming the folder or the template.** The setting follows, also when a folder around it is renamed or moved, when another program does it while Glade is open, and with `glade mv`. A setting stands for a place, not for its name, and the next daily note would otherwise bring the old folder back. If the value came from Obsidian, Glade keeps the new path as its own and says that Obsidian still has the old one, since Obsidian doesn't follow renames and Glade never writes its files. Deleting the folder changes nothing: the next daily note makes it again. Nor does renaming a folder that the date format makes, such as `2027/01`.
 

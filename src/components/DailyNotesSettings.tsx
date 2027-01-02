@@ -13,6 +13,7 @@ import { useStore } from "@/store";
 import { readTemplate } from "@/store/slices/dailySlice";
 
 type Key = keyof DailySettings;
+const NONE = { folder: null, format: null, template: null };
 
 /** The open folder's own settings, unlike the rest of this page. */
 export function DailyNotesSettings() {
@@ -27,6 +28,9 @@ export function DailyNotesSettings() {
   const save = useStore.getState().saveDaily;
   /** What the value would be without Glade's own. */
   const inherited = (key: Key) => dailySettings({ ...info, own: { ...info.own, [key]: null } })[key];
+  /** What Reset goes back to: Obsidian's value, or else the default Glade suggests, which for the folder isn't the root. */
+  const original = (key: Key) =>
+    info.obsidian[key] !== null ? inherited(key) : suggestedSettings({ ...info, own: NONE, obsidian: NONE })[key];
   const count = dailyNotes(entries, values).length;
   const today = dayOf(new Date());
   const path = dailyPath(values, today);
@@ -43,7 +47,8 @@ export function DailyNotesSettings() {
     value: values[key],
     fromObsidian: info.own[key] === null && info.obsidian[key] !== null,
     onSave: (typed: string) => change(key, typed),
-    onReset: info.own[key] !== null && inherited(key) !== values[key] ? () => save({ ...info.own, [key]: null }) : undefined,
+    // Glade's own value is only left out when that gives the same.
+    onReset: values[key] !== original(key) ? () => save({ ...info.own, [key]: inherited(key) === original(key) ? null : original(key) }) : undefined,
   });
 
   return (

@@ -150,6 +150,23 @@ it("keeps the suggested folder when another setting is filled in first", async (
   expect(saved()).toEqual([{ folder: "daily", format: "YYYYMMDD", template: "" }]);
 });
 
+it("offers Reset only for what differs from the default, and goes back to it", async () => {
+  info = { ...info, own: { folder: "daily", format: "YYYY-MM-DD", template: "" } };
+  await render(<DailyNotesSettings />);
+  const resets = () => [...document.querySelectorAll('[aria-label^="Reset "]')].map((button) => button.getAttribute("aria-label"));
+  expect(resets()).toEqual([]);
+  await choose("YYYYMMDD");
+  expect(resets()).toEqual(["Reset date format"]);
+  await press("Reset date format");
+  await click(field("Folder"));
+  await click(row("2027"));
+  expect(resets()).toEqual(["Reset folder"]);
+  await press("Reset folder");
+  // Not to the root, which is what no value of Glade's would mean here.
+  expect(saved().pop()).toEqual({ folder: "daily", format: "YYYY-MM-DD", template: "" });
+  expect(resets()).toEqual([]);
+});
+
 it("has no settings without a folder", async () => {
   useStore.setState({ target: { kind: "file", path: "/home/me/a.md" } });
   await render(<DailyNotesSettings />);
