@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Maximize2, Minus, Square, X } from "lucide-react";
+import { Minus, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Tip } from "@/components/ui/tooltip";
 import { isLinux, isWindows } from "@/lib/keybindings";
@@ -26,9 +26,9 @@ export function WindowControls({ maximized }: { maximized: boolean }) {
         {LOOK === "flat" ? <Glyph d="M0 5.5h10" /> : <Minus className={LOOK === "round" ? "size-3.5" : "size-4"} />}
       </Control>
       <Control label={maximized ? "Restore" : "Maximize"} onClick={() => appWindow.toggleMaximize()}>
-        {LOOK === "flat" ? <Glyph d={maximized ? "M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" : "M.5.5h9v9h-9z"} />
-          : maximized ? <Square className={LOOK === "round" ? "size-2.5" : "size-3"} />
-          : <Maximize2 className={LOOK === "round" ? "size-3" : "size-3.5"} />}
+        {LOOK === "flat"
+          ? <Glyph d={maximized ? "M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" : "M.5.5h9v9h-9z"} />
+          : <Glyph size={8} d={maximized ? "M.5 2.5h5v5h-5zM2.5 2.5v-2h5v5h-2" : "M.5.5h7v7h-7z"} />}
       </Control>
       <Control label="Close" danger onClick={() => appWindow.close()}>
         {LOOK === "flat" ? <Glyph d="M.5.5l9 9M9.5.5l-9 9" /> : <X className={LOOK === "round" ? "size-3.5" : "size-4"} />}
@@ -72,7 +72,7 @@ function Control({ label, danger, onClick, children }: { label: string; danger?:
   );
 }
 
-/** Windows' own are 10px, with lines of 1px. */
-const Glyph = ({ d }: { d: string }) => (
-  <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d={d} /></svg>
+/** With lines of 1px. Windows' own are 10px; 8px goes with the icons elsewhere. */
+const Glyph = ({ d, size = 10 }: { d: string; size?: number }) => (
+  <svg aria-hidden width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" stroke="currentColor"><path d={d} /></svg>
 );
