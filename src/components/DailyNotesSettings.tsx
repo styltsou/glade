@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { DateFormatSelect } from "@/components/DateFormatSelect";
+import { FolderPicker } from "@/components/FolderPicker";
 import { Row, Section } from "@/components/SettingsParts";
 import { noTemplate } from "@/components/DailyNotesSetup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { dayOf } from "@/lib/calendarDates";
-import { DEFAULT_FORMAT, dailyNotes, dailyPath, dailySettings, formatError, isSetUp, ownValues, pathError, suggestedSettings, type DailySettings } from "@/lib/dailyNotes";
+import { dailyNotes, dailyPath, dailySettings, formatError, isSetUp, ownValues, pathError, suggestedSettings, type DailySettings } from "@/lib/dailyNotes";
 import { baseName } from "@/lib/paths";
+import { cn } from "@/lib/utils";
 import { useStore } from "@/store";
 import { readTemplate } from "@/store/slices/dailySlice";
 
@@ -25,6 +28,8 @@ export function DailyNotesSettings() {
   /** What the value would be without Glade's own. */
   const inherited = (key: Key) => dailySettings({ ...info, own: { ...info.own, [key]: null } })[key];
   const count = dailyNotes(entries, values).length;
+  const today = dayOf(new Date());
+  const path = dailyPath(values, today);
 
   /** Rejects with what to show. */
   const change = async (key: Key, typed: string) => {
@@ -48,76 +53,86 @@ export function DailyNotesSettings() {
         ? `${count === 0 ? "No note is a daily note" : count === 1 ? "1 note is a daily note" : `${count} notes are daily notes`} with these settings. Changing them never moves or renames a file.`
         : "One note for each day, named after its date. Glade asks for these when you first open today's note."}
     >
-      <Field key={`folder ${root}`} label="Folder" placeholder="The root folder" {...field("folder")} />
-      <Field
-        key={`format ${root}`}
-        label="Date format"
-        placeholder={DEFAULT_FORMAT}
-        hint={(typed) => {
-          const path = dailyPath(dailySettings({ ...info, own: { ...values, format: typed } }), dayOf(new Date()));
-          return path && `Today's note is ${path}`;
-        }}
-        {...field("format")}
-      />
-      <Field key={`template ${root}`} label="Template" placeholder="None" hint={() => "A note to copy, with {{date}}, {{time}} and {{title}} filled in."} {...field("template")} />
+      <Setting key={`folder ${root}`} label="Folder" {...field("folder")}>
+        {(props, save) => <FolderPicker {...props} className={cn(CONTROL, "h-8")} value={values.folder} onPick={save} />}
+      </Setting>
+      <Setting key={`format ${root}`} label="Date format" hint={path && `Today's note is ${path}`} problem={formatError(values.format)} {...field("format")}>
+        {(props, save) => <DateFormatSelect {...props} size="sm" className={CONTROL} day={today} value={values.format} onChange={save} />}
+      </Setting>
+      <Setting key={`template ${root}`} label="Template" hint="A note to copy, with {{date}}, {{time}} and {{title}} filled in." {...field("template")}>
+        {(props, save, touched) => <TextValue {...props} value={values.template} placeholder="None" onSave={save} onType={touched} />}
+      </Setting>
     </Section>
   );
 }
 
-/** Saved when it is left or Enter is pressed. */
-function Field({ label, value, placeholder, fromObsidian, hint, onSave, onReset }: {
+/** As wide as each other, under one another. */
+const CONTROL = "w-52";
+
+interface ControlProps {
+  "aria-label": string;
+  "aria-invalid": boolean;
+}
+
+/** One of them, with where it comes from, a way back to that, and what went wrong with a change. */
+function Setting({ label, value, hint, problem, fromObsidian, onSave, onReset, children }: {
   label: string;
   value: string;
-  placeholder: string;
+  hint?: ReactNode;
+  /** What is wrong with the value it has. */
+  problem?: string | null;
   fromObsidian: boolean;
-  hint?: (typed: string) => ReactNode;
-  onSave: (typed: string) => Promise<void>;
+  onSave: (value: string) => Promise<void>;
   onReset?: () => Promise<void>;
+  children: (props: ControlProps, save: (value: string) => void, touched: () => void) => ReactNode;
 }) {
-  const [typed, setTyped] = useState(value);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    setTyped(value);
-    setError("");
-  }, [value]);
-
+  const [failed, setFailed] = useState("");
+  useEffect(() => setFailed(""), [value]);
   const run = async (work: () => Promise<void>) => {
-    setError("");
+    setFailed("");
     try {
       await work();
     } catch (cause) {
-      setError(String(cause));
+      setFailed(String(cause));
     }
   };
-  const commit = () => {
-    if (typed.trim() === value) return setTyped(value);
-    void run(() => onSave(typed));
-  };
+  const error = failed || problem;
 
   return (
     <Row
       label={label}
       hint={error ? <span role="alert" className="break-words text-destructive">{error}</span> : <>
-        {hint?.(typed)}{fromObsidian && <span className="block">Set in Obsidian.</span>}
+        {hint}{fromObsidian && <span className="block">Set in Obsidian.</span>}
       </>}
     >
       <div className="flex items-center gap-2">
         {onReset && <Button variant="ghost" size="sm" aria-label={`Reset ${label.toLowerCase()}`} onClick={() => void run(onReset)}>Reset</Button>}
-        <Input
-          aria-label={label}
-          aria-invalid={!!error}
-          className="h-8 w-52"
-          value={typed}
-          placeholder={placeholder}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => { setTyped(event.target.value); setError(""); }}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") commit();
-          }}
-        />
+        {children({ "aria-label": label, "aria-invalid": !!error }, (next) => void run(() => onSave(next)), () => setFailed(""))}
       </div>
     </Row>
+  );
+}
+
+/** Saved when it is left or Enter is pressed. */
+function TextValue({ value, onSave, onType, ...input }: ControlProps & { value: string; placeholder: string; onSave: (value: string) => void; onType: () => void }) {
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  const commit = () => {
+    if (typed.trim() === value) setTyped(value);
+    else onSave(typed);
+  };
+  return (
+    <Input
+      {...input}
+      className={cn(CONTROL, "h-8")}
+      value={typed}
+      spellCheck={false}
+      autoComplete="off"
+      onChange={(event) => { setTyped(event.target.value); onType(); }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+    />
   );
 }

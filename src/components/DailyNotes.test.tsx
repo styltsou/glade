@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { DailyNotesInfo } from "@/types";
+import type { DailyNotesInfo, VaultEntry } from "@/types";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -14,18 +14,33 @@ import { DailyNotesSetup } from "./DailyNotesSetup";
 const initial = useStore.getState();
 const none = { folder: null, format: null, template: null };
 let info: DailyNotesInfo;
+let entries: VaultEntry[];
 let host: HTMLElement;
 let root: Root;
 
 const field = (label: string) =>
-  document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)
+  document.querySelector<HTMLInputElement>(`input[aria-label="${label}"], button[aria-label="${label}"]`)
   ?? document.getElementById([...document.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor) as HTMLInputElement;
 const type = (label: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(label), value);
   field(label).dispatchEvent(new Event("input", { bubbles: true }));
 });
-const press = (name: string) => act(async () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click());
+const press = (name: string) => act(async () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent!.trim()) === name)!.click());
 const enter = (label: string) => act(async () => void field(label).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+const key = (key: string, at: Element = document.activeElement!) => act(async () => void at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+const rows = () => [...document.querySelectorAll("[cmdk-item]")];
+const row = (name: string) => rows().find((el) => el.textContent!.startsWith(name)) as HTMLElement;
+const click = (el: HTMLElement) => act(async () => el.click());
+/** Radix opens a select with the pointer, which jsdom has no events for, or with a key. */
+const choose = async (format: string) => {
+  await key("Enter", field("Date format"));
+  const option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent!.endsWith(format))!;
+  await act(async () => (option as HTMLElement).focus());
+  await key("Enter", option);
+};
+const folder = (path: string, children: VaultEntry[] = []) => ({ name: path.split("/").pop()!, path, is_dir: true, children }) as VaultEntry;
+const FOLDERS = [folder("trips", [folder("trips/2027")]), folder("work")];
+const made = () => invoke.mock.calls.filter(([cmd]) => cmd === "create_folder").map(([, args]) => args.path);
 const saved = () => invoke.mock.calls.filter(([cmd]) => cmd === "set_daily_notes").map(([, args]) => args.values);
 const alerts = () => [...document.querySelectorAll('[role="alert"]')].map((el) => el.textContent);
 
@@ -35,7 +50,11 @@ async function render(element: JSX.Element) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // As in newer Chromium.
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as Element["scrollIntoView"];
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
   info = { own: none, obsidian: none, obsidian_folder: false };
+  entries = FOLDERS;
   invoke.mockReset().mockImplementation(async (cmd: string, args: any) => {
     if (cmd === "get_daily_notes") return info;
     if (cmd === "set_daily_notes") return void (info = { ...info, own: args.values });
@@ -43,9 +62,15 @@ beforeEach(() => {
       if (args.path !== "templates/day.md") throw "Not found: no";
       return "";
     }
+    if (cmd === "create_folder") {
+      if (args.path === "full") throw "No space left on device";
+      entries = [...entries, folder(args.path)];
+      return;
+    }
+    if (cmd === "list_vault") return entries;
     return [];
   });
-  useStore.setState({ ...initial, target: { kind: "folder", path: "/home/me/Notes" }, openDaily: vi.fn(async () => {}) }, true);
+  useStore.setState({ ...initial, target: { kind: "folder", path: "/home/me/Notes" }, entries: FOLDERS, openDaily: vi.fn(async () => {}) }, true);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -60,7 +85,9 @@ const day = { year: 2027, month: 1, day: 5 };
 it("suggests a folder of its own, and remembers the answer before making the note", async () => {
   useStore.setState({ daily: info, dailySetup: { day, missingTemplate: null } });
   await render(<DailyNotesSetup />);
-  expect([field("Folder").value, field("Date format").value, field("Template").value]).toEqual(["daily", "YYYY-MM-DD", ""]);
+  expect([field("Folder").textContent, field("Date format").textContent, field("Template").value]).toEqual(["daily", "2027-01-05", ""]);
+  // Enter takes the suggestion.
+  expect(document.activeElement?.textContent).toBe("Create note");
   expect(document.body.textContent).toContain("daily/2027-01-05.md");
   await press("Create note");
   expect(saved()).toEqual([{ folder: "daily", format: "YYYY-MM-DD", template: "" }]);
@@ -71,14 +98,12 @@ it("suggests a folder of its own, and remembers the answer before making the not
 it("saves nothing while something is wrong, and says what", async () => {
   useStore.setState({ daily: info, dailySetup: { day, missingTemplate: null } });
   await render(<DailyNotesSetup />);
-  await type("Folder", "../out");
-  await type("Date format", "YYYY-ww");
   await type("Template", "nowhere");
   await press("Create note");
   expect(saved()).toEqual([]);
-  expect(alerts()).toEqual([expect.stringContaining("inside this folder"), expect.stringContaining("“w”"), "There is no note at nowhere.md"]);
-  await type("Folder", "");
-  await type("Date format", "");
+  expect(alerts()).toEqual(["There is no note at nowhere.md"]);
+  await click(field("Folder"));
+  await click(row("Root folder"));
   await type("Template", "templates/day");
   await press("Create note");
   expect(saved()).toEqual([{ folder: "", format: "YYYY-MM-DD", template: "templates/day" }]);
@@ -89,7 +114,9 @@ it("names the letter in Obsidian's format that it can't use", async () => {
   useStore.setState({ daily: info, dailySetup: { day, missingTemplate: null } });
   await render(<DailyNotesSetup />);
   expect(alerts()).toEqual([expect.stringContaining("“g”")]);
-  await type("Date format", "YYYY-MM-DD");
+  expect(field("Date format").textContent).toBe("Choose a format");
+  expect(document.activeElement).toBe(field("Date format"));
+  await choose("YYYY-MM-DD");
   await press("Create note");
   // The folder goes on following Obsidian.
   expect(saved()).toEqual([{ folder: null, format: "YYYY-MM-DD", template: "" }]);
@@ -99,28 +126,27 @@ it("changes and resets the open folder's settings", async () => {
   info = { own: { ...none, format: "DD-MM-YYYY" }, obsidian: { ...none, folder: "journal" }, obsidian_folder: true };
   await render(<DailyNotesSettings />);
   expect(document.querySelector("h3")?.textContent).toBe("Daily notes in “Notes”");
-  expect(field("Folder").value).toBe("journal");
+  expect(field("Folder").textContent).toBe("journal");
   expect(document.body.textContent).toContain("Set in Obsidian.");
 
-  await type("Folder", "days");
-  await enter("Folder");
-  expect(saved().pop()).toEqual({ folder: "days", format: "DD-MM-YYYY", template: "" });
+  await click(field("Folder"));
+  await click(row("2027"));
+  expect(saved().pop()).toEqual({ folder: "trips/2027", format: "DD-MM-YYYY", template: "" });
   expect(document.body.textContent).not.toContain("Set in Obsidian.");
 
   await press("Reset folder");
   expect(saved().pop().folder).toBeNull();
-  expect(field("Folder").value).toBe("journal");
+  expect(field("Folder").textContent).toBe("journal");
 
-  await type("Date format", "MM-DD");
-  await enter("Date format");
-  expect(alerts()).toEqual([expect.stringContaining("no year")]);
+  await type("Template", "nowhere");
+  await enter("Template");
+  expect(alerts()).toEqual(["There is no note at nowhere.md"]);
   expect(saved()).toHaveLength(2);
 });
 
 it("keeps the suggested folder when another setting is filled in first", async () => {
   await render(<DailyNotesSettings />);
-  await type("Date format", "YYYYMMDD");
-  await enter("Date format");
+  await choose("YYYYMMDD");
   expect(saved()).toEqual([{ folder: "daily", format: "YYYYMMDD", template: "" }]);
 });
 
@@ -128,4 +154,68 @@ it("has no settings without a folder", async () => {
   useStore.setState({ target: { kind: "file", path: "/home/me/a.md" } });
   await render(<DailyNotesSettings />);
   expect(host.textContent).toBe("");
+});
+
+it("keeps a format of one's own among the choices", async () => {
+  info = { ...info, own: { ...none, format: "YYYY[w]MM-DD" } };
+  await render(<DailyNotesSettings />);
+  await key("Enter", field("Date format"));
+  const options = [...document.querySelectorAll('[role="option"]')];
+  expect(options[0].textContent).toMatch(/^\d{4}w\d\d-\d\dYYYY\[w\]MM-DD$/);
+  expect(options[0].getAttribute("data-state")).toBe("checked");
+});
+
+it("makes a new folder where its button is, and picks it", async () => {
+  await render(<DailyNotesSettings />);
+  await click(field("Folder"));
+  // The suggestion is there before it exists.
+  expect(rows().map((el) => el.textContent)).toEqual(["Root folderNotes", "dailyNot created yet", "trips", "2027", "work"]);
+
+  await press("New folder in trips");
+  const name = document.activeElement as HTMLInputElement;
+  expect([name.tagName, name.getAttribute("aria-label")]).toEqual(["INPUT", "New folder in trips"]);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "log");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await key("Enter");
+  expect(made()).toEqual(["trips/log"]);
+  expect(saved()).toEqual([expect.objectContaining({ folder: "trips/log" })]);
+  expect(rows()).toEqual([]);
+});
+
+it("finds or creates a folder by typing", async () => {
+  await render(<DailyNotesSettings />);
+  await click(field("Folder"));
+  const search = document.querySelector<HTMLInputElement>("[cmdk-input]")!;
+  const find = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, value);
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await find("trips");
+  expect(rows().map((el) => el.textContent)).toEqual(["trips", "2027trips"]);
+
+  // What is wrong is said there, and the list stays.
+  for (const [name, problem] of [["../out", "inside this folder"], ["ab:c", "can't contain :"], ["full", "No space left"]]) {
+    await find(name);
+    await key("Enter", search);
+    expect(alerts()).toEqual([expect.stringContaining(problem)]);
+  }
+  expect(saved()).toEqual([]);
+
+  await find("work/days");
+  await key("Enter", search);
+  expect(made()).toEqual(["full", "work/days"]);
+  expect(saved()).toEqual([expect.objectContaining({ folder: "work/days" })]);
+});
+
+it("goes one step back with Escape", async () => {
+  await render(<DailyNotesSettings />);
+  await click(field("Folder"));
+  await press("New folder");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("New folder name");
+  await key("Escape");
+  expect(document.activeElement).toBe(document.querySelector("[cmdk-input]"));
+  await key("Escape");
+  expect(rows()).toEqual([]);
 });

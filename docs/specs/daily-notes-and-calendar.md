@@ -53,7 +53,11 @@ Each value comes from the first of these that has one:
 
 A value from Obsidian is read each time, so a change made there is followed until you set your own in Glade. Only the open root is checked: opening a subfolder of a vault doesn't find the vault's settings. A file that can't be read or has values of the wrong type counts as missing.
 
-**First use.** If neither Glade nor Obsidian has settings for the folder, the first command that would create a daily note asks where they should go. The dialog has the three fields and a **Create note** button. It suggests the folder `daily`, or the root if the folder has an `.obsidian` directory, because that is Obsidian's default. This way a code repository never gets a note at its root by surprise. Glade then remembers the answer, even if it was the suggestion.
+**First use.** If neither Glade nor Obsidian has settings for the folder, the first command that would create a daily note asks where they should go. The dialog has the three fields and a **Create note** button. It suggests the folder `daily`, or the root if the folder has an `.obsidian` directory, because that is Obsidian's default. This way a code repository never gets a note at its root by surprise. Glade then remembers the answer, even if it was the suggestion. `Enter` takes the suggestion at once.
+
+**Picking the folder.** The folder is picked from a list of all folders in the open one, shown as a tree with the root first. Typing finds a folder by its name or path. A new folder can be made in the list itself: **New folder** makes one in the root, the plus on a row makes one inside that folder, and a typed name or path that doesn't exist can be created. It is made on disk right away and picked. A folder that is set but doesn't exist yet, such as the suggestion, is listed as **Not created yet**.
+
+**Picking the format.** The format is picked from a list. Each choice shows the name it gives the day, with its tokens beside it. Another format that works, such as one from Obsidian, is listed first while it is set. A new one can't be typed.
 
 **Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. Each of Glade's own values can be reset. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
 
@@ -119,7 +123,7 @@ While a property is edited, the button beside its name is a menu with **Text**, 
 
 ## Calendar
 
-**Open calendar** is in the command palette and the folder menu, below **Open graph**. It has no shortcut at first. Like the graph, there is one calendar tab per window. Opening it again focuses that tab, and it is restored with the folder's other tabs, always on the current month.
+**Open calendar** is in the command palette and the folder menu, below **Open graph**. Its shortcut is `Cmd/Ctrl+Shift+C`, beside the graph's `Cmd/Ctrl+Shift+G`. Like the graph, there is one calendar tab per window. Opening it again focuses that tab, and it is restored with the folder's other tabs, always on the current month.
 
 ### Month view
 
@@ -137,7 +141,7 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 
 | Action | Result |
 |---|---|
-| Click a day | Opens its daily note, or creates it |
+| Click a day, or the plus in its corner | Opens its daily note, or creates it |
 | Click a note | Opens it |
 | `Alt`-click either | Opens it in the other pane |
 | Drag a note to another day | Changes its `date` |
@@ -165,7 +169,7 @@ Changing months is instant, without a slide: it is done often, and from the keyb
 | Dates and formats: parse, write, read back | `src/lib/calendarDates.ts`, without a new dependency |
 | Placeholders | `src/lib/noteTemplate.ts` |
 | Settings, and which paths are daily notes | `src/lib/dailyNotes.ts` |
-| Opening, making and asking | `src/store/slices/dailySlice.ts`, `DailyNotesSetup.tsx` and `DailyNotesSettings.tsx` |
+| Opening, making and asking | `src/store/slices/dailySlice.ts`, `DailyNotesSetup.tsx` and `DailyNotesSettings.tsx`, with `FolderPicker.tsx` and `DateFormatSelect.tsx` |
 | Days and their notes, from `entries` | `src/lib/calendar.ts` |
 | Changing a date, and undoing it | `src-tauri/src/commands/dates.rs`, which checks that the file still says what the calendar shows, and `src/store/slices/calendarSlice.ts` |
 | Settings per folder | A `daily_notes` field in `WorkspaceState` (`workspace_state.rs`), with its own commands. Not in `UiState`, which the window saves as a whole |
@@ -236,7 +240,7 @@ On 2027-01-02 a script drove three windows of the real app on Linux at once: a f
 The same day a script renamed the folder of a setup that came from Obsidian: in Glade, from outside and with `glade mv`. The calendar kept its days, the next daily note went to the new place with its renamed template, and Obsidian's file stayed as it was.
 
 - [ ] Every action by mouse and by keyboard alone, in light and dark, in a full and a split pane.
-- [ ] `Cmd/Ctrl+Shift+D` reaches Glade on Linux and Windows, also while typing.
+- [ ] `Cmd/Ctrl+Shift+D` and `Cmd/Ctrl+Shift+C` reach Glade on Linux and Windows, also while typing.
 - [ ] The app left open past a real midnight. Tests do this with a pretend clock.
 - [x] Changing months stays smooth with 5,000 dated notes.
 

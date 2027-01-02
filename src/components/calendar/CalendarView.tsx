@@ -283,7 +283,19 @@ function DayContent({ day, state, found, narrow, fits, dragging, onNotePointerDo
   return <>
     <div className="flex h-[34px] shrink-0 items-center gap-1 pr-2 pl-1.5">
       {number}
-      {daily ? mark : <Plus aria-hidden className="ml-auto size-3.5 text-muted-foreground opacity-0 group-hover/day:opacity-70 [[data-dragging-tab]_&]:opacity-0" />}
+      {daily ? mark : (
+        <Tip label="Create daily note">
+          {/* Its click is the day's own. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Create daily note"
+            className="-mr-1 ml-auto flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 outline-none group-hover/day:opacity-100 hover:bg-control hover:text-foreground active:bg-control-hover [[data-dragging-tab]_&]:opacity-0"
+          >
+            <Plus aria-hidden className="size-3.5" />
+          </button>
+        </Tip>
+      )}
     </div>
     <div className="flex min-h-0 flex-col gap-0.5 px-1">
       {shown.map((note) => (

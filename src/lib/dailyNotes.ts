@@ -3,6 +3,16 @@ import type { DailyNotesInfo, DailyNotesValues, VaultEntry } from "@/types";
 
 export const DEFAULT_FORMAT = "YYYY-MM-DD";
 
+/** The formats to pick from. Any other that works is kept while it is set, as one from Obsidian may be. */
+export const DATE_FORMATS: { label: string; formats: string[] }[] = [
+  { label: "Numbers", formats: [DEFAULT_FORMAT, "YYYYMMDD", "DD-MM-YYYY", "MM-DD-YYYY", "DD.MM.YYYY"] },
+  { label: "With names", formats: ["YYYY-MM-DD dddd", "D MMMM YYYY", "MMMM D, YYYY"] },
+  { label: "In folders", formats: ["YYYY/YYYY-MM-DD", "YYYY/MM/YYYY-MM-DD", "YYYY/MM MMMM/YYYY-MM-DD"] },
+];
+
+/** How a format names a day, or null when it can't be used. */
+export const formatExample = (format: string, day: Day): string | null => usable(format)?.write(day) ?? null;
+
 /** One root folder's setup, with every value in place. */
 export interface DailySettings {
   /** Without slashes around it; "" is the root folder. */

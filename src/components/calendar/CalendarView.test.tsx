@@ -21,7 +21,7 @@ const entries = [
   note("Trip.md", "2027-01-08T09:30"),
 ];
 const cell = (key: string) => host.querySelector<HTMLElement>(`[data-day="${key}"]`)!;
-const text = (key: string) => [...cell(key).querySelectorAll("button")].map((button) => button.textContent);
+const text = (key: string) => [...cell(key).querySelectorAll(`button:not([aria-label="Create daily note"])`)].map((button) => button.textContent);
 const press = (key: string, init: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })));
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const title = () => host.querySelector("h1")!.textContent;
@@ -60,11 +60,14 @@ it("shows the month with its notes, and today", () => {
 it("opens a day's daily note and its notes, to the side with Alt", async () => {
   await act(async () => cell("2027-01-06").click());
   expect(actions.openDaily).toHaveBeenLastCalledWith({ year: 2027, month: 1, day: 6 }, "tab");
-  await act(async () => cell("2027-01-08").querySelector("button")!.click());
+  // The plus does the same, once.
+  await act(async () => cell("2027-01-07").querySelector<HTMLElement>('[aria-label="Create daily note"]')!.click());
+  expect(actions.openDaily).toHaveBeenLastCalledWith({ year: 2027, month: 1, day: 7 }, "tab");
+  await act(async () => cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!.click());
   expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "tab");
-  await act(async () => void cell("2027-01-08").querySelector("button")!.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true })));
+  await act(async () => void cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true })));
   expect(actions.openNote).toHaveBeenLastCalledWith("Trip.md", "side");
-  expect(actions.openDaily).toHaveBeenCalledTimes(1);
+  expect(actions.openDaily).toHaveBeenCalledTimes(2);
 });
 
 it("goes to other months and back to today", async () => {
@@ -114,14 +117,14 @@ it("offers what a day and a note can do", async () => {
   expect(items.map((item) => item.textContent)).toEqual(["Create daily note", "New note on this day"]);
   await act(async () => items[1].click());
   expect(actions.newNoteOn).toHaveBeenCalledWith({ year: 2027, month: 1, day: 6 });
-  items = await menu(cell("2027-01-08").querySelector("button")!);
+  items = await menu(cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!);
   expect(items.map((item) => item.textContent)).toEqual(["Open", "Open to the sideAlt+Click", "Change date", "Remove from calendar"]);
   await act(async () => items[3].click());
   expect(actions.changeNoteDate).toHaveBeenCalledWith("Trip.md", "2027-01-08T09:30", null);
 });
 
 it("drags a note to another day, unless Escape is pressed", async () => {
-  const row = () => cell("2027-01-08").querySelector("button")!;
+  const row = () => cell("2027-01-08").querySelector<HTMLElement>("[data-note]")!;
   const pointer = (type: string, target: EventTarget, x: number) => act(async () => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0, button: 0 })));
   const under = vi.fn(() => cell("2027-01-15"));
   document.elementFromPoint = under as never;

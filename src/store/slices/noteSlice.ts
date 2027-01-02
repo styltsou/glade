@@ -86,6 +86,8 @@ export interface NoteSlice {
   /** Moves it to the system trash. Resolves to an error message, or null. */
   deleteEntry: (path: string) => Promise<string | null>;
   createFolder: (path: string) => Promise<void>;
+  /** The same, for a place that says itself what went wrong. */
+  makeFolder: (path: string) => Promise<void>;
   updateNoteTags: (tags: string[], path?: string) => Promise<void>;
   /** Resolves to an error message, or null. `updateLinks` fixes links without asking. */
   moveEntry: (fromPath: string, toPath: string, updateLinks?: boolean) => Promise<string | null>;
@@ -732,13 +734,17 @@ const noteActions = (
 
   createFolder: async (path: string) => {
     try {
-      await invoke("create_folder", { path });
-      await get().loadVault();
-      get().loadFolderNotes();
+      await get().makeFolder(path);
     } catch (e) {
       set({ vaultError: String(e) });
       await get().loadVault();
     }
+  },
+
+  makeFolder: async (path: string) => {
+    await invoke("create_folder", { path });
+    await get().loadVault();
+    get().loadFolderNotes();
   },
 
   updateNoteTags: async (tags: string[], path?: string) => {

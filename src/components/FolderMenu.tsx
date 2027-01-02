@@ -68,6 +68,7 @@ export function FolderMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => useStore.getState().openCalendar()}>
           <ActionIcon action="open-calendar" line={CalendarDays} className="size-4" /> Open calendar
+          <DropdownMenuShortcut>{formatShortcut(bindingFor("open-calendar")!)}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void useStore.getState().openDaily()}>
           <ActionIcon action="daily-note" line={Calendar1} className="size-4" /> Today's daily note

@@ -43,6 +43,7 @@ const LABELS: Record<ListedCommand, string> = {
   "go-back": "Back",
   "go-forward": "Forward",
   "open-graph": "Open graph",
+  "open-calendar": "Open calendar",
   "split-right": "Split right",
 };
 
@@ -63,7 +64,7 @@ const GROUPS: { heading: string; rows: (ListedCommand | Row)[] }[] = [
       "split-right",
     ],
   },
-  { heading: "Navigate", rows: ["go-back", "go-forward", "toggle-sidebar", "toggle-home", "open-graph", "open-recent", "open-folder", "open-file"] },
+  { heading: "Navigate", rows: ["go-back", "go-forward", "toggle-sidebar", "toggle-home", "open-graph", "open-calendar", "open-recent", "open-folder", "open-file"] },
   {
     heading: "Sidebar file tree",
     rows: [

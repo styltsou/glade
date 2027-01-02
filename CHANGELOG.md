@@ -10,7 +10,7 @@
 
 ### Calendar
 
-- **Open calendar**, in the command palette and the folder's menu, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
+- **Open calendar**, in the command palette and the folder's menu or with Ctrl/Cmd+Shift+C, shows a month with your daily notes and every note that has a `date` property. Click a day to open or start its daily note, or a note to open it.
 - Drag a note to another day to change its date, or use **Change date** in its right-click menu. **Remove from calendar** takes the date away and keeps the note. Both can be undone, and nothing else in the file changes.
 - **New note on this day** in a day's right-click menu starts a note with that date.
 - It works from the keyboard: arrows move between days, Page Up and Page Down between months, and Enter lists everything on a day.
@@ -19,7 +19,7 @@
 ### Daily notes
 
 - Open a note for today with **Today's daily note** in the command palette or the folder's menu, or with Ctrl/Cmd+Shift+D. Glade makes it if it isn't there. **Previous daily note** and **Next daily note** go to the nearest ones you have.
-- The first time, Glade asks which folder, date format and template to use. Each folder has its own answer, which you can change in Settings → Notes. If the folder is set up for daily notes in Obsidian, Glade uses that.
+- The first time, Glade asks which folder, date format and template to use. Pick the folder from a list, or make a new one right there, and the format by how it looks. Each folder has its own answer, which you can change in Settings → Notes. If the folder is set up for daily notes in Obsidian, Glade uses that.
 - A template can have `{{date}}`, `{{time}}` and `{{title}}` in it, also with a format, as in `{{date:dddd}}`.
 - A daily note you leave just as it was made is removed again, so looking at a day leaves no empty files.
 - Rename or move the daily notes folder or the template, and Glade goes on using it.

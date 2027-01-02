@@ -111,7 +111,7 @@ export interface DayFormat {
 const BAD_CHARACTER = /[\\:*?"<>|\u0000-\u001f]/;
 
 /** Why a path made from a format can't be a note's, or null. */
-function badName(path: string): string | null {
+export function badName(path: string): string | null {
   const bad = BAD_CHARACTER.exec(path);
   if (bad) return bad[0] < " " ? "A file name can't contain line breaks or control characters." : `A file name can't contain ${bad[0]}`;
   const segments = path.split("/");

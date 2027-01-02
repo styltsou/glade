@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DailyNotesInfo, VaultEntry } from "@/types";
-import { dailyNotes, dailyPath, dailySettings, dayOfPath, isSetUp, nearestDaily, ownValues, pathError, suggestedSettings, templatePath } from "./dailyNotes";
+import { DATE_FORMATS, dailyNotes, dailyPath, dailySettings, dayOfPath, formatError, formatExample, isSetUp, nearestDaily, ownValues, pathError, suggestedSettings, templatePath } from "./dailyNotes";
 
 const none = { folder: null, format: null, template: null };
 const info = (own: Partial<DailyNotesInfo["own"]>, obsidian: Partial<DailyNotesInfo["own"]> = {}, obsidian_folder = false): DailyNotesInfo =>
@@ -86,4 +86,10 @@ describe("which notes are daily notes", () => {
     expect(dailyNotes([...entries], settings)).toHaveLength(4);
     expect(dailyNotes([], settings)).toHaveLength(0);
   });
+});
+
+it("offers only formats that work, each once", () => {
+  const formats = DATE_FORMATS.flatMap((group) => group.formats);
+  expect(formats.filter((format) => formatError(format))).toEqual([]);
+  expect(new Set(formats.map((format) => formatExample(format, { year: 2027, month: 1, day: 5 }))).size).toBe(formats.length);
 });

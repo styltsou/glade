@@ -1,4 +1,6 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { DateFormatSelect } from "@/components/DateFormatSelect";
+import { FolderPicker } from "@/components/FolderPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,7 +26,7 @@ export function DailyNotesSetup() {
   const [errors, setErrors] = useState<Partial<Record<keyof DailySettings | "save", string>>>({});
   const [busy, setBusy] = useState(false);
 
-  // Before the dialog takes the focus and selects the first field.
+  // Before the dialog takes the focus.
   useLayoutEffect(() => {
     if (!setup || !info) return;
     const values = suggestedSettings(info);
@@ -74,6 +76,11 @@ export function DailyNotesSetup() {
     <Dialog open={!!setup} onOpenChange={(open) => { if (!open) close(); }}>
       <DialogContent
         className="max-w-md"
+        onOpenAutoFocus={(event) => {
+          // Enter takes what is suggested, or there is something to put right first.
+          event.preventDefault();
+          document.getElementById(errors.format ? "daily-format" : errors.template ? "daily-template" : "daily-create")?.focus();
+        }}
         onCloseAutoFocus={(event) => {
           // The new note takes the keyboard, and may have it already.
           if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
@@ -88,9 +95,24 @@ export function DailyNotesSetup() {
                 : "One note for each day, named after its date. You can change this in Settings → Notes."}
             </DialogDescription>
           </div>
-          <Field id="daily-folder" label="Folder" value={picked.folder} placeholder="The root folder" error={errors.folder} onChange={(v) => change("folder", v)} />
-          <Field id="daily-format" label="Date format" value={picked.format} placeholder={DEFAULT_FORMAT} error={errors.format} onChange={(v) => change("format", v)} />
-          <Field id="daily-template" label="Template" value={picked.template} placeholder="None, or a note such as templates/day" error={errors.template} onChange={(v) => change("template", v)} />
+          <Field id="daily-folder" label="Folder" error={errors.folder}>
+            {(props) => <FolderPicker {...props} className="w-full" value={picked.folder} onPick={(v) => change("folder", v)} />}
+          </Field>
+          <Field id="daily-format" label="Date format" error={errors.format}>
+            {(props) => setup && <DateFormatSelect {...props} className="w-full" day={setup.day} value={picked.format} onChange={(v) => change("format", v)} />}
+          </Field>
+          <Field id="daily-template" label="Template" error={errors.template}>
+            {(props) => (
+              <Input
+                {...props}
+                value={picked.template}
+                placeholder="None, or a note such as templates/day"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => change("template", event.target.value)}
+              />
+            )}
+          </Field>
           <p className="min-h-5 text-[13px] break-words text-muted-foreground" aria-live="polite">
             {errors.save
               ? <span role="alert" className="text-destructive">{errors.save}</span>
@@ -98,7 +120,7 @@ export function DailyNotesSetup() {
           </p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={close}>Cancel</Button>
-            <Button type="submit" disabled={busy}>Create note</Button>
+            <Button id="daily-create" type="submit" disabled={busy}>Create note</Button>
           </div>
         </form>
       </DialogContent>
@@ -106,19 +128,17 @@ export function DailyNotesSetup() {
   );
 }
 
-function Field({ id, label, error, onChange, ...input }: { id: string; label: string; value: string; placeholder: string; error?: string; onChange: (value: string) => void }) {
+interface ControlProps {
+  id: string;
+  "aria-invalid": boolean;
+  "aria-describedby"?: string;
+}
+
+function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: (props: ControlProps) => ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        {...input}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
-        spellCheck={false}
-        autoComplete="off"
-      />
+      {children({ id, "aria-invalid": !!error, "aria-describedby": error ? `${id}-error` : undefined })}
       {error && <p id={`${id}-error`} role="alert" className="text-xs break-words text-destructive">{error}</p>}
     </div>
   );

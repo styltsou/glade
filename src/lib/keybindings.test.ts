@@ -25,9 +25,9 @@ describe("tab jump shortcuts", () => {
 		expect(matchesShortcut(press({ code: "Digit1" }), kb)).toBe(false);
 	});
 
-	it("binds open graph to Ctrl/Cmd+Shift+G", () => {
-		const kb = bindingFor("open-graph")!;
-		expect(matchesShortcut(press({ code: "KeyG", ctrlKey: true, shiftKey: true }), kb)).toBe(true);
+	it("binds open graph to Ctrl/Cmd+Shift+G, and the calendar to C", () => {
+		expect(matchesShortcut(press({ code: "KeyG", ctrlKey: true, shiftKey: true }), bindingFor("open-graph")!)).toBe(true);
+		expect(matchesShortcut(press({ code: "KeyC", ctrlKey: true, shiftKey: true }), bindingFor("open-calendar")!)).toBe(true);
 	});
 });
 

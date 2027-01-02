@@ -33,7 +33,8 @@ export type GlobalCommand =
   | "open-recent"
   | "open-folder"
   | "open-file"
-  | "open-graph";
+  | "open-graph"
+  | "open-calendar";
 
 export interface Shortcut {
   /** Physical key (`KeyN`); preferred for letters so layouts don't matter. */
@@ -92,6 +93,7 @@ export const KEYBINDINGS: Keybinding[] = [
   { command: "open-folder", code: "KeyO", mod: true, shiftKey: true },
   { command: "open-file", code: "KeyO", mod: true, altKey: true },
   { command: "open-graph", code: "KeyG", mod: true, shiftKey: true },
+  { command: "open-calendar", code: "KeyC", mod: true, shiftKey: true },
 ];
 
 /**
