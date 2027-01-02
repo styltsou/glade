@@ -6,6 +6,7 @@ import { dayLabel, dayOf, isoDay, readDate, sameDay, sameMonth, withDay, type Da
 import { relocatePath } from "@/lib/fileChanges";
 import { onNoteMove } from "@/lib/noteMoves";
 import type { NoteData } from "@/types";
+import type { OpenMode } from "@/lib/tabs";
 import type { StoreState } from "../index";
 import { keepFresh } from "./noteSlice";
 
@@ -20,7 +21,7 @@ export interface CalendarSlice {
    */
   changeNoteDate: (path: string, date: string, day: Day | null) => Promise<void>;
   /** An untitled note with that `date`, in the folder new notes go to. */
-  newNoteOn: (day: Day) => Promise<void>;
+  newNoteOn: (day: Day, mode?: OpenMode) => Promise<void>;
 }
 
 const errorText = (e: unknown) => String(e).replace(/^(Error|Invalid path|Not found): /, "");
@@ -82,9 +83,9 @@ export const createCalendarSlice: StateCreator<StoreState, [], [], CalendarSlice
       }
     },
 
-    newNoteOn: async (day) => {
+    newNoteOn: async (day, mode = "calendar") => {
       const content = `---\n${DATE_KEY}: ${isoDay(day)}\n---\n`;
-      const path = await get().createNote(undefined, content, "tab");
+      const path = await get().createNote(undefined, content, mode);
       // Left as it is, it goes again like any other empty note.
       const made = path ? get().noteCache[path] : null;
       if (path && made && readDate(noteDate(made))) keepFresh(path, content, []);

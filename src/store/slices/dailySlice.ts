@@ -1,7 +1,7 @@
 import { StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import { dayOf, type Day } from "@/lib/calendarDates";
+import { dayOf, isoDay, type Day } from "@/lib/calendarDates";
 import { dailyPath, dailySettings, isSetUp, nearestDaily, templatePath } from "@/lib/dailyNotes";
 import { fillTemplate } from "@/lib/noteTemplate";
 import { splitExtension } from "@/lib/paths";
@@ -9,8 +9,6 @@ import * as T from "@/lib/tabs";
 import type { DailyNotesInfo, DailyNotesValues, NoteData } from "@/types";
 import type { StoreState } from "../index";
 import { discardsDone, keepFresh } from "./noteSlice";
-
-type OpenMode = "active" | "tab" | "side";
 
 /** Daily notes of the open folder (docs/specs/daily-notes-and-calendar.md). */
 export interface DailySlice {
@@ -26,10 +24,12 @@ export interface DailySlice {
    */
   followDailyMove: () => Promise<void>;
   /** The day whose note waits for settings that work, and the template that wasn't found, if that is why. */
-  dailySetup: { day: Day; missingTemplate: string | null; mode?: OpenMode } | null;
+  dailySetup: { day: Day; missingTemplate: string | null; mode?: T.OpenMode } | null;
   closeDailySetup: () => void;
+  /** Days whose note is being opened, as `2027-01-05`: it is as good as there. */
+  comingDays: string[];
   /** Open a day's note (today's), and make it if needed. Asks for the settings when it has to. */
-  openDaily: (day?: Day, mode?: OpenMode) => Promise<void>;
+  openDaily: (day?: Day, mode?: T.OpenMode) => Promise<void>;
   /** Go to the nearest daily note there is, from the one that is shown. */
   openNearestDaily: (direction: "previous" | "next") => Promise<void>;
 }
@@ -77,9 +77,14 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
   dailySetup: null,
   closeDailySetup: () => set({ dailySetup: null }),
 
+  comingDays: [],
   openDaily: async (day = dayOf(new Date()), mode = "active") => {
     const target = get().target;
     if (target?.kind !== "folder") return;
+    // Not before it is known where it goes: that may have to be asked first.
+    const known = get().daily;
+    const coming = known && isSetUp(known) ? [isoDay(day)] : [];
+    set((s) => ({ comingDays: [...s.comingDays, ...coming] }));
     try {
       // The same note may just have been closed, and be on its way out.
       await discardsDone();
@@ -123,6 +128,11 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
       await get().openNote(path, mode, note);
     } catch (e) {
       toast.error("Couldn't open the daily note", { description: errorText(e) });
+    } finally {
+      set((s) => {
+        const at = s.comingDays.indexOf(coming[0]);
+        return at < 0 ? {} : { comingDays: s.comingDays.filter((_, i) => i !== at) };
+      });
     }
   },
 

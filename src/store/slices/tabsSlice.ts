@@ -6,12 +6,13 @@ import type { NoteData } from "@/types";
 import * as T from "@/lib/tabs";
 import type { StoreState } from "../index";
 import { findEntryByPath } from "@/components/sidebar/file-tree-helpers";
+import { notesLeft } from "./noteSlice";
 
 export interface TabsSlice {
   tabsState: T.TabsState;
 
   /** Open a note: in the active tab, a new tab, or in the pane to the side. */
-  openNote: (path: string, mode?: "active" | "tab" | "side", partial?: Partial<NoteData>) => Promise<void>;
+  openNote: (path: string, mode?: T.OpenMode, partial?: Partial<NoteData>) => Promise<void>;
   /** Make `activeNote` (and the folder overview) follow the focused pane's active tab. */
   syncFocusedNote: () => Promise<void>;
   /** Fetch an uncached note and synchronize it if its pane is focused. */
@@ -66,8 +67,16 @@ export interface TabsSlice {
 const MAX_CLOSED_TABS = 10;
 
 export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set, get) => {
+  const go = (next: T.TabsState, also: Partial<StoreState> = {}) => {
+    const { unseen, ...left } = notesLeft(get(), next);
+    set({ tabsState: next, ...left, ...also });
+    for (const path of unseen) {
+      const body = get().noteCache[path]?.body;
+      if (body !== undefined) void get().leaveNote(path, body);
+    }
+  };
   const apply = (next: T.TabsState) => {
-    set({ tabsState: next });
+    go(next);
     void get().syncFocusedNote();
   };
 
@@ -103,8 +112,8 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     openNote: async (path, mode = "active", partial) => {
       const state = get().tabsState;
       const next =
-        mode === "tab" ? T.openInNewTab(state, path) : mode === "side" ? T.openToTheSide(state, path) : T.openInActive(state, path);
-      set({ tabsState: next, recentPaths: pushRecent(get().recentPaths, path) });
+        mode === "tab" ? T.openInNewTab(state, path) : mode === "side" ? T.openToTheSide(state, path) : mode === "calendar" ? T.openFromCalendar(state, path) : T.openInActive(state, path);
+      go(next, { recentPaths: pushRecent(get().recentPaths, path) });
       await get().loadNote(path, partial);
     },
 
@@ -140,11 +149,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     },
 
     openFolderTab: (folder) => {
-      set({
-        tabsState: T.openFolder(get().tabsState, folder),
-        activeNote: null,
-        currentFolder: folder,
-      });
+      go(T.openFolder(get().tabsState, folder), { activeNote: null, currentFolder: folder });
       void get().loadFolderNotes();
     },
 
@@ -155,7 +160,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     openCalendar: () => openPage("calendar"),
 
     setFocusedPathNull: () => {
-      set({ tabsState: T.openInActive(get().tabsState, null), activeNote: null });
+      go(T.openInActive(get().tabsState, null), { activeNote: null });
     },
 
     goBack: () => {
@@ -173,7 +178,7 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
     dropViewAt: (view, target) => apply(T.dropView(get().tabsState, view, target)),
 
     newTab: () => {
-      set({ tabsState: T.newTab(get().tabsState), activeNote: null, currentFolder: null });
+      go(T.newTab(get().tabsState), { activeNote: null, currentFolder: null });
       // A window showing one loose file has no folder overview to offer: a new
       // tab starts a note beside that file.
       if (get().target?.kind === "file") void get().createNote();

@@ -42,7 +42,7 @@ export interface NoteSlice {
   /** Re-read a note from disk and replace what is shown (body included). */
   reloadNote: (path: string) => Promise<void>;
   /** Resolves to where the note is, or null when it couldn't be made. */
-  createNote: (folder?: string, content?: string, mode?: "active" | "tab" | "side") => Promise<string | null>;
+  createNote: (folder?: string, content?: string, mode?: T.OpenMode) => Promise<string | null>;
   createBoard: (folder?: string) => Promise<string | null>;
   /** Turn an empty note into a board. A title it has becomes the file name. */
   makeBoard: (path: string) => Promise<void>;
@@ -170,6 +170,39 @@ function moveFresh(from: string, to: string): void {
 let discards: Promise<unknown> = Promise.resolve();
 export const discardsDone = () => discards;
 
+/** Notes on their way out: already gone from the lists, though their files may still be there. */
+const leaving = new Set<string>();
+export const withoutLeaving = (entries: VaultEntry[]) => [...leaving].reduce(removeEntryFromTree, entries);
+
+/** Whether a note's text is all it was made with. Its properties are only looked at when its file is removed. */
+const saysJust = (made: string, body: string) => made.endsWith(body) && /^(---\n[^]*?\n---\s*)?$/.test(made.slice(0, made.length - body.length));
+
+/** Whether a note is still what Glade made in this session, and would go when it is left. */
+function untouched(path: string, body: string): boolean {
+  const made = freshText.get(path);
+  return made !== undefined ? saysJust(made, body) : freshNotes.has(path) && !body.trim();
+}
+
+/**
+ * What the tabs going to `next` leaves behind. Notes that will be removed for it go out of sight with
+ * that same change, or what is shown instead would list them first. `unseen` were left before their
+ * editor was there to say so.
+ */
+export function notesLeft(state: StoreState, next: T.TabsState): { entries?: VaultEntry[]; unseen: string[] } {
+  const unseen: string[] = [];
+  let hidden = false;
+  for (const { path } of state.tabsState.groups.map(T.activeTabOf)) {
+    if (path === null || !(freshText.has(path) || freshNotes.has(path)) || T.findOpen(next, path)) continue;
+    const editors = openEditorsFor(path);
+    if (!editors.length) unseen.push(path);
+    else if (editors.every((editor) => !editor.blocked() && untouched(path, editor.content()))) {
+      leaving.add(path);
+      hidden = true;
+    }
+  }
+  return { ...(hidden && { entries: withoutLeaving(state.entries) }), unseen };
+}
+
 /** The most recently requested note; stale reads must not replace it. */
 let latestSelect = "";
 
@@ -178,6 +211,7 @@ export function resetNoteSession(): void {
   freshNotes.clear();
   freshText.clear();
   freshFolders.clear();
+  leaving.clear();
   latestSelect = "";
 }
 
@@ -314,6 +348,7 @@ function createFileOps(set: SetState, get: GetState) {
 
   /** Forget a note whose file has just been removed, having nothing in it. */
   const dropNote = (path: string) => {
+    leaving.delete(path);
     set((state: StoreState) => {
       const noteCache = { ...state.noteCache };
       delete noteCache[path];
@@ -344,7 +379,39 @@ function createFileOps(set: SetState, get: GetState) {
     return true;
   };
 
-  return { writeNote, changeOpenFiles, afterMove, dropNote, discardUntouched };
+  /** Remove a note that was left as it was made, or name its file after the title it got. */
+  const removeOrName = async (path: string, content: string, saved?: Promise<unknown> | null) => {
+    try {
+      await saved;
+    } catch {
+      return; // Not written: nothing to judge it by.
+    }
+    // Still shown somewhere else.
+    if (T.findOpen(get().tabsState, path)) return;
+
+    const made = freshText.get(path);
+    if (made !== undefined) {
+      const discard = discardUntouched(path, made);
+      discards = Promise.all([discards, discard]);
+      if ((await discard) || !isUntitled(path)) return;
+    }
+
+    if (!content.trim()) {
+      if (!freshNotes.has(path)) return;
+      try {
+        if (!(await invoke<boolean>("discard_empty_note", { path }))) return;
+      } catch {
+        return;
+      }
+      freshNotes.delete(path);
+      dropNote(path);
+      return;
+    }
+
+    if (splitNoteTitle(content).heading) await get().commitTitle(path, null);
+  };
+
+  return { writeNote, changeOpenFiles, afterMove, removeOrName };
 }
 
 export const createNoteSlice: StateCreator<StoreState, [], [], NoteSlice> = (set, get) =>
@@ -353,7 +420,7 @@ export const createNoteSlice: StateCreator<StoreState, [], [], NoteSlice> = (set
 const noteActions = (
   set: SetState,
   get: GetState,
-  { writeNote, changeOpenFiles, afterMove, dropNote, discardUntouched }: ReturnType<typeof createFileOps>,
+  { writeNote, changeOpenFiles, afterMove, removeOrName }: ReturnType<typeof createFileOps>,
 ): NoteSlice => ({
   selectNote: async (path: string, partial?: Partial<NoteData>) => {
     await get().openNote(path, "active", partial);
@@ -614,34 +681,16 @@ const noteActions = (
 
   leaveNote: async (path: string, content: string, saved?: Promise<unknown> | null) => {
     if (!isUntitled(path) && !freshText.has(path)) return;
+    if (!leaving.has(path) && !T.findOpen(get().tabsState, path) && untouched(path, content)) {
+      leaving.add(path);
+      set((state: StoreState) => ({ entries: removeEntryFromTree(state.entries, path) }));
+    }
     try {
-      await saved;
-    } catch {
-      return; // Not written: nothing to judge it by.
+      await removeOrName(path, content, saved);
+    } finally {
+      // It stays after all.
+      if (leaving.delete(path)) await get().loadVault();
     }
-    // Still shown somewhere else.
-    if (T.findOpen(get().tabsState, path)) return;
-
-    const made = freshText.get(path);
-    if (made !== undefined) {
-      const discard = discardUntouched(path, made);
-      discards = Promise.all([discards, discard]);
-      if ((await discard) || !isUntitled(path)) return;
-    }
-
-    if (!content.trim()) {
-      if (!freshNotes.has(path)) return;
-      try {
-        if (!(await invoke<boolean>("discard_empty_note", { path }))) return;
-      } catch {
-        return;
-      }
-      freshNotes.delete(path);
-      dropNote(path);
-      return;
-    }
-
-    if (splitNoteTitle(content).heading) await get().commitTitle(path, null);
   },
 
   followExternalMove: async (from: string, to: string) => {

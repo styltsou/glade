@@ -387,6 +387,15 @@ export function newTab(state: TabsState): TabsState {
 	return openInNewTab(state, null);
 }
 
+/** Where something opens: in the active tab, a new one, the other pane, or as `openFromCalendar` says. */
+export type OpenMode = "active" | "tab" | "side" | "calendar";
+
+/** Open `path` in the calendar's place or, in a split, in the other pane, so that the calendar stays in view. */
+export function openFromCalendar(state: TabsState, path: string): TabsState {
+	const at = state.groups.findIndex((g) => activeTabOf(g).calendar);
+	return openInActive(state.groups.length > 1 && at >= 0 ? { ...state, focused: at === 0 ? 1 : 0 } : state, path);
+}
+
 /** Open `path` in the other pane (creating it), or focus it where it is open. */
 export function openToTheSide(state: TabsState, path: string | null): TabsState {
 	if (path !== null) {

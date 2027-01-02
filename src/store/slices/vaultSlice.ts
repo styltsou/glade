@@ -38,6 +38,7 @@ export interface VaultSlice {
 }
 
 import type { StoreState } from "../index";
+import { withoutLeaving } from "./noteSlice";
 
 let latestSearch = 0;
 
@@ -87,7 +88,7 @@ export const createVaultSlice: StateCreator<StoreState, [], [], VaultSlice> = (
         : await invoke<VaultEntry[]>("list_vault");
       if (get().target !== target || get().filesVersion !== filesVersion) return;
       const idToPath = buildIdMapping(entries);
-      set({ entries, idToPath, isVaultLoading: false, isVaultLoaded: true });
+      set({ entries: withoutLeaving(entries), idToPath, isVaultLoading: false, isVaultLoaded: true });
     } catch (e) {
       if (get().target !== target || get().filesVersion !== filesVersion) return;
       set({

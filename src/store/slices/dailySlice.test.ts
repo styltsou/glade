@@ -11,6 +11,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(toast, { error: toastError }) })
 
 import { useStore } from "@/store";
 import { resetNoteSession } from "./noteSlice";
+import { registerEditor } from "@/lib/fileChanges";
 
 const initial = useStore.getState();
 const none = { folder: null, format: null, template: null };
@@ -172,6 +173,72 @@ describe("leaving one", () => {
     expect(calls("discard_untouched_note")[0].folders).toEqual(["daily"]);
   });
 
+  it("is out of the lists at once, and stays out while the folder is read", async () => {
+    await open();
+    const listed = () => useStore.getState().entries.map((e) => e.path);
+    const left = leave("2027-01-05.md", "");
+    expect(listed()).toEqual([]);
+    // Still on disk here, as when a change to the folder is noticed just then.
+    const read = useStore.getState().loadVault();
+    await Promise.all([left, read]);
+    expect(listed()).toEqual([]);
+    expect(files).toEqual({});
+  });
+
+  describe("going back to the calendar", () => {
+    const path = "2027-01-05.md";
+    const listed = () => useStore.getState().entries.map((e) => e.path);
+    const visit = async () => {
+      useStore.getState().openCalendar();
+      await useStore.getState().openDaily({ year: 2027, month: 1, day: 5 }, "calendar");
+      expect(listed()).toEqual([path]);
+    };
+    const withEditor = (text: string) => registerEditor({ path: () => path, content: () => text, unsaved: () => !!text, blocked: () => false, markSaved: () => () => {}, follow: () => {} });
+
+    it("never lists it there, as it goes with the same change", async () => {
+      await visit();
+      const close = withEditor("");
+      const seen: string[][] = [];
+      const stop = useStore.subscribe((s) => void (T.activeTab(s.tabsState).calendar && seen.push(s.entries.map((e) => e.path))));
+      useStore.getState().goBack();
+      await useStore.getState().leaveNote(path, "");
+      stop();
+      close();
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.flat()).toEqual([]);
+      expect(files).toEqual({});
+    });
+
+    it("lists it when something was typed that isn't saved yet", async () => {
+      await visit();
+      const close = withEditor("Typed just now");
+      useStore.getState().goBack();
+      expect(listed()).toEqual([path]);
+      files[path] = "Typed just now";
+      const left = useStore.getState().leaveNote(path, "Typed just now");
+      expect(listed()).toEqual([path]);
+      await left;
+      close();
+      expect(listed()).toEqual([path]);
+    });
+
+    it("removes it also when its editor wasn't there yet", async () => {
+      await visit();
+      useStore.getState().goBack();
+      expect(listed()).toEqual([]);
+      await vi.waitFor(() => expect(files).toEqual({}));
+    });
+  });
+
+  it("is back in the lists when its file says something else after all", async () => {
+    await open();
+    files["2027-01-05.md"] = "From another program";
+    const left = leave("2027-01-05.md", "");
+    expect(useStore.getState().entries).toEqual([]);
+    await left;
+    expect(useStore.getState().entries.map((e) => e.path)).toEqual(["2027-01-05.md"]);
+  });
+
   it("keeps one that was written in", async () => {
     await open();
     files["2027-01-05.md"] = "Something";
@@ -208,6 +275,40 @@ describe("leaving one", () => {
     expect(shown()).toBe("2027-01-05.md");
     expect(calls("create_daily_note")).toHaveLength(2);
   });
+});
+
+it("knows the day while its note is being made, once it is known where it goes", async () => {
+  const coming = () => useStore.getState().comingDays;
+  const first = open(5);
+  expect(coming()).toEqual([]);
+  await first;
+  const both = [open(6), open(7)];
+  expect(coming()).toEqual(["2027-01-06", "2027-01-07"]);
+  await Promise.all(both);
+  expect(coming()).toEqual([]);
+});
+
+it("opens from the calendar in its place, or in the other pane of a split", async () => {
+  const s = () => useStore.getState();
+  const panes = () => s().tabsState.groups.map((g) => g.tabs.map((t) => T.pageOf(t) ?? t.path));
+  const from = (day: number) => s().openDaily({ year: 2027, month: 1, day }, "calendar");
+  s().openCalendar();
+  const before = panes()[0].length;
+  await from(5);
+  expect(panes()).toEqual([expect.arrayContaining(["2027-01-05.md"])]);
+  expect([panes()[0].length, panes()[0].includes("calendar")]).toEqual([before, false]);
+  s().goBack();
+  expect(panes()[0]).toContain("calendar");
+
+  await s().openDaily({ year: 2027, month: 1, day: 6 }, "side");
+  // Also when the focus has moved to the other pane by then.
+  for (const focused of [0, 1]) {
+    s().focusGroup(focused);
+    await from(7 + focused);
+    expect(panes()[0]).toContain("calendar");
+    expect(panes()[1]).toEqual([`2027-01-0${7 + focused}.md`]);
+    expect(s().tabsState.focused).toBe(1);
+  }
 });
 
 it("goes to the nearest daily note before and after, and stays where there is none", async () => {

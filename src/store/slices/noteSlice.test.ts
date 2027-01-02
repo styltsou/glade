@@ -258,7 +258,12 @@ describe("note files", () => {
 });
 
 describe("leaving a note", () => {
-	const closeIt = (path: string) => useStore.getState().closePathTab(path);
+	/** Its editor holds `text`, and says so with `leaveNote` after this. */
+	const closeIt = (path: string, text = "") => {
+		const gone = registerEditor({ path: () => path, content: () => text, unsaved: () => false, blocked: () => false, markSaved: () => () => {}, follow: () => {} });
+		useStore.getState().closePathTab(path);
+		gone();
+	};
 
 	it("removes a new note that was closed with nothing in it", async () => {
 		await useStore.getState().createNote();
@@ -295,7 +300,7 @@ describe("leaving a note", () => {
 
 	it("names an untitled note after the title it got in its body", async () => {
 		await useStore.getState().createNote();
-		closeIt("untitled.md");
+		closeIt("untitled.md", "# Meeting Notes\n\nAgenda");
 		await useStore.getState().leaveNote("untitled.md", "# Meeting Notes\n\nAgenda");
 		expect(invoke).toHaveBeenCalledWith("name_untitled_note", { path: "untitled.md" });
 		expect(invoke).not.toHaveBeenCalledWith("discard_empty_note", expect.anything());
@@ -303,7 +308,7 @@ describe("leaving a note", () => {
 
 	it("leaves an untitled note with text but no title as it is", async () => {
 		await useStore.getState().createNote();
-		closeIt("untitled.md");
+		closeIt("untitled.md", "Just a thought");
 		await useStore.getState().leaveNote("untitled.md", "Just a thought");
 		expect(invoke).not.toHaveBeenCalledWith("name_untitled_note", expect.anything());
 		expect(invoke).not.toHaveBeenCalledWith("discard_empty_note", expect.anything());

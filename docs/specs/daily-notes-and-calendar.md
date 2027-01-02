@@ -145,12 +145,14 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 | Click a day | Opens its daily note, or creates it |
 | Click the plus in a day's corner | **New note on this day** |
 | Click a note | Opens it |
-| `Alt`-click either | Opens it in the other pane |
+| `Cmd/Ctrl`-click or middle-click any of these | Opens it in a new tab |
+| `Alt`-click any of these | Opens it in the other pane |
 | Drag a note to another day | Changes its `date` |
-| Right-click a day | **Open daily note** or **Create daily note**, **New note on this day** |
-| Right-click a note | **Open**, **Open to the side**, **Change date**, **Remove from calendar** |
+| Right-click a day | **Open daily note** or **Create daily note**, **New note on this day**. For one that is there also **Open in new tab** and **Open to the side** |
+| Right-click a note | **Open**, **Open in new tab**, **Open to the side**, **Change date**, **Remove from calendar** |
 
-- Notes open in a tab of their own, as from the graph, so the calendar stays open.
+- A plain click opens the note in the calendar's tab, and Back returns to the calendar. In a split it opens in the other pane's tab instead, so the calendar stays in view. A pinned tab is kept, and the note opens beside it.
+- A daily note's dot comes with the click, before the file is made. It goes as soon as an untouched note is left, and comes back if the file turns out to have something in it. Nothing moves when the calendar opens or changes month.
 - **Remove from calendar** removes the `date` property, not the note.
 - While dragging, holding the note over the previous or next month button changes the month. `Escape` cancels.
 - A daily note can't be dragged: its day is its name. To move one, rename its file.

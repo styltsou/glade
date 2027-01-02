@@ -85,9 +85,9 @@ it("doesn't undo in a folder opened since", async () => {
   expect(dates["trip.md"]).toBe("2027-01-09T10:30");
 });
 
-it("makes a note on a day beside the calendar, and drops it if nothing was written", async () => {
+it("makes a note on a day in a new tab, and drops it if nothing was written", async () => {
   useStore.getState().openCalendar();
-  await useStore.getState().newNoteOn(day(7));
+  await useStore.getState().newNoteOn(day(7), "tab");
   const tabs = () => useStore.getState().tabsState.groups[0].tabs.map((tab) => T.pageOf(tab) ?? tab.path);
   expect(tabs()).toContain("calendar");
   expect(T.activeTab(useStore.getState().tabsState).path).toBe("untitled.md");
