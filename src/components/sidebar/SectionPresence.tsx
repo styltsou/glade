@@ -1,11 +1,16 @@
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
+import { useRef } from "react";
+import { AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { inWholePixels } from "@/components/sync/Morph";
 import { cn } from "@/lib/utils";
 
-/** As fast as folding a section, with the same curve: `SIDEBAR_COLLAPSE`, in seconds. */
-const FOLD = { duration: 0.08, ease: [0.23, 1, 0.32, 1] } as const;
-/** Starts with the space and ends just after it. */
-const FADE = { duration: 0.12, ease: "linear" } as const;
+/** Most of the way is done in the first third, and the rest is a soft landing. */
+const EASE = [0.32, 0.72, 0, 1] as const;
+const ENTER = { duration: 0.24, ease: EASE };
+/** Going is quicker: there is nothing left to look at. */
+const LEAVE = { duration: 0.18, ease: EASE };
+
+/** How far a section drifts into its place. */
+const DRIFT = 8;
 
 interface SectionPresenceProps {
   show: boolean;
@@ -15,9 +20,9 @@ interface SectionPresenceProps {
 }
 
 /**
- * A section of the sidebar that comes with its first item and goes with its last. It fades in where
- * it will be, whole, while the notes make way for it: nothing cuts its rows off meanwhile. What is
- * there when this mounts is just there. The space around the section belongs inside, as padding.
+ * A section of the sidebar that comes with its first item and goes with its last, in one movement
+ * with the notes that make way for it. What is there when this mounts is just there. The space
+ * around the section belongs inside, as padding.
  */
 export function SectionPresence({ show, ...section }: SectionPresenceProps) {
   return <AnimatePresence initial={false}>{show && <Section {...section} />}</AnimatePresence>;
@@ -25,22 +30,32 @@ export function SectionPresence({ show, ...section }: SectionPresenceProps) {
 
 function Section({ at, children }: Omit<SectionPresenceProps, "show">) {
   const present = useIsPresent();
-  const closed = useReducedMotion() ? {} : { height: 0 };
+  const closed = useReducedMotion() ? { opacity: 0 } : { height: 0 };
+  const inner = useRef<HTMLDivElement>(null);
+
+  // Only the space is animated. All else follows from how much of it there is, so nothing can get
+  // out of step, also when the section is called back half-way.
+  const height = useMotionValue<number | string>(0);
+  const open = useTransform(height, (now) => {
+    const size = parseFloat(String(now));
+    return Number.isNaN(size) ? 1 : size && Math.min(1, size / (inner.current?.offsetHeight || size));
+  });
+  // Whole from the start, and hardly there until the notes are clear of its last row.
+  const opacity = useTransform(open, (now) => now ** 5);
+  const y = useTransform(open, [0, 1], [at === "top" ? -DRIFT : DRIFT, 0]);
+
   return (
     <motion.div
-      // On its way out it is only a picture, which the notes close over.
+      // On its way out it is only a picture.
       {...(!present && { inert: "" })}
-      className={cn("flex shrink-0 flex-col", present && at === "bottom" && "justify-end")}
+      className={cn("flex shrink-0 flex-col", at === "bottom" && "justify-end")}
+      style={{ height }}
       initial={closed}
-      animate={{ height: "auto" }}
-      exit={{ ...closed, opacity: 0, overflow: "clip" }}
-      transition={FOLD}
+      animate={{ height: "auto", opacity: 1, transition: ENTER }}
+      exit={{ ...closed, transition: LEAVE }}
       onUpdate={inWholePixels}
     >
-      {/* `onUpdate` keeps both on the same clock: left to WebKit, one without the other flashes as it ends. */}
-      <motion.div className="shrink-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={FADE} onUpdate={inWholePixels}>
-        {children}
-      </motion.div>
+      <motion.div ref={inner} className="shrink-0" style={{ opacity, y }}>{children}</motion.div>
     </motion.div>
   );
 }
