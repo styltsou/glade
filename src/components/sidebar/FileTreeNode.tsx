@@ -30,6 +30,7 @@ import { FileIcon } from "@/components/FileIcon";
 import { KindIcon } from "@/components/KindIcon";
 import { findEntryByPath, sortEntries } from "./file-tree-helpers";
 import { cn, SIDEBAR_COLLAPSE, SIDEBAR_ROW, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
+import { keepOnDoubleClick } from "@/lib/doubleOpen";
 import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -164,12 +165,14 @@ export function FileTreeNode({ entry, isDraggingId, dropTarget, onMouseDown, onT
     } else {
       // Ctrl/Cmd-click: new tab. Alt-click: beside the current note.
       const mode = e && (e.ctrlKey || e.metaKey) ? "tab" : e?.altKey ? "side" : "active";
-      openNote(entry.path, mode, {
+      const open = () => void openNote(entry.path, mode, {
         path: entry.path,
         title: entry.name,
         tags: entry.tags,
         updated: entry.modified,
       });
+      if (e && mode === "active") keepOnDoubleClick(e, entry.path, open);
+      else open();
     }
   };
 

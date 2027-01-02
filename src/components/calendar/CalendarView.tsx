@@ -8,6 +8,7 @@ import { Tip, TruncatedTip } from "@/components/ui/tooltip";
 import { calendarDays, type CalendarDay, type DatedNote } from "@/lib/calendar";
 import { addMonths, isWritableDay, longDayLabel, MONTHS, readDate, type Day } from "@/lib/calendarDates";
 import { dailySettings, isSetUp } from "@/lib/dailyNotes";
+import { keepOnDoubleClick } from "@/lib/doubleOpen";
 import { formatClick } from "@/lib/keybindings";
 import { dragGhost } from "@/lib/paneDnd";
 import { baseName } from "@/lib/paths";
@@ -33,6 +34,11 @@ type Press = { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; button?: 
 const modeOf = (event: Press): OpenMode => (event.ctrlKey || event.metaKey || event.button === 1 ? "tab" : event.altKey ? "side" : "calendar");
 const openNote = (path: string, event: Press) => void useStore.getState().openNote(path, modeOf(event));
 const openDaily = (day: Day, event: Press) => void useStore.getState().openDaily(day, modeOf(event));
+/** A plain click on a note: a second one gives it a tab of its own. */
+const clickNote = (path: string, event: MouseEvent) => {
+  if (modeOf(event) !== "calendar") openNote(path, event);
+  else keepOnDoubleClick(event, path, () => openNote(path, event), "calendar");
+};
 const newNote = (day: Day, event: Press) => void useStore.getState().newNoteOn(day, modeOf(event));
 /** A middle click does what it does on a link. */
 const onMiddle = (open: (event: MouseEvent) => void) => (event: MouseEvent) => {
@@ -168,7 +174,10 @@ export function CalendarView({ root }: { root: string }) {
                 onClick: (event) => {
                   if (drag.justDropped()) return;
                   setAt({ day, month });
+                  // Only a note that is there: a double click on an empty day is too easily made.
+                  const daily = days.get(key)?.daily;
                   if (narrow) setList({ key, cell: event.currentTarget });
+                  else if (daily && modeOf(event) === "calendar") keepOnDoubleClick(event, daily, () => openDaily(day, event), "calendar");
                   else openDaily(day, event);
                 },
                 onAuxClick: onMiddle((event) => {
@@ -391,7 +400,7 @@ function DayContent({ day, state, found, coming, still, narrow, fits, dragging, 
             onPointerDown={(event) => onNotePointerDown(event, note, state)}
             onClick={(event) => {
               event.stopPropagation();
-              if (!justDropped()) openNote(note.path, event);
+              if (!justDropped()) clickNote(note.path, event);
             }}
             onAuxClick={onMiddle((event) => openNote(note.path, event))}
             className={cn(noteClass(state.outside), held === note.path && "bg-foreground/[0.11]", dragging === note.path && "opacity-40")}
@@ -463,7 +472,7 @@ function DayList({ day, year, found, onDone, onMove }: { day: Day; year: number;
           <ContextMenu key={note.path}>
             <ContextMenuTrigger asChild>
               <div className="group/row relative">
-                <button type="button" data-row className={cn(rowClass, "group-focus-within/row:pr-9 group-hover/row:pr-9")} onClick={(event) => act(() => openNote(note.path, event))} onAuxClick={onMiddle((event) => act(() => openNote(note.path, event)))}>
+                <button type="button" data-row className={cn(rowClass, "group-focus-within/row:pr-9 group-hover/row:pr-9")} onClick={(event) => act(() => clickNote(note.path, event))} onAuxClick={onMiddle((event) => act(() => openNote(note.path, event)))}>
                   <FileIcon path={note.path} className="size-4 shrink-0 text-muted-foreground" />
                   <TruncatedTip label={note.label} align="start"><span className="min-w-0 flex-1 truncate">{note.label}</span></TruncatedTip>
                   {note.time && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{note.time}</span>}

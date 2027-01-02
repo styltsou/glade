@@ -30,6 +30,7 @@ import { NoteTipLabel } from "./NoteTipLabel";
 import { useNoteLabel } from "@/lib/noteLabel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn, SIDEBAR_CHEVRON, SIDEBAR_COLLAPSE, SIDEBAR_HEADING, SIDEBAR_HOVER, SIDEBAR_ROW, SIDEBAR_SECTION, SIDEBAR_SHOWN_ROW } from "@/lib/utils";
+import { keepOnDoubleClick } from "@/lib/doubleOpen";
 import { bindingFor, formatClick, formatShortcut } from "@/lib/keybindings";
 import { copyPath, revealInFileManager } from "@/lib/fileActions";
 import { createNoteFromPdf } from "@/lib/pdfNote";
@@ -138,7 +139,8 @@ function PinnedItem({
               onClick={(e) => {
                 if (e.ctrlKey || e.metaKey) openInNewTab();
                 else if (e.altKey) openToSide();
-                else onClick();
+                else if (folder) onClick();
+                else keepOnDoubleClick(e, path, onClick);
               }}
               onAuxClick={(e) => e.button === 1 && (e.preventDefault(), openInNewTab())}
               className={cn(

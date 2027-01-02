@@ -147,6 +147,7 @@ The week starts on Monday or Sunday: **Week starts on** in Settings → Notes. I
 | Click a note | Opens it |
 | `Cmd/Ctrl`-click or middle-click any of these | Opens it in a new tab |
 | `Alt`-click any of these | Opens it in the other pane |
+| Double-click a note, or a day that has its daily note | Opens it in a new tab, and leaves the calendar as it was. Also for files in the sidebar |
 | Drag a note to another day | Changes its `date` |
 | Right-click a day | **Open daily note** or **Create daily note**, **New note on this day**. For one that is there also **Open in new tab** and **Open to the side** |
 | Right-click a note | **Open**, **Open in new tab**, **Open to the side**, **Change date**, **Remove from calendar** |

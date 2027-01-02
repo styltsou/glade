@@ -13,6 +13,8 @@ export interface TabsSlice {
 
   /** Open a note: in the active tab, a new tab, or in the pane to the side. */
   openNote: (path: string, mode?: T.OpenMode, partial?: Partial<NoteData>) => Promise<void>;
+  /** Go back to the tabs as they were in `before`, with `path` in a new one. */
+  openKept: (before: T.TabsState, path: string) => void;
   /** Make `activeNote` (and the folder overview) follow the focused pane's active tab. */
   syncFocusedNote: () => Promise<void>;
   /** Fetch an uncached note and synchronize it if its pane is focused. */
@@ -116,6 +118,8 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
       go(next, { recentPaths: pushRecent(get().recentPaths, path) });
       await get().loadNote(path, partial);
     },
+
+    openKept: (before, path) => apply(T.openInNewTab(before, path)),
 
     syncFocusedNote: async () => {
       const tab = T.activeTab(get().tabsState);
