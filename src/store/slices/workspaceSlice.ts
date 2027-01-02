@@ -385,6 +385,17 @@ export const createWorkspaceSlice: StateCreator<StoreState, [], [], WorkspaceSli
   },
 
   closeTarget: async () => {
+    // What was typed last has to be saved while the backend still knows the folder.
+    // One that is gone has no editors open, and nowhere to save to.
+    if (!get().rootMissing) {
+      try {
+        await flushOpenEditors(get().saveNote);
+      } catch (e) {
+        toast.error("Couldn't save what's open, so it stays open", { description: String(e) });
+        return;
+      }
+      await get().saveWorkspaceUi().catch(() => {});
+    }
     await invoke("close_target");
     await get().applyTarget(null);
   },

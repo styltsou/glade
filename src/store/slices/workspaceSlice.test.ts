@@ -261,3 +261,36 @@ describe("recent files", () => {
     expect(useStore.getState().recentPaths).toEqual(["new/a.md", "b.md"]);
   });
 });
+
+describe("closing the folder", () => {
+  const close = async () => {
+    useStore.setState({ target: { kind: "folder", path: "/old" }, uiLoadedFor: "/old" });
+    await useStore.getState().closeTarget();
+    return invoke.mock.calls.map(([cmd]) => cmd);
+  };
+
+  it("saves what was just typed while the folder is still open", async () => {
+    mountEditor("a.md");
+    const calls = await close();
+    expect(invoke).toHaveBeenCalledWith("write_note", { path: "a.md", content: "edited", force: false });
+    expect(calls.indexOf("write_note")).toBeLessThan(calls.indexOf("close_target"));
+    expect(calls.indexOf("save_workspace_ui")).toBeLessThan(calls.indexOf("close_target"));
+    expect(useStore.getState().target).toBeNull();
+  });
+
+  it("stays open when that can't be saved", async () => {
+    mountEditor("a.md", true);
+    expect(await close()).not.toContain("close_target");
+    expect(useStore.getState().target).toEqual({ kind: "folder", path: "/old" });
+    expect(toastError).toHaveBeenCalledOnce();
+  });
+
+  it("closes one that is gone from the disk", async () => {
+    mountEditor("a.md", true);
+    useStore.setState({ rootMissing: true });
+    const calls = await close();
+    expect(calls).toContain("close_target");
+    expect(calls).not.toContain("save_workspace_ui");
+    expect(useStore.getState().target).toBeNull();
+  });
+});
