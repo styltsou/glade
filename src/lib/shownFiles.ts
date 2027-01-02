@@ -16,6 +16,13 @@ export function withoutPdfs(entries: VaultEntry[]): VaultEntry[] {
     .map((entry) => (entry.is_dir ? { ...entry, children: withoutPdfs(entry.children ?? []) } : entry));
 }
 
+/** The tree without the folder at `path`. */
+export function withoutFolder(entries: VaultEntry[], path: string): VaultEntry[] {
+  return entries
+    .filter((entry) => !entry.is_dir || entry.path !== path)
+    .map((entry) => (entry.is_dir && path.startsWith(`${entry.path}/`) ? { ...entry, children: withoutFolder(entry.children ?? [], path) } : entry));
+}
+
 /** The open folder's files as they should be listed. */
 export function useShownEntries(): VaultEntry[] {
   const entries = useStore((s) => s.entries);

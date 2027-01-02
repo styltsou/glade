@@ -18,6 +18,7 @@ export interface DailySlice {
   loadDaily: () => Promise<DailyNotesInfo | null>;
   /** Rejects when they can't be saved. */
   saveDaily: (values: DailyNotesValues) => Promise<void>;
+  setDailyHidden: (hidden: boolean) => Promise<void>;
   /**
    * After a rename or move: the folder and template have followed in the backend. Says so when
    * Obsidian has one of them too, which Glade doesn't change there.
@@ -57,6 +58,11 @@ export const createDailySlice: StateCreator<StoreState, [], [], DailySlice> = (s
 
   saveDaily: async (values) => {
     await invoke("set_daily_notes", { values });
+    await get().loadDaily();
+  },
+
+  setDailyHidden: async (hidden) => {
+    await invoke("set_daily_folder_hidden", { hidden });
     await get().loadDaily();
   },
 

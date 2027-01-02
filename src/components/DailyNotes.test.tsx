@@ -58,6 +58,7 @@ beforeEach(() => {
   invoke.mockReset().mockImplementation(async (cmd: string, args: any) => {
     if (cmd === "get_daily_notes") return info;
     if (cmd === "set_daily_notes") return void (info = { ...info, own: args.values });
+    if (cmd === "set_daily_folder_hidden") return void (info = { ...info, hidden: args.hidden });
     if (cmd === "read_note_raw") {
       if (args.path !== "templates/day.md") throw "Not found: no";
       return "";
@@ -165,6 +166,19 @@ it("offers Reset only for what differs from the default, and goes back to it", a
   // Not to the root, which is what no value of Glade's would mean here.
   expect(saved().pop()).toEqual({ folder: "daily", format: "YYYY-MM-DD", template: "" });
   expect(resets()).toEqual([]);
+});
+
+it("can leave the folder out of the sidebar, unless it is the root", async () => {
+  info = { ...info, own: { folder: "daily", format: null, template: null } };
+  await render(<DailyNotesSettings />);
+  const shown = () => document.querySelector<HTMLElement>('[aria-label="Show in sidebar"]');
+  expect(shown()?.getAttribute("aria-checked")).toBe("true");
+  await click(shown()!);
+  expect(shown()?.getAttribute("aria-checked")).toBe("false");
+  expect(useStore.getState().daily?.hidden).toBe(true);
+  await click(field("Folder"));
+  await click(row("Root folder"));
+  expect(shown()).toBeNull();
 });
 
 it("has no settings without a folder", async () => {

@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { DateFormatSelect } from "@/components/DateFormatSelect";
 import { FolderPicker } from "@/components/FolderPicker";
 import { Row, Section } from "@/components/SettingsParts";
 import { noTemplate } from "@/components/DailyNotesSetup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { dayOf } from "@/lib/calendarDates";
 import { dailyNotes, dailyPath, dailySettings, formatError, isSetUp, ownValues, pathError, suggestedSettings, type DailySettings } from "@/lib/dailyNotes";
 import { baseName } from "@/lib/paths";
@@ -64,6 +66,11 @@ export function DailyNotesSettings() {
       <Setting key={`format ${root}`} label="Date format" hint={path && `Today's note is ${path}`} problem={formatError(values.format)} {...field("format")}>
         {(props, save) => <DateFormatSelect {...props} size="sm" className={CONTROL} day={today} value={values.format} onChange={save} />}
       </Setting>
+      {isSetUp(info) && values.folder && (
+        <Row label="Show in sidebar" hint={`Off hides the whole “${values.folder}” folder there. Search and the calendar still find what is in it.`}>
+          <Switch aria-label="Show in sidebar" checked={!info.hidden} onCheckedChange={(shown) => void useStore.getState().setDailyHidden(!shown).catch((e) => toast.error("Couldn't change the sidebar", { description: String(e) }))} />
+        </Row>
+      )}
       <Setting key={`template ${root}`} label="Template" hint="A note to copy, with {{date}}, {{time}} and {{title}} filled in." {...field("template")}>
         {(props, save, touched) => <TextValue {...props} value={values.template} placeholder="None" onSave={save} onType={touched} />}
       </Setting>

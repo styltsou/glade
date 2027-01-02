@@ -17,13 +17,17 @@ pub struct DailyNotesInfo {
     own: DailyNotes,
     obsidian: DailyNotes,
     obsidian_folder: bool,
+    /// The folder is left out of the sidebar.
+    hidden: bool,
 }
 
 #[tauri::command]
 pub async fn get_daily_notes(window: tauri::Window) -> Result<DailyNotesInfo, AppError> {
     let root = crate::workspace::root_for(&window)?;
+    let state = workspace_state::load(&root)?;
     Ok(DailyNotesInfo {
-        own: workspace_state::load(&root)?.daily_notes,
+        hidden: state.hide_daily_folder,
+        own: state.daily_notes,
         obsidian: obsidian_settings(&root),
         obsidian_folder: root.join(".obsidian").is_dir(),
     })
@@ -33,6 +37,13 @@ pub async fn get_daily_notes(window: tauri::Window) -> Result<DailyNotesInfo, Ap
 pub async fn set_daily_notes(window: tauri::Window, values: DailyNotes) -> Result<(), AppError> {
     let root = crate::workspace::root_for(&window)?;
     workspace_state::update(&root, |state| state.daily_notes = values)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_daily_folder_hidden(window: tauri::Window, hidden: bool) -> Result<(), AppError> {
+    let root = crate::workspace::root_for(&window)?;
+    workspace_state::update(&root, |state| state.hide_daily_folder = hidden)?;
     Ok(())
 }
 

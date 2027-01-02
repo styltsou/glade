@@ -68,6 +68,9 @@ pub struct WorkspaceState {
     pub recent_files: Vec<String>,
     #[serde(default)]
     pub daily_notes: DailyNotes,
+    /// The daily notes folder is left out of the sidebar's tree.
+    #[serde(default)]
+    pub hide_daily_folder: bool,
 }
 
 /// The parts of a folder's state the UI owns and saves as a whole. Pins and the

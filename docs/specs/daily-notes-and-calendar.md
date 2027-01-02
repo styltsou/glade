@@ -61,6 +61,8 @@ A value from Obsidian is read each time, so a change made there is followed unti
 
 **Later changes** are made in Settings → Notes, in a **Daily notes** section named after the open folder. A value from Obsidian says so. A value that differs from Obsidian's, or else from the suggested default, can be reset to it. Changing the folder or format never moves or renames files: notes that no longer match simply stop being daily notes, and the section says how many match now.
 
+**Show in sidebar**, in the same section, is on by default. Turned off, the daily notes folder is left out of the sidebar's tree, with whatever else is in it. Search, links, pins, the calendar and **Today's daily note** are as before. The switch isn't there while daily notes go in the root.
+
 **Renaming the folder or the template.** The setting follows, also when a folder around it is renamed or moved, when another program does it while Glade is open, and with `glade mv`. A setting stands for a place, not for its name, and the next daily note would otherwise bring the old folder back. If the value came from Obsidian, Glade keeps the new path as its own and says that Obsidian still has the old one, since Obsidian doesn't follow renames and Glade never writes its files. Deleting the folder changes nothing: the next daily note makes it again. Nor does renaming a folder that the date format makes, such as `2027/01`.
 
 ### Date format

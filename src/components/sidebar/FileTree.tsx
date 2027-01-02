@@ -15,7 +15,8 @@ import type { VaultEntry } from "@/types";
 import { focusedItem, type TabDrop } from "@/lib/tabs";
 import { hitTest, sameDrop } from "@/lib/paneDnd";
 import { noteLabel } from "@/lib/noteLabel";
-import { useShownEntries } from "@/lib/shownFiles";
+import { useShownEntries, withoutFolder } from "@/lib/shownFiles";
+import { dailySettings, isSetUp } from "@/lib/dailyNotes";
 
 function isDescendant(ancestorPath: string, nodePath: string): boolean {
   const ancestorParts = ancestorPath.split("/");
@@ -131,6 +132,9 @@ export function FileTree() {
 
   const filteredByTags = filterByTags(entries, activeTagFilters);
   const sortedEntries = sortEntries(filteredByTags);
+  // Left out of the tree only: search, links, pins and the calendar still have it. "" is the root, which can't be.
+  const hidden = useStore((state) => (state.daily?.hidden && isSetUp(state.daily) ? dailySettings(state.daily).folder : ""));
+  const listed = hidden ? withoutFolder(sortedEntries, hidden) : sortedEntries;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   useRevealFocused(scrollRef);
@@ -379,7 +383,7 @@ export function FileTree() {
         ) : (
           <>
             <div className="flex flex-col gap-0.5">
-              {sortedEntries.map((entry) => (
+              {listed.map((entry) => (
                 <FileTreeNode
                   key={entry.path}
                   entry={entry}

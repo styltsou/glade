@@ -122,6 +122,8 @@ export interface DailyNotesInfo {
   obsidian: DailyNotesValues;
   /** The folder is an Obsidian vault. */
   obsidian_folder: boolean;
+  /** The daily notes folder is left out of the sidebar. */
+  hidden?: boolean;
 }
 
 /** What a window shows: an opened folder or a single loose file (null = Home). */
