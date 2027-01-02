@@ -189,60 +189,77 @@ fn build_vault_tree_inner(vault_root: &Path) -> Result<Vec<VaultEntry>, AppError
         children.entry(f.parent().unwrap_or(Path::new("")).to_path_buf()).or_default().push((f.clone(), false));
     }
 
-    fn build(root: &Path, dir: &Path, children: &HashMap<PathBuf, Vec<(PathBuf, bool)>>) -> Vec<VaultEntry> {
+    fn build(dir: &Path, children: &HashMap<PathBuf, Vec<(PathBuf, bool)>>, files: &mut HashMap<&Path, VaultEntry>) -> Vec<VaultEntry> {
         let mut items = children.get(dir).cloned().unwrap_or_default();
         items.sort_by_key(|(p, _)| p.file_name().map(|n| n.to_os_string()));
         let mut out = Vec::new();
         for (rel, is_dir) in items {
-            let relative = rel.to_string_lossy().to_string();
-            let name = rel
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            if is_dir {
-                out.push(VaultEntry {
-                    id: relative.clone(),
-                    name,
-                    path: relative,
-                    is_dir: true,
-                    children: build(root, &rel, children),
-                    modified: None,
-                    created_at: None,
-                    tags: vec![],
-                    board: false,
-                    date: None,
-                });
-            } else {
-                let full = root.join(&rel);
-                let content = if is_markdown(&full) {
-                    fs::read_to_string(&full).unwrap_or_default()
-                } else {
-                    String::new()
-                };
-                let (meta, _) = parse_frontmatter(&content);
-                let stem = full
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| name.clone());
-                let (created, modified) = fs_times(&full);
-                out.push(VaultEntry {
-                    id: relative.clone(),
-                    name: if is_pdf(&full) { name } else { meta.title.filter(|t| !t.is_empty()).unwrap_or(stem) },
-                    path: relative,
-                    is_dir: false,
-                    children: vec![],
-                    modified,
-                    created_at: created,
-                    tags: meta.tags,
-                    board: is_board(&content),
-                    date: frontmatter::get_scalar_string(&content, &["date"]),
-                });
+            if !is_dir {
+                out.extend(files.remove(rel.as_path()));
+                continue;
             }
+            let relative = rel.to_string_lossy().to_string();
+            out.push(VaultEntry {
+                id: relative.clone(),
+                name: rel.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                path: relative,
+                is_dir: true,
+                children: build(&rel, children, files),
+                modified: None,
+                created_at: None,
+                tags: vec![],
+                board: false,
+                date: None,
+            });
         }
         out
     }
 
-    Ok(build(vault_root, Path::new(""), &children))
+    let paths: Vec<&Path> = scan.files.iter().chain(&scan.pdfs).map(PathBuf::as_path).collect();
+    let mut files: HashMap<&Path, VaultEntry> = paths.iter().copied().zip(read_entries(vault_root, &paths)).collect();
+    Ok(build(Path::new(""), &children, &mut files))
+}
+
+/// Below this many files for each, starting another thread isn't worth it.
+const FILES_PER_THREAD: usize = 64;
+
+/// The entries of these files, in their order. Every one is opened and read, which is nearly all
+/// the time it takes to list a folder, so it is done on several threads.
+fn read_entries(root: &Path, files: &[&Path]) -> Vec<VaultEntry> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let threads = files.len().div_ceil(FILES_PER_THREAD).clamp(1, cores);
+    if threads == 1 {
+        return files.iter().map(|rel| file_entry(root, rel)).collect();
+    }
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = files
+            .chunks(files.len().div_ceil(threads))
+            .map(|part| scope.spawn(move || part.iter().map(|rel| file_entry(root, rel)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    })
+}
+
+fn file_entry(root: &Path, rel: &Path) -> VaultEntry {
+    let relative = rel.to_string_lossy().to_string();
+    let name = rel.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let full = root.join(rel);
+    let content = if is_markdown(&full) { fs::read_to_string(&full).unwrap_or_default() } else { String::new() };
+    let (meta, _) = parse_frontmatter(&content);
+    let stem = full.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.clone());
+    let (created_at, modified) = fs_times(&full);
+    VaultEntry {
+        id: relative.clone(),
+        name: if is_pdf(&full) { name } else { meta.title.filter(|t| !t.is_empty()).unwrap_or(stem) },
+        path: relative,
+        is_dir: false,
+        children: vec![],
+        modified,
+        created_at,
+        tags: meta.tags,
+        board: is_board(&content),
+        date: frontmatter::get_scalar_string(&content, &["date"]),
+    }
 }
 
 /// Whether a file's frontmatter makes it a Kanban board.
@@ -601,6 +618,25 @@ mod tests {
         assert!(is_markdown(Path::new("a.MDX")));
         assert!(is_markdown(Path::new("a.markdown")));
         assert!(!is_markdown(Path::new("a.txt")));
+    }
+
+    #[test]
+    fn a_folder_read_on_several_threads_keeps_every_file_in_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..500 {
+            let sub = dir.path().join(format!("dir{}", n % 7));
+            fs::create_dir_all(&sub).unwrap();
+            fs::write(sub.join(format!("{n:03}.md")), format!("---\ndate: 2027-01-05\n---\n# Note {n}\n")).unwrap();
+        }
+        let tree = build_vault_tree_inner(dir.path()).unwrap();
+        assert_eq!(tree.iter().map(|d| d.children.len()).sum::<usize>(), 500);
+        for (d, folder) in tree.iter().enumerate() {
+            assert_eq!(folder.path, format!("dir{d}"));
+            let want: Vec<usize> = (0..500).filter(|n| n % 7 == d).collect();
+            assert_eq!(folder.children.iter().map(|e| e.path.clone()).collect::<Vec<_>>(), want.iter().map(|n| format!("dir{d}/{n:03}.md")).collect::<Vec<_>>());
+            assert_eq!(folder.children.iter().map(|e| e.name.clone()).collect::<Vec<_>>(), want.iter().map(|n| format!("Note {n}")).collect::<Vec<_>>());
+            assert!(folder.children.iter().all(|e| e.date.as_deref() == Some("2027-01-05")));
+        }
     }
 
     /// Manual benchmark: `cargo test --release perf_5k -- --ignored --nocapture`.
