@@ -128,7 +128,7 @@ While a property is edited, the button beside its name is a menu with **Text**, 
 ### Month view
 
 - The header has the month and year, buttons for the previous and next month, and **Today**.
-- Clicking the month and year opens a year of months, to go to one far away. It has buttons for the previous and next year and a dot on months with notes. The calendar changes only when a month is picked.
+- Clicking the month and year opens a year of months, to go to one far away. It has buttons for the previous and next year. The calendar changes only when a month is picked.
 - Six weeks are always shown, so the grid doesn't change height between months. Days of other months are muted.
 - Today is marked with the accent color. It moves on at midnight, or within a minute of the computer waking up after it. A calendar on today goes along, also to a new month; one on another day or month stays there.
 - A day with a daily note has a dot by its number. Its other notes are listed below by title or file name, following **Show notes by**, sorted by time if they have one, then by name.

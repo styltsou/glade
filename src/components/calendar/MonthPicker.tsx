@@ -6,15 +6,10 @@ import { monthButton } from "./DatePicker";
 
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3, PageUp: -12, PageDown: 12 };
 
-/** `2027-01`, as the days of that month start. */
-export const monthKey = ({ year, month }: Day) => `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
-
 /** A year of months to go to one far away. Opens with the keyboard on the month that is shown. */
-export function MonthPicker({ value, today, marked, onPick }: {
+export function MonthPicker({ value, today, onPick }: {
   value: Day;
   today: Day;
-  /** The months that have something, by `monthKey`. */
-  marked: Set<string>;
   onPick: (month: Day) => void;
 }) {
   const grid = useRef<HTMLDivElement>(null);
@@ -56,25 +51,23 @@ export function MonthPicker({ value, today, marked, onPick }: {
               const month: Day = { year: cursor.year, month: row + i + 1, day: 1 };
               const shown = sameMonth(month, value);
               const current = sameMonth(month, today);
-              const has = marked.has(monthKey(month));
               return (
                 <button
                   key={name}
                   type="button"
                   role="gridcell"
                   tabIndex={sameMonth(month, cursor) ? 0 : -1}
-                  aria-label={`${name} ${month.year}${has ? ", has notes" : ""}`}
+                  aria-label={`${name} ${month.year}`}
                   aria-current={current ? "date" : undefined}
                   aria-selected={shown}
                   onClick={() => onPick(month)}
                   className={cn(
-                    "relative flex h-9 w-16 cursor-pointer items-center justify-center rounded-md text-[13px] outline-none select-none hover:bg-foreground/[0.07] active:bg-foreground/[0.11] focus-visible:ring-2 focus-visible:ring-ring/50",
+                    "flex h-9 w-16 cursor-pointer items-center justify-center rounded-md text-[13px] outline-none select-none hover:bg-foreground/[0.07] active:bg-foreground/[0.11] focus-visible:ring-2 focus-visible:ring-ring/50",
                     current && "font-semibold text-primary",
                     shown && "bg-primary font-semibold text-primary-foreground hover:bg-primary active:bg-primary",
                   )}
                 >
                   {name.slice(0, 3)}
-                  {has && <span aria-hidden className={cn("absolute bottom-1 size-1 rounded-full", shown ? "bg-primary-foreground/70" : "bg-foreground/30")} />}
                 </button>
               );
             })}

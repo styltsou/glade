@@ -85,10 +85,9 @@ it("goes to a month far away from its title", async () => {
   const months = () => [...picker()!.querySelectorAll<HTMLElement>('[role="gridcell"]')];
   const on = () => document.activeElement!.getAttribute("aria-label");
   await act(async () => button("January 2027").click());
-  expect(months().filter((m) => m.getAttribute("aria-label")!.endsWith("has notes")).map((m) => m.textContent)).toEqual(["Jan"]);
   expect(months()[0].getAttribute("aria-selected")).toBe("true");
   expect(months()[0].getAttribute("aria-current")).toBe("date");
-  expect(on()).toBe("January 2027, has notes");
+  expect(on()).toBe("January 2027");
 
   // Looking at other years changes nothing yet.
   await act(async () => button("Previous year").click());
@@ -101,7 +100,7 @@ it("goes to a month far away from its title", async () => {
   await act(async () => button("September 2025").click());
   for (const [key, month] of [["ArrowRight", "October 2025"], ["ArrowDown", "January 2026"], ["PageDown", "January 2027"], ["ArrowUp", "October 2026"], ["Home", "January 2027"], ["PageUp", "January 2026"]]) {
     await press(key);
-    expect(on(), key).toMatch(new RegExp(`^${month}`));
+    expect(on(), key).toBe(month);
   }
   expect(months().filter((m) => m.tabIndex === 0)).toHaveLength(1);
   await act(async () => (document.activeElement as HTMLElement).click());

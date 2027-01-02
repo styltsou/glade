@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronDown, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, Plus } from "lucide-react";
+import { CalendarClock, CalendarDays, CalendarPlus, CalendarX2, ChevronLeft, ChevronRight, Columns2, FilePlus2, FileText, Plus } from "lucide-react";
 import { FileIcon } from "@/components/FileIcon";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -48,7 +48,6 @@ export function CalendarView({ root }: { root: string }) {
   const today = useToday();
   const weekStart = useWeekStart();
   const days = useMemo(() => calendarDays(entries, info && isSetUp(info) ? dailySettings(info) : null, naming), [entries, info, naming]);
-  const marked = useMemo(() => new Set([...days.keys()].map((key) => key.slice(0, 7))), [days]);
   const month = at?.month ?? today;
   const cursor = at?.day ?? today;
 
@@ -85,15 +84,13 @@ export function CalendarView({ root }: { root: string }) {
       <header className="flex h-14 shrink-0 items-center gap-1 pr-3 pl-5">
         <h1 aria-live="polite" className="flex min-w-0 flex-1 text-xl font-semibold tracking-[-0.015em]">
           <Popover open={picking} onOpenChange={setPicking}>
-            <PopoverTrigger className="group/title -ml-2 flex h-9 min-w-0 cursor-pointer items-center rounded-lg px-2 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-foreground/[0.09]">
+            <PopoverTrigger className="-ml-2 flex h-9 min-w-0 cursor-pointer items-center rounded-lg px-2 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-foreground/[0.09]">
               <span className="truncate">{MONTHS[month.month - 1]} <span className="font-normal text-muted-foreground">{month.year}</span></span>
-              <ChevronDown aria-hidden className="ml-1.5 size-4 shrink-0 text-muted-foreground group-hover/title:text-foreground group-data-[state=open]/title:text-foreground" />
             </PopoverTrigger>
             <PopoverContent align="start" collisionPadding={8} className={DATE_POPOVER} aria-label="Go to month" onOpenAutoFocus={(event) => event.preventDefault()}>
               <MonthPicker
                 value={month}
                 today={today}
-                marked={marked}
                 onPick={(to) => {
                   setPicking(false);
                   turn((to.year - month.year) * 12 + to.month - month.month);
